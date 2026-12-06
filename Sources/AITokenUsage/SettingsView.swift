@@ -20,9 +20,25 @@ struct SettingsView: View {
                         Text("An account not read now").tag(Optional(pinned))
                     }
                 }
+                Picker("Percents", selection: $preferences.showsRemaining) {
+                    Text("Used").tag(false)
+                    Text("Left").tag(true)
+                }
+                .pickerStyle(.segmented)
                 Toggle("Show a warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
+                Picker("Open with", selection: $preferences.shortcut) {
+                    ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
+                }
             }
             Section("Notifications") {
+                Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
+                Picker("At", selection: $preferences.nearLimitPercent) {
+                    ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
+                }
+                .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
+                Toggle("Tell me when a limit used that much resets", isOn: $preferences.resetAlerts)
+            }
+            Section {
                 Toggle("Warn before a weekly or monthly limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
                 Picker("When", selection: $preferences.alertHoursBeforeReset) {
                     ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }

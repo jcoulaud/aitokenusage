@@ -68,7 +68,8 @@ struct PopoverView: View {
         Tile(vertical: 4) {
             ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
-                AccountSection(account: account, isStale: model.stale.contains(account.id), now: now)
+                AccountSection(
+                    account: account, isStale: model.stale.contains(account.id), showsRemaining: model.preferences.showsRemaining, now: now)
             }
         }
     }
@@ -136,6 +137,7 @@ private struct OutageTile: View {
 private struct AccountSection: View {
     let account: AccountUsage
     let isStale: Bool
+    let showsRemaining: Bool
     let now: Date
 
     var body: some View {
@@ -159,6 +161,12 @@ private struct AccountSection: View {
                 Quiet(text: model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
                 ForEach(account.windows.filter { $0.model == model }) { limit($0, label: $0.period) }
             }
+            ForEach(account.windows.filter { $0.pace(at: now)?.runsOutAt != nil }) { window in
+                if let runsOutAt = window.pace(at: now)?.runsOutAt {
+                    Text("At this pace, the \(window.label.lowercased()) runs out \(TimeText.reset(runsOutAt, now: now))")
+                        .font(.system(size: 12)).foregroundStyle(Theme.warn).padding(.top, 4)
+                }
+            }
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
                 Quiet(text: resets).padding(.top, 4)
             }
@@ -179,7 +187,7 @@ private struct AccountSection: View {
     }
 
     private func limit(_ window: UsageWindow, label: String) -> some View {
-        LimitRow(window: window, label: label, color: Theme.brand(account.provider), now: now)
+        LimitRow(window: window, label: label, color: Theme.brand(account.provider), showsRemaining: showsRemaining, now: now)
     }
 }
 
@@ -187,21 +195,25 @@ private struct LimitRow: View {
     let window: UsageWindow
     let label: String
     let color: Color
+    let showsRemaining: Bool
     let now: Date
 
     var body: some View {
         let percent = window.percent(at: now)
         let isFull = percent >= 100
+        let shown = showsRemaining ? 100 - percent : percent
+        let elapsed = window.pace(at: now)?.elapsed
         HStack(spacing: 8) {
             Text(label)
                 .truncationMode(.middle)
                 .foregroundStyle(Theme.ink2)
                 .frame(width: 70, alignment: .leading)
-            Bar(fraction: percent / 100, color: isFull ? Theme.warn : color)
-            Text(isFull ? "At limit" : "\(Int(percent.rounded()))%")
+            // The tick is where an even pace would be, so a fill past it runs ahead.
+            Bar(fraction: shown / 100, tick: elapsed.map { showsRemaining ? 1 - $0 : $0 }, color: isFull ? Theme.warn : color)
+            Text(isFull ? "At limit" : "\(Int(shown.rounded()))%\(showsRemaining ? " left" : "")")
                 .fontWeight(.semibold)
                 .foregroundStyle(isFull ? Theme.warn : Theme.ink)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: showsRemaining ? 66 : 52, alignment: .trailing)
             Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
                 .foregroundStyle(Theme.ink3)
                 // Wide enough for a 12-hour time such as "Thu 12:38 PM".
@@ -213,9 +225,11 @@ private struct LimitRow: View {
     }
 }
 
-/// A thin bar. An empty one keeps a sliver, so it still reads as a bar.
+/// A thin bar with an optional tick. An empty one keeps a sliver, so it
+/// still reads as a bar.
 private struct Bar: View {
     let fraction: Double
+    let tick: Double?
     let color: Color
 
     var body: some View {
@@ -225,6 +239,11 @@ private struct Bar: View {
                 .frame(width: geometry.size.width * min(max(fraction, 0.012), 1))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.track, in: .capsule)
+                .overlay(alignment: .leading) {
+                    if let tick {
+                        Capsule().fill(Theme.ink3).frame(width: 1.5, height: 9).offset(x: geometry.size.width * tick - 0.75)
+                    }
+                }
         }
         .frame(height: 5)
     }

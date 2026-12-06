@@ -50,7 +50,7 @@ final class AppModel {
     /// The accounts' fullest windows in menu bar order: the pinned account
     /// first, then the fullest. A pinned account that is not read yet, or
     /// signed out, leaves the fullest first.
-    var menuBarGauges: [Gauge] {
+    var menuBarGauges: [AccountGauge] {
         let gauges = accounts.gauges(at: .now)
         guard let pinned = gauges.firstIndex(where: { $0.account.id == preferences.pinnedAccountID }) else { return gauges }
         return [gauges[pinned]] + gauges.enumerated().filter { $0.offset != pinned }.map(\.element)
@@ -78,6 +78,7 @@ final class AppModel {
 
     private func refresh() async {
         let snapshot = await reader.read()
+        let previous = accounts.filter { !stale.contains($0.id) }
         accounts = snapshot.accounts
         stale = snapshot.stale
         missingCLIs = snapshot.missingCLIs
@@ -87,8 +88,17 @@ final class AppModel {
         lastRefresh = now
         isRefreshing = false
         activity?.watch(snapshot.folders)
-        schedule(at: now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now)))
-        await sendAlerts()
+        var next = now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
+        // Refresh right after a nearly used limit resets, to tell at once.
+        if preferences.resetAlerts, let reset = soonestNearLimitReset(after: now) { next = min(next, reset.addingTimeInterval(15)) }
+        schedule(at: next)
+        await sendAlerts(previous: previous)
+    }
+
+    private func soonestNearLimitReset(after now: Date) -> Date? {
+        accounts.flatMap(\.windows)
+            .filter { $0.usedPercent >= Double(preferences.nearLimitPercent) }
+            .compactMap(\.resetsAt).filter { $0 > now }.min()
     }
 
     private func schedule(at date: Date) {
@@ -108,16 +118,24 @@ final class AppModel {
         if soonest < nextRefresh { schedule(at: soonest) }
     }
 
-    private func sendAlerts() async {
-        guard preferences.unusedQuotaAlerts else { return }
+    /// Posts the alerts the person wants, each once. `previous` is the
+    /// reading before this refresh, which still shows a window that reset.
+    private func sendAlerts(previous: [AccountUsage]) async {
         let now = Date.now
+        // A stale reading may belong to an account the folder no longer uses.
+        let current = accounts.filter { !stale.contains($0.id) }
+        let threshold = Double(preferences.nearLimitPercent)
+        var due: [UsageAlert] = []
+        if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: current, at: now, percent: threshold) }
+        if preferences.resetAlerts { due += UsageAlert.reset(for: previous, at: now, percent: threshold) }
+        if preferences.unusedQuotaAlerts {
+            due += UsageAlert.unused(
+                for: current, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),
+                maxUsedPercent: Double(preferences.alertMaxUsedPercent))
+        }
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
-        let due = UnusedQuotaAlert.due(
-            // A stale reading may belong to an account the folder no longer uses.
-            for: accounts.filter { !stale.contains($0.id) }, at: now,
-            hoursBeforeReset: Double(preferences.alertHoursBeforeReset), maxUsedPercent: Double(preferences.alertMaxUsedPercent))
         for alert in due where preferences.sentAlerts[alert.id] == nil {
-            if await Notifier.post(alert) { preferences.sentAlerts[alert.id] = alert.resetsAt }
+            if await Notifier.post(alert) { preferences.sentAlerts[alert.id] = alert.expiresAt }
         }
     }
 

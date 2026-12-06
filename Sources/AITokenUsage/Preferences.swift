@@ -34,6 +34,13 @@ final class Preferences {
     /// The account the menu bar shows first; nil shows the fullest.
     var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
     var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
+    /// Percents show what is left instead of what is used.
+    var showsRemaining: Bool { didSet { defaults.set(showsRemaining, forKey: Key.showsRemaining) } }
+    var shortcut: GlobalShortcut { didSet { defaults.set(shortcut.rawValue, forKey: Key.shortcut) } }
+    var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
+    /// The percent used that counts as near the limit, for its alert and the reset alert.
+    var nearLimitPercent: Int { didSet { defaults.set(nearLimitPercent, forKey: Key.nearLimitPercent) } }
+    var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
     var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
     var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
     var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
@@ -47,6 +54,9 @@ final class Preferences {
         defaults.register(defaults: [
             Key.menuBarStyle: MenuBarStyle.fullest.rawValue,
             Key.outageBadge: true,
+            Key.nearLimitAlerts: true,
+            Key.nearLimitPercent: 80,
+            Key.resetAlerts: true,
             Key.unusedQuotaAlerts: true,
             Key.alertHoursBeforeReset: 12,
             Key.alertMaxUsedPercent: 50,
@@ -54,6 +64,11 @@ final class Preferences {
         menuBarStyle = defaults.string(forKey: Key.menuBarStyle).flatMap(MenuBarStyle.init) ?? .fullest
         pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
         outageBadge = defaults.bool(forKey: Key.outageBadge)
+        showsRemaining = defaults.bool(forKey: Key.showsRemaining)
+        shortcut = defaults.string(forKey: Key.shortcut).flatMap(GlobalShortcut.init) ?? .off
+        nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
+        nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
+        resetAlerts = defaults.bool(forKey: Key.resetAlerts)
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
         alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
         alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
@@ -64,6 +79,11 @@ final class Preferences {
         static let menuBarStyle = "menuBarStyle"
         static let pinnedAccountID = "pinnedAccountID"
         static let outageBadge = "outageBadge"
+        static let showsRemaining = "showsRemaining"
+        static let shortcut = "shortcut"
+        static let nearLimitAlerts = "nearLimitAlerts"
+        static let nearLimitPercent = "nearLimitPercent"
+        static let resetAlerts = "resetAlerts"
         static let unusedQuotaAlerts = "unusedQuotaAlerts"
         static let alertHoursBeforeReset = "alertHoursBeforeReset"
         static let alertMaxUsedPercent = "alertMaxUsedPercent"

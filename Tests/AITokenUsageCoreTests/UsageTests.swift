@@ -44,22 +44,54 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
     }
 }
 
-@Suite struct UnusedQuotaAlertTests {
+@Suite struct UsageAlertTests {
     @Test func warnsBeforeAMostlyUnusedWeeklyReset() {
-        let alerts = UnusedQuotaAlert.due(
+        let alerts = UsageAlert.unused(
             for: [account("a", [(.session, 10, 3600), (.weekly, 30, 6 * 3600), (.weekly, 80, 6 * 3600), (.monthly, 10, 48 * 3600)])],
             at: now, hoursBeforeReset: 12, maxUsedPercent: 50)
-        let model = UsageWindow(id: "m", kind: .weekly, model: "Fable", usedPercent: 0, resetsAt: now.addingTimeInterval(3600))
-        let withModel = AccountUsage(provider: .claude, accountID: "b", name: "b", folderName: "b", plan: nil, windows: [model], checkedAt: now)
-        #expect(UnusedQuotaAlert.due(for: [withModel], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
         #expect(alerts.count == 1)
-        #expect(alerts.first?.id == "claude:a|w1|\(Int(now.timeIntervalSince1970) + 6 * 3600)")
+        #expect(alerts.first?.id == "claude:a|w1|\(Int(now.timeIntervalSince1970) + 6 * 3600)|unused")
         #expect(alerts.first?.title == "Claude Code · a (Max 5x): 70% of the week is unused")
         #expect(alerts.first?.body.contains("example.com") == false)
+        let model = UsageWindow(id: "m", kind: .weekly, model: "Fable", usedPercent: 0, resetsAt: now.addingTimeInterval(3600))
+        let withModel = AccountUsage(provider: .claude, accountID: "b", name: "b", folderName: "b", plan: nil, windows: [model], checkedAt: now)
+        #expect(UsageAlert.unused(for: [withModel], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
     }
 
     @Test func staysQuietAfterTheReset() {
-        #expect(UnusedQuotaAlert.due(for: [account("a", [(.weekly, 0, -60)])], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
+        #expect(UsageAlert.unused(for: [account("a", [(.weekly, 0, -60)])], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
+    }
+
+    @Test func warnsNearTheLimitAndAtIt() {
+        let alerts = UsageAlert.nearLimit(for: [account("a", [(.session, 85, 3600), (.weekly, 100, 86400), (.weekly, 50, 86400)])], at: now, percent: 80)
+        #expect(alerts.map(\.title) == ["Claude Code · a: 85% of the session is used", "Claude Code · a: the week limit is used up"])
+        #expect(alerts.map { $0.id.hasSuffix("|near") } == [true, false])
+        #expect(alerts.first?.expiresAt == now.addingTimeInterval(3600))
+    }
+
+    @Test func tellsWhenANearlyUsedLimitResets() {
+        let previous = [account("a", [(.session, 90, -60), (.weekly, 40, -60), (.weekly, 95, 3600)])]
+        let alerts = UsageAlert.reset(for: previous, at: now, percent: 80)
+        #expect(alerts.map(\.title) == ["Claude Code · a: the session limit reset"])
+    }
+}
+
+@Suite struct PaceTests {
+    private func window(used: Double, hoursLeft: Double) -> UsageWindow {
+        UsageWindow(id: "w", kind: .session, usedPercent: used, resetsAt: now.addingTimeInterval(hoursLeft * 3600))
+    }
+
+    @Test func placesTheTickAtTheTimeGoneBy() throws {
+        #expect(try #require(window(used: 10, hoursLeft: 4).pace(at: now)).elapsed == 0.2)
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600)).pace(at: now) == nil)
+    }
+
+    @Test func forecastsTheRunOutOnlyBeforeTheReset() {
+        // 60% in the first 2 of 5 hours: 100% after 3h20m, before the reset at 5h.
+        #expect(window(used: 60, hoursLeft: 3).pace(at: now)?.runsOutAt == now.addingTimeInterval(4 * 3600 / 3))
+        #expect(window(used: 30, hoursLeft: 3).pace(at: now)?.runsOutAt == nil)
+        // Too early in the window to tell.
+        #expect(window(used: 30, hoursLeft: 4.8).pace(at: now)?.runsOutAt == nil)
     }
 }
 

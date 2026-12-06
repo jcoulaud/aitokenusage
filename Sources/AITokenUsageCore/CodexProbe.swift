@@ -95,7 +95,7 @@ enum CodexProbe {
                 window.windowDurationMins.map { $0 <= 24 * 60 ? .session : $0 < 40_000 ? .weekly : .monthly } ?? slot.kind
             return UsageWindow(
                 id: [model, slot.id].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: window.usedPercent,
-                resetsAt: window.resetsAt?.date)
+                resetsAt: window.resetsAt?.date, duration: window.windowDurationMins.map { $0 * 60 })
         }
     }
 

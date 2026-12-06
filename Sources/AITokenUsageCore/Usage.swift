@@ -21,6 +21,14 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case session, weekly, monthly
 
+        var usualDuration: TimeInterval? {
+            switch self {
+            case .session: 5 * 3600
+            case .weekly: 7 * 24 * 3600
+            case .monthly: nil
+            }
+        }
+
         var name: String {
             switch self {
             case .session: "session"
@@ -41,13 +49,29 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     /// From 0 to 100.
     public let usedPercent: Double
     public let resetsAt: Date?
+    /// The window's length: 5 hours for a session and a week for a week,
+    /// unless the CLI says otherwise.
+    public let duration: TimeInterval?
 
-    public init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?) {
+    public init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?, duration: TimeInterval? = nil) {
         self.id = id
         self.kind = kind
         self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
+        self.duration = duration ?? kind.usualDuration
+    }
+
+    /// How far into the window `date` is, and when the limit runs out if use
+    /// goes on at the same pace. Nil without a reset time and length.
+    public func pace(at date: Date) -> Pace? {
+        guard let resetsAt, let duration, duration > 0, resetsAt > date else { return nil }
+        let start = resetsAt.addingTimeInterval(-duration)
+        let elapsed = min(max(date.timeIntervalSince(start) / duration, 0), 1)
+        // Too early in the window, a forecast is noise.
+        guard elapsed >= 0.1, usedPercent > 0, usedPercent < 100 else { return Pace(elapsed: elapsed, runsOutAt: nil) }
+        let runsOutAt = start.addingTimeInterval(date.timeIntervalSince(start) * 100 / usedPercent)
+        return Pace(elapsed: elapsed, runsOutAt: runsOutAt < resetsAt ? runsOutAt : nil)
     }
 
     /// The percent used at `date`: 0 once the window has reset, since the
@@ -56,6 +80,14 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
         if let resetsAt, resetsAt <= date { return 0 }
         return usedPercent
     }
+}
+
+/// Where a window stands against an even pace.
+public struct Pace: Hashable, Sendable {
+    /// The share of the window gone by, from 0 to 1.
+    public let elapsed: Double
+    /// When the limit runs out at the pace so far, if that is before it resets.
+    public let runsOutAt: Date?
 }
 
 /// Limit resets the provider granted, which the person can spend to empty a limit early.
@@ -114,7 +146,7 @@ public struct AccountUsage: Hashable, Codable, Sendable, Identifiable {
 }
 
 /// The fullest window of an account.
-public struct Gauge: Hashable, Sendable {
+public struct AccountGauge: Hashable, Sendable {
     public let account: AccountUsage
     public let window: UsageWindow
     public let percent: Double
@@ -123,10 +155,10 @@ public struct Gauge: Hashable, Sendable {
 extension Array where Element == AccountUsage {
     /// Each account's fullest window, the fullest first, so the menu bar
     /// shows the account closest to its limit.
-    public func gauges(at date: Date) -> [Gauge] {
+    public func gauges(at date: Date) -> [AccountGauge] {
         compactMap { account in
             account.windows
-                .map { Gauge(account: account, window: $0, percent: $0.percent(at: date)) }
+                .map { AccountGauge(account: account, window: $0, percent: $0.percent(at: date)) }
                 .max { $0.percent < $1.percent }
         }
         .sorted { $0.percent > $1.percent }

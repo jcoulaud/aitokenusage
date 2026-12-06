@@ -10,6 +10,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let popover = NSPopover()
     private let menu = NSMenu()
     private var settingsWindow: NSWindow?
+    private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel) {
         self.model = model
@@ -38,6 +39,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.action = #selector(handleClick)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         render()
+        followShortcut()
+    }
+
+    /// Registers the global shortcut, and again whenever the person changes it.
+    private func followShortcut() {
+        withObservationTracking {
+            hotKey.register(model.preferences.shortcut)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followShortcut() }
+        }
     }
 
     /// Draws the item, and again whenever what it shows changes.
@@ -52,10 +63,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let gauges = model.menuBarGauges
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let outages = model.visibleOutages
+        let showsRemaining = model.preferences.showsRemaining
+        // What the percents show: used, or left with "Left" in the settings.
+        let shownPercent = { (gauge: AccountGauge) in Int((showsRemaining ? 100 - gauge.percent : gauge.percent).rounded()) }
         button.image = MenuBarIcon.image(
-            parts: shown.map { (provider: $0.account.provider, text: "\(Int($0.percent.rounded()))%") },
-            fullest: gauges.first?.percent, hasOutage: !outages.isEmpty)
-        let fullest = gauges.first.map { "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(Int($0.percent.rounded())) percent used" }
+            parts: shown.map { (provider: $0.account.provider, text: "\(shownPercent($0))%") },
+            fraction: gauges.first.map { Double(shownPercent($0)) / 100 }, hasOutage: !outages.isEmpty)
+        let fullest = gauges.first.map {
+            "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
+        }
         let outage = outages.map { "\($0.provider.displayName): \($0.summary)" }
         let summary = ([fullest] + outage).compactMap(\.self).joined(separator: ". ")
         button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
@@ -69,7 +85,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             statusItem.menu = menu
             statusItem.button?.performClick(nil)
         } else {
-            togglePopover()
+            togglePopover(activating: false)
         }
     }
 
@@ -81,15 +97,18 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Opening the app again while it runs shows the item and its popover.
     func reopen() {
         statusItem.isVisible = true
-        if !popover.isShown { togglePopover() }
+        if !popover.isShown { togglePopover(activating: true) }
     }
 
-    private func togglePopover() {
+    /// `activating` brings the app forward first, as a shortcut pressed in
+    /// another app needs for the popover to take keys.
+    private func togglePopover(activating: Bool) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
             return
         }
+        if activating { NSApp.activate() }
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -118,7 +137,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 }
 
 /// The menu bar image: each shown account's one-color provider mark and
-/// percent, or a ring at the fullest percent when no percent shows, and a
+/// percent, or a ring at the fullest account's fraction when no percent shows, and a
 /// warning sign before them during an outage. It is a template image, so the
 /// menu bar colors it for any wallpaper, appearance and selection.
 @MainActor
@@ -130,7 +149,7 @@ enum MenuBarIcon {
     private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
 
-    static func image(parts: [(provider: Provider, text: String)], fullest: Double?, hasOutage: Bool) -> NSImage {
+    static func image(parts: [(provider: Provider, text: String)], fraction: Double?, hasOutage: Bool) -> NSImage {
         let widths = parts.map { markSize + 3 + ceil(($0.text as NSString).size(withAttributes: attributes).width) }
         let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
         let width = lead + (parts.isEmpty ? markSize : widths.reduce(0, +) + gap * CGFloat(parts.count - 1))
@@ -143,7 +162,7 @@ enum MenuBarIcon {
             }
             let markY = (height - markSize) / 2
             if parts.isEmpty {
-                ring(fraction: (fullest ?? 0) / 100, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
+                ring(fraction: fraction ?? 0, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
             }
             var x = lead
             for (part, partWidth) in zip(parts, widths) {

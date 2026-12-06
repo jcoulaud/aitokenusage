@@ -17,8 +17,13 @@ folder shows too, such as `~/.claude-work` or `~/.codex_personal`.
   Refresh, Settings and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, and when the Mac wakes.
-- **Warnings about unused quota.** A notification when a weekly limit resets
-  soon with most of it unused, so you can spend it first.
+- **Pace at a glance.** A tick on each bar marks an even pace, and a line
+  warns when the limit runs out before it resets at the pace so far.
+- **Notifications.** When a limit reaches 80% (or the share you pick) and when
+  it is used up; when a limit used that much resets; and when a weekly limit
+  resets soon with most of it unused, so you can spend it first.
+- **Used or left.** Show percents used or left, in the menu bar and the
+  popover. Open the popover from any app with a shortcut such as ⌥⌘U.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
   incident, with a link to the status page.
 
