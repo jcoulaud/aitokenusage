@@ -36,9 +36,6 @@ struct PopoverView: View {
             Button("Settings", action: openSettings)
                 .buttonStyle(PillButtonStyle())
                 .keyboardShortcut(",")
-            Button("Quit") { NSApp.terminate(nil) }
-                .buttonStyle(PillButtonStyle())
-                .keyboardShortcut("q")
         }
         .padding(.horizontal, 4)
         .padding(.top, 2)
@@ -63,18 +60,24 @@ struct PopoverView: View {
         }
     }
 
-    /// The time of the last reading; clicking it reads again.
+    /// The time of the last reading, which reads again when clicked, and Quit.
     private func footer(now: Date) -> some View {
-        Button(action: model.refreshNow) {
-            Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.ink3)
-                .frame(maxWidth: .infinity)
+        HStack {
+            Button(action: model.refreshNow) {
+                Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.ink3)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isRefreshing)
+            .keyboardShortcut("r")
+            .help("Refresh now")
+            Spacer()
+            Button("Quit") { NSApp.terminate(nil) }
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut("q")
         }
-        .buttonStyle(.plain)
-        .disabled(model.isRefreshing)
-        .keyboardShortcut("r")
-        .help("Refresh now")
+        .padding(.horizontal, 4)
         .padding(.top, 2)
     }
 }

@@ -149,8 +149,10 @@ enum MenuBarIcon {
                 context.translateBy(x: x, y: markY)
                 mark(part.provider, context: context)
                 context.restoreGState()
-                let textHeight = font.ascender - font.descender
-                (part.text as NSString).draw(at: NSPoint(x: x + markSize + 3, y: (height - textHeight) / 2 - font.descender), withAttributes: attributes)
+                // `draw(at:)` places the bottom of the line, below the baseline by the descender.
+                // Centering the digits' cap height lines them up with the mark.
+                let baseline = (height - font.capHeight) / 2
+                (part.text as NSString).draw(at: NSPoint(x: x + markSize + 3, y: baseline + font.descender), withAttributes: attributes)
                 x += partWidth + gap
             }
             return true
