@@ -49,6 +49,11 @@ import Testing
         #expect(ConfigFolder.all(.codex, in: home).map(\.url.lastPathComponent) == [".codex"])
     }
 
+    @Test func namesFoldersAfterTheirSuffix() {
+        #expect(ConfigFolder(provider: .codex, url: home.appending(path: ".codex"), isDefault: true).displayName == "Codex")
+        #expect(ConfigFolder(provider: .codex, url: home.appending(path: ".codex_newground"), isDefault: false).displayName == "Codex · newground")
+    }
+
     @Test(arguments: [(".claude-work", true), (".claude2", true), (".claude_x.y", true), (".claude.json", false), (".claude-..x", false), (".claude", false)])
     func recognizesAccountFolderNames(name: String, isAccount: Bool) {
         #expect(ConfigFolder.isAccountFolderName(name, prefix: ".claude") == isAccount)

@@ -35,7 +35,9 @@ public enum CLIProcess {
                 continuation.finish(throwing: error)
                 return
             }
-            let reader = Task.detached {
+            // Set before the reader starts, so a CLI that exits at once is still reaped.
+            continuation.onTermination = { _ in process.stop() }
+            Task.detached {
                 do {
                     var line = Data()
                     var total = 0
@@ -53,10 +55,6 @@ public enum CLIProcess {
                 } catch {
                     continuation.finish(throwing: error)
                 }
-            }
-            continuation.onTermination = { _ in
-                reader.cancel()
-                process.stop()
             }
         }
     }

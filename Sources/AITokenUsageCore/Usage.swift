@@ -7,29 +7,41 @@ public enum Provider: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .claude: "Claude"
+        case .claude: "Claude Code"
         case .codex: "Codex"
         }
     }
+
+    /// The command that runs the provider's CLI.
+    public var executableName: String { rawValue }
 }
 
 /// One limit of a plan, such as the 5-hour session or the weekly cap.
 public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case session, weekly, monthly
+
+        var name: String {
+            switch self {
+            case .session: "session"
+            case .weekly: "week"
+            case .monthly: "month"
+            }
+        }
     }
 
     public let id: String
     public let kind: Kind
+    /// Such as "Session", "Week", or "Fable week" for one model's limit.
     public let label: String
     /// From 0 to 100.
     public let usedPercent: Double
     public let resetsAt: Date?
 
-    public init(id: String, kind: Kind, label: String, usedPercent: Double, resetsAt: Date?) {
+    public init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?) {
         self.id = id
         self.kind = kind
-        self.label = label
+        self.label = model.map { "\($0) \(kind.name)" } ?? kind.name.capitalized
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
     }
@@ -42,23 +54,42 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
+/// Limit resets the provider granted, which the person can spend to empty a limit early.
+public struct FreeResets: Hashable, Codable, Sendable {
+    public let count: Int
+    /// When the first of them expires.
+    public let firstEndsAt: Date?
+
+    /// The resets of `grants`, each with its count and expiry, or nil when none is left.
+    init?(_ grants: [(count: Int, endsAt: Date?)], at now: Date) {
+        let left = grants.filter { $0.count > 0 && ($0.endsAt.map { $0 > now } ?? true) }
+        guard !left.isEmpty else { return nil }
+        count = left.reduce(0) { $0 + $1.count }
+        firstEndsAt = left.compactMap(\.endsAt).min()
+    }
+}
+
 /// The plan limits of one signed-in account.
 public struct AccountUsage: Hashable, Codable, Sendable, Identifiable {
     /// Stable across refreshes: the provider and the provider's account id.
     public let id: String
     public let provider: Provider
-    /// The account's email, or its config folder when the CLI names none.
+    /// The account's email, or its config folder's name.
     public let name: String
     public let plan: String?
     public let windows: [UsageWindow]
+    public let freeResets: FreeResets?
     public let checkedAt: Date
 
-    public init(provider: Provider, accountID: String, name: String, plan: String?, windows: [UsageWindow], checkedAt: Date) {
+    public init(
+        provider: Provider, accountID: String, name: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil, checkedAt: Date
+    ) {
         self.id = "\(provider.rawValue):\(accountID)"
         self.provider = provider
         self.name = name
         self.plan = plan
         self.windows = windows
+        self.freeResets = freeResets
         self.checkedAt = checkedAt
     }
 }
@@ -80,5 +111,23 @@ extension Array where Element == AccountUsage {
                 .max { $0.percent < $1.percent }
         }
         .sorted { $0.percent > $1.percent }
+    }
+}
+
+/// A time the CLIs send either as ISO 8601 text, such as
+/// `2026-12-06T22:59:59.844851+00:00`, or as seconds since 1970.
+struct Timestamp: Decodable {
+    let date: Date?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let seconds = try? container.decode(Double.self) {
+            date = Date(timeIntervalSince1970: seconds)
+        } else if let text = try? container.decode(String.self) {
+            // The fraction is dropped: no window resets to the microsecond.
+            date = try? Date(text.replacing(/\.\d+/, with: "", maxReplacements: 1), strategy: .iso8601)
+        } else {
+            date = nil
+        }
     }
 }

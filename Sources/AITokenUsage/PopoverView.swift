@@ -1,137 +1,249 @@
 import AITokenUsageCore
 import SwiftUI
 
-/// The popover under the menu bar item: every account's limits.
+/// The popover under the menu bar item: every account's limits in one tile.
 struct PopoverView: View {
     let model: AppModel
     let openSettings: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            VStack(alignment: .leading, spacing: 12) {
-                header(now: timeline.date)
-                ForEach(model.outages, id: \.provider) { OutageRow(status: $0) }
-                if model.accounts.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(model.accounts) { account in
-                        AccountCard(account: account, isStale: model.stale.contains(account.id), now: timeline.date)
+            VStack(alignment: .leading, spacing: 8) {
+                header
+                ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
+                ForEach(model.missingCLIs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { provider in
+                    Tile {
+                        Text("\(provider.displayName) is signed in, but the `\(provider.executableName)` command was not found.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.ink2)
                     }
                 }
-                Divider()
-                HStack {
-                    Button("Settings…", action: openSettings)
-                    Spacer()
-                    Button("Quit") { NSApp.terminate(nil) }
-                }
-                .buttonStyle(.borderless)
+                accounts(now: timeline.date)
+                footer(now: timeline.date)
             }
-            .padding(14)
-            .frame(width: 320)
+            .padding(16)
+            .frame(width: 372)
+            .background(Theme.background)
         }
     }
 
-    private func header(now: Date) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("AI Token Usage").font(.headline)
-                Text(model.lastRefresh.map { "Updated \($0.formatted(.relative(presentation: .named, unitsStyle: .wide)))" } ?? "Reading your accounts…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private var header: some View {
+        HStack {
+            Text("Plan use")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
             Spacer()
-            if model.isRefreshing {
-                ProgressView().controlSize(.small)
-            } else {
-                Button("Refresh", systemImage: "arrow.clockwise", action: model.refreshNow)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut("r")
+            Button("Settings", action: openSettings)
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut(",")
+            Button("Quit") { NSApp.terminate(nil) }
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut("q")
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+    }
+
+    @ViewBuilder private func accounts(now: Date) -> some View {
+        if model.accounts.isEmpty {
+            Tile {
+                Text(model.lastRefresh == nil ? "Reading your accounts…" : "No signed-in Claude Code or Codex account on this Mac yet.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            Tile(vertical: 4) {
+                ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
+                    if index > 0 { Theme.line.frame(height: 1) }
+                    AccountSection(account: account, isStale: model.stale.contains(account.id), now: now)
+                }
             }
         }
     }
 
-    @ViewBuilder private var emptyState: some View {
-        if model.lastRefresh != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("No signed-in account found").font(.subheadline.weight(.semibold))
-                Text("Sign in with `claude` or `codex` in Terminal. Accounts in folders such as `~/.claude-work` or `~/.codex_personal` show too.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    /// The time of the last reading; clicking it reads again.
+    private func footer(now: Date) -> some View {
+        Button(action: model.refreshNow) {
+            Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.ink3)
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.plain)
+        .disabled(model.isRefreshing)
+        .keyboardShortcut("r")
+        .help("Refresh now")
+        .padding(.top, 2)
     }
 }
 
-private struct OutageRow: View {
+/// A rounded card with a hairline edge.
+private struct Tile<Content: View>: View {
+    var vertical: CGFloat = 14
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.horizontal, 14)
+            .padding(.vertical, vertical)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: .rect(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.line, lineWidth: 0.5))
+    }
+}
+
+private struct OutageTile: View {
     let status: ServiceStatus
 
     var body: some View {
-        HStack {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(status.severity == .major ? .red : .orange)
-            Text("\(status.provider.displayName): \(status.summary)")
-            Spacer()
-            Link("Status", destination: status.page)
+        Tile(vertical: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(status.severity == .major ? .red : .orange)
+                Text("\(status.provider.displayName): \(status.summary)")
+                    .foregroundStyle(Theme.ink2)
+                Spacer()
+                Link("Status ↗", destination: status.page)
+                    .foregroundStyle(Theme.ink)
+            }
+            .font(.system(size: 12))
         }
-        .font(.caption)
     }
 }
 
-private struct AccountCard: View {
+/// One account: its logo, name and plan, then a row for each limit.
+private struct AccountSection: View {
     let account: AccountUsage
     let isStale: Bool
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                ProviderMark(provider: account.provider)
                 Text(account.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Spacer()
-                Text([account.provider.displayName, account.plan].compactMap(\.self).joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                if let plan = account.plan { Tag(text: plan) }
             }
-            ForEach(account.windows) { WindowRow(window: $0, now: now) }
+            .frame(minHeight: 22)
+            .padding(.bottom, 4)
+            ForEach(account.windows) { LimitRow(window: $0, color: Theme.brand(account.provider), now: now) }
+            if let resets = account.freeResets {
+                Quiet(text: TimeText.freeResets(resets, now: now)).padding(.top, 4)
+            }
             if isStale {
-                Text("Couldn't refresh. Showing the reading from \(account.checkedAt.formatted(date: .omitted, time: .shortened)).")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Quiet(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
             }
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct WindowRow: View {
+private struct LimitRow: View {
     let window: UsageWindow
+    let color: Color
     let now: Date
 
     var body: some View {
         let percent = window.percent(at: now)
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(window.label)
-                Spacer()
-                Text("\(Int(percent.rounded()))%").monospacedDigit().fontWeight(.medium)
-            }
-            .font(.caption)
-            ProgressView(value: percent, total: 100)
-                .tint(percent >= 90 ? .red : percent >= 75 ? .orange : .accentColor)
-            if let resetsAt = window.resetsAt {
-                Text(
-                    resetsAt > now
-                        ? "Resets in \(Duration.seconds(resetsAt.timeIntervalSince(now)).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 2)))"
-                        : "Reset"
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        let isFull = percent >= 100
+        HStack(spacing: 8) {
+            Text(window.label)
+                .foregroundStyle(Theme.ink2)
+                .frame(width: 70, alignment: .leading)
+            Bar(fraction: percent / 100, color: isFull ? Theme.warn : color)
+            Text(isFull ? "At limit" : "\(Int(percent.rounded()))%")
+                .fontWeight(.semibold)
+                .foregroundStyle(isFull ? Theme.warn : Theme.ink)
+                .frame(width: 58, alignment: .trailing)
+            Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
+                .foregroundStyle(Theme.ink3)
+                .frame(width: 64, alignment: .trailing)
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .lineLimit(1)
+        .padding(.top, 5)
+    }
+}
+
+/// A thin bar. An empty one keeps a sliver, so it still reads as a bar.
+private struct Bar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(color)
+                .frame(width: geometry.size.width * min(max(fraction, 0.012), 1))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.track, in: .capsule)
+        }
+        .frame(height: 5)
+    }
+}
+
+private struct ProviderMark: View {
+    let provider: Provider
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Group {
+            if let image = NSImage(named: logoName) {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
             }
         }
+        .frame(width: 13, height: 13)
+        .frame(width: 22, height: 22)
+        .background(Theme.markTile(provider), in: .rect(cornerRadius: 7))
+        .accessibilityHidden(true)
+    }
+
+    private var logoName: String {
+        switch provider {
+        case .claude: "claude"
+        case .codex: colorScheme == .dark ? "codex-dark" : "codex-light"
+        }
+    }
+}
+
+private struct Tag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.ink2)
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Theme.sunken, in: .capsule)
+            .fixedSize()
+    }
+}
+
+private struct Quiet: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+    }
+}
+
+private struct PillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(configuration.isPressed ? Theme.ink : Theme.ink2)
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .background(Theme.sunken, in: .capsule)
+            .contentShape(.capsule)
     }
 }

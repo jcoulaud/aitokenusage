@@ -8,6 +8,13 @@ public struct ConfigFolder: Hashable, Sendable {
     public let url: URL
     public let isDefault: Bool
 
+    /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
+    public var displayName: String {
+        guard !isDefault else { return provider.displayName }
+        let suffix = url.lastPathComponent.dropFirst(provider.folderPrefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        return "\(provider.displayName) · \(suffix)"
+    }
+
     /// The folder the CLI writes session logs to while it works. The app
     /// watches it to refresh more often during use.
     public var activityURL: URL {
@@ -62,7 +69,23 @@ public struct ConfigFolder: Hashable, Sendable {
 struct ClaudeConfig: Decodable {
     struct Account: Decodable {
         let accountUuid: String
+        /// The plan's limits belong to the organization: one login can use a
+        /// personal plan in one folder and a team plan in another.
+        let organizationUuid: String?
         let emailAddress: String?
+        /// Such as `default_claude_max_20x`.
+        let organizationRateLimitTier: String?
+
+        var id: String { [accountUuid, organizationUuid].compactMap(\.self).joined(separator: ":") }
+
+        /// "Max 20x", "Max 5x" or "Pro", or nil for a tier the app does not know.
+        var plan: String? {
+            guard let tier = organizationRateLimitTier else { return nil }
+            if tier.contains(/(^|_)max_20x($|_)/) { return "Max 20x" }
+            if tier.contains(/(^|_)max_5x($|_)/) { return "Max 5x" }
+            if tier.contains(/(^|_)pro($|_)/) { return "Pro" }
+            return nil
+        }
     }
 
     let oauthAccount: Account?
@@ -83,6 +106,4 @@ extension Provider {
         case .codex: "CODEX_HOME"
         }
     }
-
-    var executableName: String { rawValue }
 }

@@ -17,12 +17,13 @@ public struct UnusedQuotaAlert: Hashable, Sendable {
                 guard window.kind != .session, let resetsAt = window.resetsAt, resetsAt > now,
                     resetsAt.timeIntervalSince(now) <= hoursBeforeReset * 3600, window.usedPercent < maxUsedPercent
                 else { return nil }
-                let left = Duration.seconds(resetsAt.timeIntervalSince(now)).formatted(
-                    .units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1))
+                let unused = 100 - Int(window.usedPercent.rounded())
+                // No email: notifications can show on a locked or shared screen.
+                let plan = account.plan.map { " (\($0))" } ?? ""
                 return UnusedQuotaAlert(
                     id: "\(account.id)|\(window.id)|\(Int(resetsAt.timeIntervalSince1970))",
-                    title: "\(account.provider.displayName) \(window.label.lowercased()) limit resets in \(left)",
-                    body: "\(account.name) has used \(Int(window.usedPercent.rounded()))%. The rest is lost at the reset.",
+                    title: "\(account.provider.displayName)\(plan): \(unused)% of the \(window.label.lowercased()) is unused",
+                    body: "It resets \(resetsAt.formatted(.relative(presentation: .named))). The rest is lost then.",
                     resetsAt: resetsAt)
             }
         }

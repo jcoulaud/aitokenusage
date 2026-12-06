@@ -17,7 +17,7 @@ struct SettingsView: View {
                     Text("The fullest").tag(String?.none)
                     ForEach(model.accounts) { Text("\($0.name) · \($0.provider.displayName)").tag(Optional($0.id)) }
                 }
-                Toggle("Show a dot during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
+                Toggle("Show a warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
             }
             Section("Notifications") {
                 Toggle("Warn before a weekly limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)

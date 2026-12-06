@@ -26,7 +26,7 @@ enum ClaudeProbe {
             }
             throw CLIError.noAnswer
         }
-        return try accountUsage(usage, accountID: account.accountUuid, name: account.emailAddress ?? folder.url.lastPathComponent, checkedAt: .now)
+        return try accountUsage(usage, account: account, folder: folder, checkedAt: .now)
     }
 
     /// The usage in the answer to the `usage` request, nil for any other line.
@@ -38,20 +38,23 @@ enum ClaudeProbe {
         return usage
     }
 
-    static func accountUsage(_ usage: Usage, accountID: String, name: String, checkedAt: Date) throws -> AccountUsage {
+    static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         let windows = (usage.rateLimits?.limits ?? []).compactMap(window)
         guard usage.rateLimitsAvailable == true, !windows.isEmpty else { throw ProbeError.noLimits }
+        let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []
         return AccountUsage(
-            provider: .claude, accountID: accountID, name: name, plan: usage.subscriptionType?.capitalized, windows: windows, checkedAt: checkedAt)
+            provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName,
+            plan: account.plan ?? usage.subscriptionType?.capitalized, windows: windows,
+            freeResets: FreeResets(grants.filter { $0.paused != true }.map { ($0.resetsLeft ?? 0, $0.endsAt?.date) }, at: checkedAt),
+            checkedAt: checkedAt)
     }
 
     private static func window(_ limit: Usage.Limit) -> UsageWindow? {
         guard let percent = limit.percentPrecise ?? limit.percent, let kind = UsageWindow.Kind(rawValue: limit.group) else { return nil }
         let model = limit.scope?.model?.displayName
-        let label = kind.rawValue.capitalized + (model.map { " · \($0)" } ?? "")
         return UsageWindow(
-            id: [limit.kind, model].compactMap(\.self).joined(separator: ":"), kind: kind, label: label, usedPercent: percent,
-            resetsAt: limit.resetsAt.flatMap(Date.init(iso8601:)))
+            id: [limit.kind, model].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: percent,
+            resetsAt: limit.resetsAt?.date)
     }
 
     private static let decoder: JSONDecoder = {
@@ -74,6 +77,8 @@ enum ClaudeProbe {
     struct Usage: Decodable {
         struct RateLimits: Decodable {
             let limits: [Limit]?
+            /// The free resets Anthropic granted.
+            let cedarEmber: Grants?
         }
 
         struct Limit: Decodable {
@@ -89,22 +94,23 @@ enum ClaudeProbe {
             let group: String
             let percent: Double?
             let percentPrecise: Double?
-            let resetsAt: String?
+            let resetsAt: Timestamp?
             let scope: Scope?
+        }
+
+        struct Grants: Decodable {
+            struct Grant: Decodable {
+                let resetsLeft: Int?
+                let endsAt: Timestamp?
+                let paused: Bool?
+            }
+
+            let eligible: Bool?
+            let grants: [Grant]?
         }
 
         let subscriptionType: String?
         let rateLimitsAvailable: Bool?
         let rateLimits: RateLimits?
-    }
-}
-
-extension Date {
-    /// A date such as `2026-12-06T22:59:59.844851+00:00`. The fraction is
-    /// dropped: no window resets to the microsecond.
-    init?(iso8601 text: String) {
-        let whole = text.replacing(/\.\d+/, with: "", maxReplacements: 1)
-        guard let date = try? Date(whole, strategy: .iso8601) else { return nil }
-        self = date
     }
 }

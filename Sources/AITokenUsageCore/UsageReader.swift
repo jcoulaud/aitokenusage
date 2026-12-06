@@ -5,6 +5,8 @@ public struct UsageSnapshot: Sendable {
     public let accounts: [AccountUsage]
     /// The accounts whose probe failed this time and show their last reading.
     public let stale: Set<AccountUsage.ID>
+    /// The providers with a signed-in folder but no CLI on the search path.
+    public let missingCLIs: Set<Provider>
     /// The folders read, whose session logs show when a CLI is in use.
     public let folders: [ConfigFolder]
 }
@@ -20,27 +22,50 @@ public actor UsageReader {
 
     /// Probes every config folder at once. A folder whose probe fails keeps
     /// its last reading while it stays signed in. Two folders signed in to
-    /// one account show it once.
+    /// one account show it once, a fresh reading over a stale one.
     public func read() async -> UsageSnapshot {
         let folders = Provider.allCases.flatMap { ConfigFolder.all($0, in: context.home) }
         let context = context
-        let fresh = await withTaskGroup(of: (URL, AccountUsage?).self) { group in
+        let results = await withTaskGroup(of: (URL, Result<AccountUsage, any Error>).self) { group in
             for folder in folders {
-                group.addTask { (folder.url, try? await Self.probe(folder, in: context)) }
+                group.addTask {
+                    do {
+                        return (folder.url, .success(try await Self.probe(folder, in: context)))
+                    } catch {
+                        return (folder.url, .failure(error))
+                    }
+                }
             }
-            return await group.reduce(into: [URL: AccountUsage]()) { $0[$1.0] = $1.1 }
+            return await group.reduce(into: [URL: Result<AccountUsage, any Error>]()) { $0[$1.0] = $1.1 }
         }
 
         lastReading = lastReading.filter { url, _ in folders.contains { $0.url == url } }
-        var accounts: [AccountUsage] = []
-        var stale = Set<AccountUsage.ID>()
+        var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
+        var order: [AccountUsage.ID] = []
+        var missingCLIs = Set<Provider>()
         for folder in folders {
-            if let usage = fresh[folder.url] { lastReading[folder.url] = usage }
-            guard let usage = lastReading[folder.url], !accounts.contains(where: { $0.id == usage.id }) else { continue }
-            accounts.append(usage)
-            if fresh[folder.url] == nil { stale.insert(usage.id) }
+            let isStale: Bool
+            switch results[folder.url] {
+            case .success(let usage):
+                lastReading[folder.url] = usage
+                isStale = false
+            case .failure(ProbeError.cliNotFound(let provider)):
+                missingCLIs.insert(provider)
+                isStale = true
+            default:
+                isStale = true
+            }
+            guard let usage = lastReading[folder.url] else { continue }
+            if let existing = shown[usage.id] {
+                if existing.isStale, !isStale { shown[usage.id] = (usage, false) }
+            } else {
+                shown[usage.id] = (usage, isStale)
+                order.append(usage.id)
+            }
         }
-        return UsageSnapshot(accounts: accounts, stale: stale, folders: folders)
+        return UsageSnapshot(
+            accounts: order.compactMap { shown[$0]?.usage }, stale: Set(order.filter { shown[$0]?.isStale == true }),
+            missingCLIs: missingCLIs, folders: folders)
     }
 
     private static func probe(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {

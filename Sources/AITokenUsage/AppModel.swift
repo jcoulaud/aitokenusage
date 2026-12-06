@@ -8,6 +8,7 @@ import Observation
 final class AppModel {
     private(set) var accounts: [AccountUsage] = []
     private(set) var stale: Set<AccountUsage.ID> = []
+    private(set) var missingCLIs: Set<Provider> = []
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
@@ -44,16 +45,17 @@ final class AppModel {
     }
 
     /// The accounts' fullest windows in menu bar order: the pinned account
-    /// first, then the fullest.
+    /// first, then the fullest. A pinned account that is not read yet, or
+    /// signed out, leaves the fullest first.
     var menuBarGauges: [Gauge] {
         let gauges = accounts.gauges(at: .now)
         guard let pinned = gauges.firstIndex(where: { $0.account.id == preferences.pinnedAccountID }) else { return gauges }
         return [gauges[pinned]] + gauges.enumerated().filter { $0.offset != pinned }.map(\.element)
     }
 
-    /// The worst outage, while the person wants to see outages.
-    var outageSeverity: ServiceStatus.Severity? {
-        preferences.outageBadge ? outages.map(\.severity).max() : nil
+    /// The outages, while the person wants to see them.
+    var visibleOutages: [ServiceStatus] {
+        preferences.outageBadge ? outages : []
     }
 
     func refreshNow() {
@@ -75,13 +77,10 @@ final class AppModel {
         let snapshot = await reader.read()
         accounts = snapshot.accounts
         stale = snapshot.stale
+        missingCLIs = snapshot.missingCLIs
         let now = Date.now
         lastRefresh = now
         isRefreshing = false
-        // A pinned account that signed out lets the menu bar follow the fullest again.
-        if let pinned = preferences.pinnedAccountID, !accounts.contains(where: { $0.id == pinned }) {
-            preferences.pinnedAccountID = nil
-        }
         activity?.watch(snapshot.folders.map(\.activityURL))
         schedule(at: now.addingTimeInterval(policy.interval(lastActivity: lastActivity, now: now)))
         await sendAlerts()

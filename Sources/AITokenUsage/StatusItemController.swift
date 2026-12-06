@@ -2,12 +2,13 @@ import AITokenUsageCore
 import AppKit
 import SwiftUI
 
-/// The menu bar item, its popover, and the settings window.
+/// The menu bar item, its popover, its menu, and the settings window.
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
+    private let menu = NSMenu()
     private var settingsWindow: NSWindow?
 
     init(model: AppModel) {
@@ -17,8 +18,23 @@ final class StatusItemController: NSObject {
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(togglePopover)
+
+        menu.delegate = self
+        menu.items = [
+            NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"),
+            NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","),
+            .separator(),
+            NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ]
+        menu.items.dropLast().forEach { $0.target = self }
+
+        // The person may drag the item out of the menu bar; opening the app again brings it back.
+        statusItem.behavior = .removalAllowed
+        statusItem.autosaveName = "AITokenUsage"
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(handleClick)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         render()
     }
 
@@ -33,13 +49,40 @@ final class StatusItemController: NSObject {
         guard let button = statusItem.button else { return }
         let gauges = model.menuBarGauges
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
-        button.image = MenuBarIcon.image(lines: shown.map { "\(Int($0.percent.rounded()))%" }, outage: model.outageSeverity)
-        let summary = gauges.first.map { "\($0.account.name): \($0.window.label) \(Int($0.percent.rounded()))% used" } ?? "No account"
-        button.toolTip = summary
-        button.setAccessibilityLabel("AI Token Usage. \(summary)")
+        let outages = model.visibleOutages
+        button.image = MenuBarIcon.image(
+            parts: shown.map { (provider: $0.account.provider, text: "\(Int($0.percent.rounded()))%") },
+            fullest: gauges.first?.percent, hasOutage: !outages.isEmpty)
+        let fullest = gauges.first.map { "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(Int($0.percent.rounded())) percent used" }
+        let outage = outages.map { "\($0.provider.displayName): \($0.summary)" }
+        let summary = ([fullest] + outage).compactMap(\.self).joined(separator: ". ")
+        button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
+        button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
     }
 
-    @objc private func togglePopover() {
+    /// A left click opens the popover; a right click or Control-click, the menu.
+    @objc private func handleClick() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+        } else {
+            togglePopover()
+        }
+    }
+
+    /// The menu is taken off again once it closes, so the next left click opens the popover.
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
+    }
+
+    /// Opening the app again while it runs shows the item and its popover.
+    func reopen() {
+        statusItem.isVisible = true
+        if !popover.isShown { togglePopover() }
+    }
+
+    private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
@@ -49,6 +92,10 @@ final class StatusItemController: NSObject {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
+
+    @objc private func refresh() { model.refreshNow() }
+
+    @objc private func openSettings() { showSettings() }
 
     private func showSettings() {
         popover.performClose(nil)
@@ -68,35 +115,93 @@ final class StatusItemController: NSObject {
     }
 }
 
-/// The menu bar image: a gauge, up to two percents stacked beside it, and a
-/// dot during an outage. It draws in the menu bar's text color, so it suits
-/// light and dark menu bars.
+/// The menu bar image: each shown account's one-color provider mark and
+/// percent, or a ring at the fullest percent when no percent shows, and a
+/// warning sign before them during an outage. It is a template image, so the
+/// menu bar colors it for any wallpaper, appearance and selection.
+@MainActor
 enum MenuBarIcon {
-    static func image(lines: [String], outage: ServiceStatus.Severity?) -> NSImage {
-        let symbol = NSImage(systemSymbolName: "gauge.with.needle", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .regular).applying(.init(paletteColors: [.labelColor])))
-        let symbolSize = symbol?.size ?? NSSize(width: 16, height: 16)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: lines.count > 1 ? 9 : 13, weight: lines.count > 1 ? .semibold : .medium)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
-        let textWidth = lines.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
-        let lineHeight = font.ascender - font.descender
-        let height: CGFloat = 18
-        let size = NSSize(width: ceil(symbolSize.width + (lines.isEmpty ? 0 : 3 + textWidth)), height: height)
+    private static let markSize: CGFloat = 16
+    private static let gap: CGFloat = 8
+    private static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+    private static let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+    private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
 
-        let image = NSImage(size: size, flipped: false) { _ in
-            let symbolRect = NSRect(x: 0, y: (height - symbolSize.height) / 2, width: symbolSize.width, height: symbolSize.height)
-            symbol?.draw(in: symbolRect)
-            let top = (height + lineHeight * CGFloat(lines.count)) / 2
-            for (index, line) in lines.enumerated() {
-                let origin = NSPoint(x: symbolSize.width + 3, y: top - lineHeight * CGFloat(index + 1) - font.descender)
-                (line as NSString).draw(at: origin, withAttributes: attributes)
+    static func image(parts: [(provider: Provider, text: String)], fullest: Double?, hasOutage: Bool) -> NSImage {
+        let widths = parts.map { markSize + 3 + ceil(($0.text as NSString).size(withAttributes: attributes).width) }
+        let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
+        let width = lead + (parts.isEmpty ? markSize : widths.reduce(0, +) + gap * CGFloat(parts.count - 1))
+        let height: CGFloat = 18
+
+        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            if hasOutage, let warning {
+                warning.draw(in: NSRect(origin: NSPoint(x: 0, y: (height - warning.size.height) / 2), size: warning.size))
             }
-            if let outage {
-                (outage == .major ? NSColor.systemRed : NSColor.systemOrange).setFill()
-                NSBezierPath(ovalIn: NSRect(x: symbolRect.maxX - 5, y: symbolRect.maxY - 5, width: 6, height: 6)).fill()
+            let markY = (height - markSize) / 2
+            if parts.isEmpty {
+                ring(fraction: (fullest ?? 0) / 100, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
+            }
+            var x = lead
+            for (part, partWidth) in zip(parts, widths) {
+                context.saveGState()
+                context.translateBy(x: x, y: markY)
+                mark(part.provider, context: context)
+                context.restoreGState()
+                let textHeight = font.ascender - font.descender
+                (part.text as NSString).draw(at: NSPoint(x: x + markSize + 3, y: (height - textHeight) / 2 - font.descender), withAttributes: attributes)
+                x += partWidth + gap
             }
             return true
         }
+        image.isTemplate = true
         return image
+    }
+
+    /// One-color marks in a 16pt square, as Accordic draws them.
+    private static func mark(_ provider: Provider, context: CGContext) {
+        context.setStrokeColor(NSColor.black.cgColor)
+        context.setLineCap(.round)
+        switch provider {
+        case .claude:
+            // A burst of rays.
+            let center = CGPoint(x: markSize / 2, y: markSize / 2)
+            context.setLineWidth(1.9)
+            for ray in 0..<10 {
+                let angle = CGFloat(ray) * .pi / 5 + .pi / 2
+                context.move(to: CGPoint(x: center.x + 2 * cos(angle), y: center.y + 2 * sin(angle)))
+                context.addLine(to: CGPoint(x: center.x + 7 * cos(angle), y: center.y + 7 * sin(angle)))
+            }
+        case .codex:
+            // A prompt, ">_", in a rounded square.
+            context.setLineWidth(1.6)
+            context.setLineJoin(.round)
+            let square = CGRect(x: 0, y: 0, width: markSize, height: markSize).insetBy(dx: 1, dy: 1.5)
+            context.addPath(CGPath(roundedRect: square, cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
+            context.move(to: CGPoint(x: 4.5, y: 10.5))
+            context.addLine(to: CGPoint(x: 7, y: 8))
+            context.addLine(to: CGPoint(x: 4.5, y: 5.5))
+            context.move(to: CGPoint(x: 8.5, y: 5.5))
+            context.addLine(to: CGPoint(x: 11.5, y: 5.5))
+        }
+        context.strokePath()
+    }
+
+    /// A ring filled clockwise from the top to `fraction`, over a faint track.
+    private static func ring(fraction: Double, in rect: CGRect, context: CGContext) {
+        let line: CGFloat = 2.2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = (rect.width - line) / 2 - 0.5
+        context.setLineWidth(line)
+        context.setStrokeColor(NSColor.black.withAlphaComponent(0.3).cgColor)
+        context.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+        context.strokePath()
+        let filled = CGFloat(min(max(fraction, 0), 1))
+        guard filled > 0 else { return }
+        context.setLineCap(.round)
+        context.setStrokeColor(NSColor.black.cgColor)
+        context.addArc(center: center, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * filled, clockwise: true)
+        context.strokePath()
     }
 }

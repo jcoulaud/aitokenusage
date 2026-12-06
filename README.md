@@ -9,23 +9,24 @@ folder shows too, such as `~/.claude-work` or `~/.codex_personal`.
 
 ## Features
 
-- **The fullest limit in the menu bar.** Show the icon only, the fullest limit,
-  or the two fullest, stacked. Pin an account to always show it first.
-- **Every account in one popover.** Each limit with its percent and the time
-  left until it resets.
+- **The fullest limit in the menu bar.** The provider's mark and the percent of
+  the limit closest to full. Show the icon only, the fullest limit, or the two
+  fullest. Pin an account to always show it first.
+- **Every account in one popover.** Each limit with its percent, when it
+  resets, the plan, and any free resets left. Right-click the item for
+  Refresh, Settings and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, and when the Mac wakes.
 - **Warnings about unused quota.** A notification when a weekly limit resets
   soon with most of it unused, so you can spend it first.
-- **Outage dot.** A dot on the icon during a Claude or OpenAI incident, with a
-  link to the status page.
+- **Outage sign.** A warning sign on the icon during a Claude or OpenAI
+  incident, with a link to the status page.
 
 ## Requirements
 
 - macOS 14 or later.
-- Claude Code or Codex, installed and signed in. The app looks for them in
-  `~/.local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin`,
-  `~/.volta/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`.
+- Claude Code or Codex, installed and signed in. The app finds them in the
+  usual install folders: Homebrew, npm, Bun, Volta, mise, asdf, fnm and nvm.
 
 ## Build and run
 
@@ -51,7 +52,7 @@ identity; by default the bundle is signed ad hoc.
   group of its own that stops after 20 seconds at most.
 - **One network request of its own:** the public status pages of
   status.claude.com and status.openai.com, without cookies, every 5 minutes
-  while the outage dot is on.
+  while the outage sign is on.
 - **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
   only your settings are saved.
 

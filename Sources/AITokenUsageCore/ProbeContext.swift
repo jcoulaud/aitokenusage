@@ -31,9 +31,20 @@ public struct ProbeContext: Sendable {
             home: home, searchPath: defaultSearchPath(home: home), workingDirectory: workingDirectory, userName: NSUserName(), appVersion: appVersion)
     }
 
-    static func defaultSearchPath(home: URL) -> [URL] {
-        [".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin"].map { home.appending(path: $0, directoryHint: .isDirectory) }
-            + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+    /// The usual install folders of the CLIs, and of the `node` that npm
+    /// installs need: Homebrew, npm, Bun, Volta, mise, asdf, fnm, and the
+    /// newest Node of nvm.
+    static func defaultSearchPath(home: URL, fileManager: FileManager = .default) -> [URL] {
+        let nvm = home.appending(path: ".nvm/versions/node", directoryHint: .isDirectory)
+        let nvmVersions = ((try? fileManager.contentsOfDirectory(atPath: nvm.path)) ?? [])
+            .sorted { $0.localizedStandardCompare($1) == .orderedDescending }
+            .map { "\(nvm.path)/\($0)/bin" }
+        let inHome = [
+            ".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin", ".local/share/mise/shims", ".asdf/shims",
+            ".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin",
+        ].map { home.appending(path: $0).path }
+        return (inHome + nvmVersions + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
+            .map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 
     /// The first executable named `name` on the search path.
