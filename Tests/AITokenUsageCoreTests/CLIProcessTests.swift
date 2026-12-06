@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+
+@testable import AITokenUsageCore
+
+@Suite struct CLIProcessTests {
+    private func shell(_ script: String, input: [String] = [], environment: [String: String] = [:]) -> CLICommand {
+        CLICommand(
+            executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], environment: environment,
+            workingDirectory: FileManager.default.temporaryDirectory, input: input)
+    }
+
+    private func collect(_ command: CLICommand) async throws -> [String] {
+        var lines: [String] = []
+        for try await line in CLIProcess.lines(of: command) { lines.append(String(decoding: line, as: UTF8.self)) }
+        return lines
+    }
+
+    @Test func readsTheLinesTheCommandWrites() async throws {
+        #expect(try await collect(shell("printf 'one\\ntwo\\n'")) == ["one", "two"])
+    }
+
+    @Test func sendsTheInputLines() async throws {
+        #expect(try await collect(shell("read a; read b; echo \"$b $a\"", input: ["first", "second"])) == ["second first"])
+    }
+
+    @Test func passesOnlyTheGivenEnvironment() async throws {
+        #expect(try await collect(shell("echo \"$GIVEN|${HOME:-none}\"", environment: ["GIVEN": "yes"])) == ["yes|none"])
+    }
+
+    @Test func stopsAtTheTimeout() async throws {
+        let command = shell("sleep 30")
+        let start = ContinuousClock.now
+        await #expect(throws: CLIError.timedOut) {
+            try await CLIProcess.withTimeout(.milliseconds(200)) { try await collect(command) }
+        }
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    @Test func refusesEndlessOutput() async throws {
+        await #expect(throws: CLIError.outputTooLarge) { try await collect(shell("yes")) }
+    }
+
+    @Test func failsToLaunchAMissingFile() async throws {
+        var command = shell("")
+        command.executable = URL(filePath: "/nonexistent/cli")
+        await #expect(throws: CLIError.self) { try await collect(command) }
+    }
+}

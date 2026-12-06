@@ -1,0 +1,72 @@
+import Foundation
+import Observation
+
+enum MenuBarStyle: String, CaseIterable, Identifiable {
+    case icon
+    case fullest
+    case twoFullest
+
+    var id: Self { self }
+
+    /// How many percents the menu bar shows beside the icon.
+    var shownLimits: Int {
+        switch self {
+        case .icon: 0
+        case .fullest: 1
+        case .twoFullest: 2
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .icon: "Icon only"
+        case .fullest: "Fullest limit"
+        case .twoFullest: "Two fullest limits"
+        }
+    }
+}
+
+/// The person's choices, kept in the app's defaults.
+@MainActor
+@Observable
+final class Preferences {
+    var menuBarStyle: MenuBarStyle { didSet { defaults.set(menuBarStyle.rawValue, forKey: Key.menuBarStyle) } }
+    /// The account the menu bar shows first; nil shows the fullest.
+    var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
+    var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
+    var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
+    var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
+    var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
+    /// The alerts already shown, by id, until the reset they warned about.
+    @ObservationIgnored var sentAlerts: [String: Date] { didSet { defaults.set(sentAlerts, forKey: Key.sentAlerts) } }
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        defaults.register(defaults: [
+            Key.menuBarStyle: MenuBarStyle.fullest.rawValue,
+            Key.outageBadge: true,
+            Key.unusedQuotaAlerts: true,
+            Key.alertHoursBeforeReset: 12,
+            Key.alertMaxUsedPercent: 50,
+        ])
+        menuBarStyle = defaults.string(forKey: Key.menuBarStyle).flatMap(MenuBarStyle.init) ?? .fullest
+        pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
+        outageBadge = defaults.bool(forKey: Key.outageBadge)
+        unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
+        alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
+        alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
+        sentAlerts = defaults.dictionary(forKey: Key.sentAlerts) as? [String: Date] ?? [:]
+    }
+
+    private enum Key {
+        static let menuBarStyle = "menuBarStyle"
+        static let pinnedAccountID = "pinnedAccountID"
+        static let outageBadge = "outageBadge"
+        static let unusedQuotaAlerts = "unusedQuotaAlerts"
+        static let alertHoursBeforeReset = "alertHoursBeforeReset"
+        static let alertMaxUsedPercent = "alertMaxUsedPercent"
+        static let sentAlerts = "sentAlerts"
+    }
+}
