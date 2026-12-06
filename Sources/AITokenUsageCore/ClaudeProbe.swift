@@ -6,11 +6,16 @@ import Foundation
 enum ClaudeProbe {
     /// No hooks, no MCP servers and no session file: the probe runs none of
     /// the person's hooks, starts no server, writes no transcript, and
-    /// answers in about 2 seconds.
-    static let arguments = [
-        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        "--settings", #"{"disableAllHooks":true}"#, "--strict-mcp-config", "--no-session-persistence",
-    ]
+    /// answers in about 2 seconds. Under an administrator's
+    /// `managed-mcp.json`, Claude Code exits on `--strict-mcp-config`, and
+    /// only the managed servers can start anyway.
+    static func arguments(managedMCP: Bool) -> [String] {
+        [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--settings", #"{"disableAllHooks":true}"#, "--no-session-persistence",
+        ] + (managedMCP ? [] : ["--strict-mcp-config"])
+    }
+    static let managedMCPConfig = URL(filePath: "/Library/Application Support/ClaudeCode/managed-mcp.json")
     static let environment = ["ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_AUTO_CONNECT_IDE": "0", "CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL": "1"]
     static let input = [
         #"{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}"#,
@@ -19,7 +24,8 @@ enum ClaudeProbe {
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         guard let account = folder.claudeAccount(home: context.home) else { throw ProbeError.notSignedIn }
-        let command = try context.command(for: folder, arguments: arguments, extraEnvironment: environment, input: input)
+        let managedMCP = FileManager.default.fileExists(atPath: managedMCPConfig.path)
+        let command = try context.command(for: folder, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
         let usage = try await CLIProcess.withTimeout(context.timeout) {
             for try await line in CLIProcess.lines(of: command) {
                 if let usage = try answer(in: line) { return usage }
@@ -43,7 +49,7 @@ enum ClaudeProbe {
         guard usage.rateLimitsAvailable == true, !windows.isEmpty else { throw ProbeError.noLimits }
         let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []
         return AccountUsage(
-            provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName,
+            provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName, folderName: folder.displayName,
             plan: account.plan ?? usage.subscriptionType?.capitalized, windows: windows,
             freeResets: FreeResets(grants.filter { $0.paused != true }.map { ($0.resetsLeft ?? 0, $0.endsAt?.date) }, at: checkedAt),
             checkedAt: checkedAt)

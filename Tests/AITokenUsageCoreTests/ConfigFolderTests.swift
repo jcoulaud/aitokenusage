@@ -34,11 +34,13 @@ import Testing
         #expect(folders[1].claudeAccount(home: home)?.emailAddress == "b@example.com")
     }
 
-    @Test func findsCodexHomesWithAnAuthFile() throws {
-        try Data("{}".utf8).write(to: try folder(".codex_personal").appending(path: "auth.json"))
+    /// Codex can keep its login in the Keychain, so every Codex folder is asked.
+    @Test func findsCodexHomesWithoutAnAuthFile() throws {
+        _ = try folder(".codex_personal")
         _ = try folder(".codex")
+        try Data().write(to: home.appending(path: ".codex-notes"))
 
-        #expect(ConfigFolder.all(.codex, in: home).map(\.url.lastPathComponent) == [".codex_personal"])
+        #expect(ConfigFolder.all(.codex, in: home).map(\.url.lastPathComponent) == [".codex", ".codex_personal"])
     }
 
     @Test func countsALinkedFolderOnce() throws {

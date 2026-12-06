@@ -7,6 +7,8 @@ public struct UsageSnapshot: Sendable {
     public let stale: Set<AccountUsage.ID>
     /// The providers with a signed-in folder but no CLI on the search path.
     public let missingCLIs: Set<Provider>
+    /// The signed-in folders whose probe failed this time.
+    public let failures: Int
     /// The folders read, whose session logs show when a CLI is in use.
     public let folders: [ConfigFolder]
 }
@@ -21,8 +23,8 @@ public actor UsageReader {
     }
 
     /// Probes every config folder at once. A folder whose probe fails keeps
-    /// its last reading while it stays signed in. Two folders signed in to
-    /// one account show it once, a fresh reading over a stale one.
+    /// its last reading, and one found signed out loses it. Two folders
+    /// signed in to one account show it once, a fresh reading over a stale one.
     public func read() async -> UsageSnapshot {
         let folders = Provider.allCases.flatMap { ConfigFolder.all($0, in: context.home) }
         let context = context
@@ -43,16 +45,21 @@ public actor UsageReader {
         var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
         var order: [AccountUsage.ID] = []
         var missingCLIs = Set<Provider>()
+        var failures = 0
         for folder in folders {
             let isStale: Bool
             switch results[folder.url] {
             case .success(let usage):
                 lastReading[folder.url] = usage
                 isStale = false
+            case .failure(ProbeError.notSignedIn):
+                lastReading[folder.url] = nil
+                continue
             case .failure(ProbeError.cliNotFound(let provider)):
                 missingCLIs.insert(provider)
                 isStale = true
             default:
+                failures += 1
                 isStale = true
             }
             guard let usage = lastReading[folder.url] else { continue }
@@ -65,7 +72,7 @@ public actor UsageReader {
         }
         return UsageSnapshot(
             accounts: order.compactMap { shown[$0]?.usage }, stale: Set(order.filter { shown[$0]?.isStale == true }),
-            missingCLIs: missingCLIs, folders: folders)
+            missingCLIs: missingCLIs, failures: failures, folders: folders)
     }
 
     private static func probe(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {

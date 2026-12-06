@@ -16,11 +16,14 @@ struct SettingsView: View {
                 Picker("Account", selection: $preferences.pinnedAccountID) {
                     Text("The fullest").tag(String?.none)
                     ForEach(model.accounts) { Text("\($0.name) · \($0.provider.displayName)").tag(Optional($0.id)) }
+                    if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
+                        Text("An account not read now").tag(Optional(pinned))
+                    }
                 }
                 Toggle("Show a warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
             }
             Section("Notifications") {
-                Toggle("Warn before a weekly limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
+                Toggle("Warn before a weekly or monthly limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
                 Picker("When", selection: $preferences.alertHoursBeforeReset) {
                     ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }
                 }

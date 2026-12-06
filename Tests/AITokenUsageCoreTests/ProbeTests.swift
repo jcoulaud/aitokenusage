@@ -52,6 +52,11 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
         #expect(throws: ProbeError.noLimits) { try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: .now) }
     }
 
+    @Test func leavesOutStrictMCPUnderAManagedConfig() {
+        #expect(ClaudeProbe.arguments(managedMCP: false).contains("--strict-mcp-config"))
+        #expect(!ClaudeProbe.arguments(managedMCP: true).contains("--strict-mcp-config"))
+    }
+
     @Test(arguments: [
         ("default_claude_max_20x", "Max 20x"), ("default_claude_max_5x", "Max 5x"), ("default_claude_pro", "Pro"), ("enterprise_custom", nil),
     ])
@@ -108,5 +113,38 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
             #"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":43200,"resetsAt":null},"secondary":null},"accountId":"a"}}"#
         let (_, limits) = try answers(Self.accountLine, line)
         #expect(try CodexProbe.accountUsage(limits, account: nil, folder: defaultFolder, checkedAt: .now).windows.map(\.label) == ["Month"])
+    }
+
+    @Test func readsAReplyWithoutAccountIdOrLengths() throws {
+        let line = #"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":5,"windowDurationMins":null},"secondary":{"usedPercent":9}},"accountId":null}}"#
+        let (_, limits) = try answers(Self.accountLine, line)
+        let usage = try CodexProbe.accountUsage(limits, account: nil, folder: defaultFolder, checkedAt: .now)
+        #expect(usage.id == "codex:/Users/me/.codex")
+        #expect(usage.windows.map(\.label) == ["Session", "Week"])
+    }
+
+    @Test func addsTheLimitsOfAModelWithItsOwn() throws {
+        let line = """
+            {"id":3,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":5,"windowDurationMins":300}},"accountId":"a",\
+            "rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":5,"windowDurationMins":300}},\
+            "spark":{"limitId":"spark","limitName":"Spark","secondary":{"usedPercent":100,"windowDurationMins":10080}}}}}
+            """
+        let (_, limits) = try answers(Self.accountLine, line)
+        let usage = try CodexProbe.accountUsage(limits, account: nil, folder: defaultFolder, checkedAt: .now)
+        #expect(usage.windows.map(\.label) == ["Session", "Spark week"])
+        #expect(usage.windows.map(\.id) == ["primary", "Spark:secondary"])
+    }
+
+    @Test func tellsASignedOutFolder() throws {
+        var answers = CodexProbe.Answers()
+        answers.add(Data(#"{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}"#.utf8))
+        answers.add(Data(#"{"id":3,"error":{"code":-1,"message":"not signed in"}}"#.utf8))
+        let (account, limits) = try #require(answers.result)
+        #expect(limits == nil)
+        #expect(throws: ProbeError.notSignedIn) {
+            try CodexProbe.accountUsage(
+                .init(accountId: nil, rateLimits: nil, rateLimitsByLimitId: nil, rateLimitResetCredits: nil), account: account, folder: defaultFolder,
+                checkedAt: .now)
+        }
     }
 }

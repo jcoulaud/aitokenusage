@@ -35,7 +35,7 @@ public struct ConfigFolder: Hashable, Sendable {
                 let folder = ConfigFolder(provider: provider, url: home.appending(path: name, directoryHint: .isDirectory), isDefault: name == prefix)
                 var isDirectory: ObjCBool = false
                 guard fileManager.fileExists(atPath: folder.url.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                    folder.isSignedIn(home: home, fileManager: fileManager)
+                    folder.isSignedIn(home: home)
                 else { return nil }
                 return seen.insert(folder.url.resolvingSymlinksInPath().path).inserted ? folder : nil
             }
@@ -49,15 +49,15 @@ public struct ConfigFolder: Hashable, Sendable {
         return suffix.wholeMatch(of: /[A-Za-z0-9_-][A-Za-z0-9._-]*/) != nil && !suffix.contains("..")
     }
 
-    private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
-        switch provider {
-        case .claude: claudeAccount(home: home) != nil
-        case .codex: fileManager.fileExists(atPath: url.appending(path: "auth.json").path)
-        }
+    /// Codex can keep its login in the Keychain, so only the CLI knows
+    /// whether a Codex folder is signed in.
+    private func isSignedIn(home: URL) -> Bool {
+        provider == .codex || claudeAccount(home: home) != nil
     }
 
     /// The account Claude Code is signed in to in this folder, from its
-    /// `.claude.json`, which holds no credential.
+    /// `.claude.json`. Only `oauthAccount` is decoded; the rest of the file,
+    /// such as MCP server settings, is never kept.
     func claudeAccount(home: URL) -> ClaudeConfig.Account? {
         let file = isDefault ? home.appending(path: ".claude.json") : url.appending(path: ".claude.json")
         guard let data = try? Data(contentsOf: file) else { return nil }

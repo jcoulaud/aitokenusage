@@ -73,5 +73,6 @@ import Testing
         let snapshot = await reader.read()
         #expect(snapshot.accounts.count == 1)
         #expect(snapshot.stale == ["claude:user:org"])
+        #expect(snapshot.failures == 2)
     }
 }

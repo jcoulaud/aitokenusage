@@ -1,3 +1,4 @@
+import AITokenUsageCore
 import CoreServices
 import Foundation
 
@@ -7,32 +8,40 @@ import Foundation
 final class ActivityMonitor {
     private let onActivity: @MainActor () -> Void
     private var stream: FSEventStreamRef?
-    private var paths: [String] = []
+    private var folders: [ConfigFolder] = []
+    /// The session log folders, with a trailing slash.
+    private var logPrefixes: [String] = []
 
     /// The monitor must outlive its stream: the app keeps it for its lifetime.
     init(onActivity: @escaping @MainActor () -> Void) {
         self.onActivity = onActivity
     }
 
-    /// Watches the folders of `urls` that exist, replacing the last ones.
-    func watch(_ urls: [URL]) {
-        let paths = urls.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }.sorted()
-        guard paths != self.paths else { return }
+    /// Watches the session logs of `folders`, replacing the last ones. It
+    /// watches each config folder, so a log folder made later counts too,
+    /// and keeps only the events under the log folders.
+    func watch(_ folders: [ConfigFolder]) {
+        guard folders != self.folders else { return }
         stop()
-        self.paths = paths
+        self.folders = folders
+        logPrefixes = folders.map { $0.activityURL.resolvingSymlinksInPath().path + "/" }
+        let paths = folders.map { $0.url.resolvingSymlinksInPath().path }
         guard !paths.isEmpty else { return }
 
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        let callback: FSEventStreamCallback = { _, info, _, eventPaths, _, _ in
             guard let info else { return }
             let monitor = Unmanaged<ActivityMonitor>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { monitor.onActivity() }
+            let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as? [String] ?? []
+            MainActor.assumeIsolated {
+                if paths.contains(where: { path in monitor.logPrefixes.contains { (path + "/").hasPrefix($0) } }) { monitor.onActivity() }
+            }
         }
         // Events come at most every 5 seconds: the app only needs to know the CLIs are busy.
         guard
             let stream = FSEventStreamCreate(
                 nil, callback, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 5,
-                FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+                FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes))
         else { return }
         FSEventStreamSetDispatchQueue(stream, .main)
         FSEventStreamStart(stream)

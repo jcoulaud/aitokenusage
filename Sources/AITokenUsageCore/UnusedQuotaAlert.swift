@@ -22,7 +22,7 @@ public struct UnusedQuotaAlert: Hashable, Sendable {
                 let plan = account.plan.map { " (\($0))" } ?? ""
                 return UnusedQuotaAlert(
                     id: "\(account.id)|\(window.id)|\(Int(resetsAt.timeIntervalSince1970))",
-                    title: "\(account.provider.displayName)\(plan): \(unused)% of the \(window.label.lowercased()) is unused",
+                    title: "\(account.folderName)\(plan): \(unused)% of the \(window.label.lowercased()) is unused",
                     body: "It resets \(resetsAt.formatted(.relative(presentation: .named))). The rest is lost then.",
                     resetsAt: resetsAt)
             }

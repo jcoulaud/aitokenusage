@@ -21,7 +21,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
         switch self {
         case .icon: "Icon only"
         case .fullest: "Fullest limit"
-        case .twoFullest: "Two fullest limits"
+        case .twoFullest: "Two fullest accounts"
         }
     }
 }

@@ -31,6 +31,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // The person may drag the item out of the menu bar; opening the app again brings it back.
         statusItem.behavior = .removalAllowed
         statusItem.autosaveName = "AITokenUsage"
+        // The autosaved state would keep a removed item hidden after a relaunch.
+        statusItem.isVisible = true
         guard let button = statusItem.button else { return }
         button.target = self
         button.action = #selector(handleClick)

@@ -9,6 +9,8 @@ final class AppModel {
     private(set) var accounts: [AccountUsage] = []
     private(set) var stale: Set<AccountUsage.ID> = []
     private(set) var missingCLIs: Set<Provider> = []
+    /// True when a signed-in folder could not be read this time.
+    private(set) var hasFailures = false
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
@@ -78,10 +80,11 @@ final class AppModel {
         accounts = snapshot.accounts
         stale = snapshot.stale
         missingCLIs = snapshot.missingCLIs
+        hasFailures = snapshot.failures > 0
         let now = Date.now
         lastRefresh = now
         isRefreshing = false
-        activity?.watch(snapshot.folders.map(\.activityURL))
+        activity?.watch(snapshot.folders)
         schedule(at: now.addingTimeInterval(policy.interval(lastActivity: lastActivity, now: now)))
         await sendAlerts()
     }
@@ -108,7 +111,8 @@ final class AppModel {
         let now = Date.now
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
         let due = UnusedQuotaAlert.due(
-            for: accounts, at: now,
+            // A stale reading may belong to an account the folder no longer uses.
+            for: accounts.filter { !stale.contains($0.id) }, at: now,
             hoursBeforeReset: Double(preferences.alertHoursBeforeReset), maxUsedPercent: Double(preferences.alertMaxUsedPercent))
         for alert in due where preferences.sentAlerts[alert.id] == nil {
             if await Notifier.post(alert) { preferences.sentAlerts[alert.id] = alert.resetsAt }

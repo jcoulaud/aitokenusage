@@ -13,7 +13,8 @@ struct LiveTests {
             let windows = account.windows.map { "\($0.label) \(Int($0.usedPercent))%" }.joined(separator: ", ")
             print("\(account.provider.displayName) · \(account.plan ?? "?") · \(account.name): \(windows)")
         }
-        #expect(snapshot.stale.isEmpty)
+        #expect(snapshot.failures == 0)
+        #expect(snapshot.missingCLIs.isEmpty)
         #expect(!snapshot.accounts.isEmpty)
     }
 }

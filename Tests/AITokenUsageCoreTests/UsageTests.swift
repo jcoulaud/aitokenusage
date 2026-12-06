@@ -7,7 +7,7 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeInterval?)]) -> AccountUsage {
     AccountUsage(
-        provider: .claude, accountID: id, name: "\(id)@example.com", plan: "Max 5x",
+        provider: .claude, accountID: id, name: "\(id)@example.com", folderName: "Claude Code · \(id)", plan: "Max 5x",
         windows: windows.enumerated().map { index, window in
             UsageWindow(id: "w\(index)", kind: window.0, usedPercent: window.1, resetsAt: window.2.map { now.addingTimeInterval($0) })
         },
@@ -50,7 +50,7 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
             at: now, hoursBeforeReset: 12, maxUsedPercent: 50)
         #expect(alerts.count == 1)
         #expect(alerts.first?.id == "claude:a|w1|\(Int(now.timeIntervalSince1970) + 6 * 3600)")
-        #expect(alerts.first?.title == "Claude Code (Max 5x): 70% of the week is unused")
+        #expect(alerts.first?.title == "Claude Code · a (Max 5x): 70% of the week is unused")
         #expect(alerts.first?.body.contains("example.com") == false)
     }
 

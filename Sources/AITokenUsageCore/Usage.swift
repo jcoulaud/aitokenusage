@@ -76,17 +76,22 @@ public struct AccountUsage: Hashable, Codable, Sendable, Identifiable {
     public let provider: Provider
     /// The account's email, or its config folder's name.
     public let name: String
+    /// Its config folder's name, such as "Claude Code · work", which names
+    /// it where an email must not show.
+    public let folderName: String
     public let plan: String?
     public let windows: [UsageWindow]
     public let freeResets: FreeResets?
     public let checkedAt: Date
 
     public init(
-        provider: Provider, accountID: String, name: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil, checkedAt: Date
+        provider: Provider, accountID: String, name: String, folderName: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil,
+        checkedAt: Date
     ) {
         self.id = "\(provider.rawValue):\(accountID)"
         self.provider = provider
         self.name = name
+        self.folderName = folderName
         self.plan = plan
         self.windows = windows
         self.freeResets = freeResets

@@ -33,9 +33,13 @@ struct PopoverView: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.ink)
             Spacer()
-            Button("Settings", action: openSettings)
-                .buttonStyle(PillButtonStyle())
-                .keyboardShortcut(",")
+            Button(action: openSettings) {
+                Image(systemName: "gearshape").font(.system(size: 13, weight: .medium))
+            }
+            .buttonStyle(QuietButtonStyle())
+            .keyboardShortcut(",")
+            .help("Settings")
+            .accessibilityLabel("Settings")
         }
         .padding(.horizontal, 4)
         .padding(.top, 2)
@@ -45,36 +49,48 @@ struct PopoverView: View {
     @ViewBuilder private func accounts(now: Date) -> some View {
         if model.accounts.isEmpty {
             Tile {
-                Text(model.lastRefresh == nil ? "Reading your accounts…" : "No signed-in Claude Code or Codex account on this Mac yet.")
+                Text(emptyText)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            Tile(vertical: 4) {
-                ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
-                    if index > 0 { Theme.line.frame(height: 1) }
-                    AccountSection(account: account, isStale: model.stale.contains(account.id), now: now)
-                }
+            // Scrolls only when the accounts would not fit on the screen.
+            ViewThatFits(in: .vertical) {
+                accountList(now: now)
+                ScrollView { accountList(now: now) }.scrollIndicators(.automatic)
+            }
+            .frame(maxHeight: (NSScreen.main?.visibleFrame.height ?? 800) - 160)
+        }
+    }
+
+    private func accountList(now: Date) -> some View {
+        Tile(vertical: 4) {
+            ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
+                if index > 0 { Theme.line.frame(height: 1) }
+                AccountSection(account: account, isStale: model.stale.contains(account.id), now: now)
             }
         }
+    }
+
+    private var emptyText: String {
+        if model.lastRefresh == nil { return "Reading your accounts…" }
+        if model.hasFailures { return "Couldn't read your limits. The app tries again in a few minutes." }
+        if !model.missingCLIs.isEmpty { return "No limits to show until the command is installed." }
+        return "No signed-in Claude Code or Codex account on this Mac yet."
     }
 
     /// The time of the last reading, which reads again when clicked, and Quit.
     private func footer(now: Date) -> some View {
         HStack {
-            Button(action: model.refreshNow) {
-                Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.ink3)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isRefreshing)
-            .keyboardShortcut("r")
-            .help("Refresh now")
+            Button(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ", action: model.refreshNow)
+                .buttonStyle(QuietButtonStyle())
+                .disabled(model.isRefreshing)
+                .keyboardShortcut("r")
+                .help("Refresh now")
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }
-                .buttonStyle(PillButtonStyle())
+                .buttonStyle(QuietButtonStyle())
                 .keyboardShortcut("q")
         }
         .padding(.horizontal, 4)
@@ -165,10 +181,11 @@ private struct LimitRow: View {
             Text(isFull ? "At limit" : "\(Int(percent.rounded()))%")
                 .fontWeight(.semibold)
                 .foregroundStyle(isFull ? Theme.warn : Theme.ink)
-                .frame(width: 58, alignment: .trailing)
+                .frame(width: 52, alignment: .trailing)
             Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
                 .foregroundStyle(Theme.ink3)
-                .frame(width: 64, alignment: .trailing)
+                // Wide enough for a 12-hour time such as "Thu 12:38 PM".
+                .frame(width: 80, alignment: .trailing)
         }
         .font(.system(size: 12).monospacedDigit())
         .lineLimit(1)
@@ -239,14 +256,23 @@ private struct Quiet: View {
     }
 }
 
-private struct PillButtonStyle: ButtonStyle {
+/// Gray text or symbol that darkens under the pointer, with no chrome.
+private struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(configuration.isPressed ? Theme.ink : Theme.ink2)
-            .padding(.horizontal, 10)
-            .frame(height: 22)
-            .background(Theme.sunken, in: .capsule)
-            .contentShape(.capsule)
+        QuietButton(configuration: configuration)
+    }
+
+    private struct QuietButton: View {
+        let configuration: Configuration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isHovered || configuration.isPressed ? Theme.ink : Theme.ink3)
+                .frame(minHeight: 20)
+                .contentShape(.rect)
+                .onHover { isHovered = $0 }
+        }
     }
 }

@@ -11,7 +11,7 @@ folder shows too, such as `~/.claude-work` or `~/.codex_personal`.
 
 - **The fullest limit in the menu bar.** The provider's mark and the percent of
   the limit closest to full. Show the icon only, the fullest limit, or the two
-  fullest. Pin an account to always show it first.
+  fullest accounts. Pin an account to always show it first.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, and any free resets left. Right-click the item for
   Refresh, Settings and Quit.
@@ -41,10 +41,11 @@ identity; by default the bundle is signed ad hoc.
 ## Privacy and security
 
 - **No credentials.** The app never reads a token, a Keychain item or an auth
-  file. It reads only the account id and email in Claude Code's
-  `.claude.json`, and checks that Codex's `auth.json` exists.
+  file. From Claude Code's `.claude.json` it decodes only the signed-in
+  account (its ids, email and plan tier) and keeps nothing else.
 - **No prompts, no tokens spent.** The Claude probe sends Claude Code's
-  `get_usage` control request with hooks, MCP servers and session files off.
+  `get_usage` control request with hooks, MCP servers and session files off
+  (under an administrator's `managed-mcp.json`, only the managed servers).
   The Codex probe calls `account/read` and `account/rateLimits/read` on
   `codex app-server`. Neither runs a model.
 - **Contained probes.** Each CLI starts with no shell, in an empty folder, with

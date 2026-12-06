@@ -25,7 +25,7 @@ enum CodexProbe {
             }
             throw CLIError.noAnswer
         }
-        guard let limits = answer else { throw ProbeError.noLimits }
+        guard let limits = answer else { throw failure(account) }
         return try accountUsage(limits, account: account, folder: folder, checkedAt: .now)
     }
 
@@ -56,23 +56,43 @@ enum CodexProbe {
     }
 
     /// The account is named by its folder, as the Codex apps name it, since
-    /// one email can hold several workspaces.
+    /// one email can hold several workspaces. Besides the plan's own limits,
+    /// a model with limits of its own, such as a research preview, gets its
+    /// windows named after it.
     static func accountUsage(_ result: RateLimitsResult, account: AccountResult?, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
-        let snapshot = result.rateLimits
-        let slots: [(id: String, window: RateLimitsResult.Window?)] = [("primary", snapshot?.primary), ("secondary", snapshot?.secondary)]
-        let windows = slots.compactMap { slot in slot.window.map { window(id: slot.id, $0) } }
-        guard !result.accountId.isEmpty, !windows.isEmpty else { throw ProbeError.noLimits }
+        let main = result.rateLimits
+        let others = (result.rateLimitsByLimitId ?? [:])
+            .filter { id, _ in id != (main?.limitId ?? "codex") }
+            .sorted { $0.key < $1.key }
+        let windows = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
+        guard !windows.isEmpty else { throw failure(account) }
         let credits = (result.rateLimitResetCredits?.credits ?? []).filter { $0.status == "available" }
         return AccountUsage(
-            provider: .codex, accountID: result.accountId, name: folder.displayName,
-            plan: (snapshot?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
+            provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.displayName, folderName: folder.displayName,
+            plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
             freeResets: FreeResets(credits.map { (1, $0.expiresAt?.date) }, at: checkedAt), checkedAt: checkedAt)
     }
 
-    /// A window named by its length: up to a day is the session, under 4 weeks a week, longer a month.
-    private static func window(id: String, _ window: RateLimitsResult.Window) -> UsageWindow {
-        let kind: UsageWindow.Kind = window.windowDurationMins <= 24 * 60 ? .session : window.windowDurationMins < 40_000 ? .weekly : .monthly
-        return UsageWindow(id: id, kind: kind, usedPercent: window.usedPercent, resetsAt: window.resetsAt?.date)
+    /// Signed out, `account/read` answers with no account and the limits fail.
+    private static func failure(_ account: AccountResult?) -> ProbeError {
+        account != nil && account?.account == nil ? .notSignedIn : .noLimits
+    }
+
+    /// A snapshot's windows, named by their length: up to a day is the
+    /// session, under 4 weeks a week, longer a month. Without a length, the
+    /// primary window is the session and the secondary the week.
+    private static func windows(_ snapshot: RateLimitsResult.Snapshot, model: String?) -> [UsageWindow] {
+        let slots: [(id: String, window: RateLimitsResult.Window?, kind: UsageWindow.Kind)] = [
+            ("primary", snapshot.primary, .session), ("secondary", snapshot.secondary, .weekly),
+        ]
+        return slots.compactMap { slot -> UsageWindow? in
+            guard let window = slot.window else { return nil }
+            let kind: UsageWindow.Kind =
+                window.windowDurationMins.map { $0 <= 24 * 60 ? .session : $0 < 40_000 ? .weekly : .monthly } ?? slot.kind
+            return UsageWindow(
+                id: [model, slot.id].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: window.usedPercent,
+                resetsAt: window.resetsAt?.date)
+        }
     }
 
     struct ResponseID: Decodable {
@@ -93,6 +113,8 @@ enum CodexProbe {
 
     struct RateLimitsResult: Decodable {
         struct Snapshot: Decodable {
+            let limitId: String?
+            let limitName: String?
             let primary: Window?
             let secondary: Window?
             let planType: String?
@@ -100,7 +122,7 @@ enum CodexProbe {
 
         struct Window: Decodable {
             let usedPercent: Double
-            let windowDurationMins: Double
+            let windowDurationMins: Double?
             let resetsAt: Timestamp?
         }
 
@@ -113,8 +135,10 @@ enum CodexProbe {
             let credits: [Credit]?
         }
 
-        let accountId: String
+        let accountId: String?
         let rateLimits: Snapshot?
+        /// Every limit by its id, the plan's own as `codex`.
+        let rateLimitsByLimitId: [String: Snapshot]?
         let rateLimitResetCredits: ResetCredits?
     }
 }
