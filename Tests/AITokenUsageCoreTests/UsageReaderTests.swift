@@ -39,6 +39,26 @@ import Testing
         UsageReader(context: ProbeContext(home: home, searchPath: [bin, URL(filePath: "/bin")], workingDirectory: home, userName: "me", appVersion: "test"))
     }
 
+    @Test func dropsASignedOutCodexFolder() async throws {
+        let codex = home.appending(path: ".codex")
+        try FileManager.default.createDirectory(at: codex, withIntermediateDirectories: true)
+        try Data().write(to: codex.appending(path: "config.toml"))
+        let script = """
+            #!/bin/sh
+            echo '{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}'
+            echo '{"id":3,"error":{"code":-32600,"message":"not signed in"}}'
+            """
+        let file = bin.appending(path: "codex")
+        try Data(script.utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        try installClaude()
+
+        let snapshot = await reader().read()
+        #expect(snapshot.accounts.map(\.provider) == [.claude])
+        #expect(snapshot.failures == 0)
+        #expect(snapshot.stale.isEmpty)
+    }
+
     @Test func reportsAMissingCLI() async {
         let snapshot = await reader().read()
         #expect(snapshot.accounts.isEmpty)

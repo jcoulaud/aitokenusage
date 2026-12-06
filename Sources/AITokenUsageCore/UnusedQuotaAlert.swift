@@ -10,11 +10,12 @@ public struct UnusedQuotaAlert: Hashable, Sendable {
 
     /// The alerts due at `now`: windows that reset within `hoursBeforeReset`
     /// with less than `maxUsedPercent` used. The 5-hour session resets too
-    /// often to be worth one.
+    /// often to be worth one, and a model's own limit sits unused whenever
+    /// the person does not pick that model.
     public static func due(for accounts: [AccountUsage], at now: Date, hoursBeforeReset: Double, maxUsedPercent: Double) -> [UnusedQuotaAlert] {
         accounts.flatMap { account in
             account.windows.compactMap { window -> UnusedQuotaAlert? in
-                guard window.kind != .session, let resetsAt = window.resetsAt, resetsAt > now,
+                guard window.kind != .session, window.model == nil, let resetsAt = window.resetsAt, resetsAt > now,
                     resetsAt.timeIntervalSince(now) <= hoursBeforeReset * 3600, window.usedPercent < maxUsedPercent
                 else { return nil }
                 let unused = 100 - Int(window.usedPercent.rounded())

@@ -32,8 +32,12 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
 
     public let id: String
     public let kind: Kind
+    /// The model a limit of its own applies to, such as "Fable"; nil for the plan's limits.
+    public let model: String?
+    /// Such as "Session" or "Week".
+    public var period: String { kind.name.capitalized }
     /// Such as "Session", "Week", or "Fable week" for one model's limit.
-    public let label: String
+    public var label: String { model.map { "\($0) \(kind.name)" } ?? period }
     /// From 0 to 100.
     public let usedPercent: Double
     public let resetsAt: Date?
@@ -41,7 +45,7 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     public init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?) {
         self.id = id
         self.kind = kind
-        self.label = model.map { "\($0) \(kind.name)" } ?? kind.name.capitalized
+        self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
     }

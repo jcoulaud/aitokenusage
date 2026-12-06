@@ -29,12 +29,17 @@ final class ActivityMonitor {
         guard !paths.isEmpty else { return }
 
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, _, eventPaths, _, _ in
+        let callback: FSEventStreamCallback = { _, info, count, eventPaths, eventFlags, _ in
             guard let info else { return }
             let monitor = Unmanaged<ActivityMonitor>.fromOpaque(info).takeUnretainedValue()
             let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as? [String] ?? []
+            // FSEvents can fold many changes into one event on a parent folder, flagged to rescan it.
+            let rescans = (0..<count).map { eventFlags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
             MainActor.assumeIsolated {
-                if paths.contains(where: { path in monitor.logPrefixes.contains { (path + "/").hasPrefix($0) } }) { monitor.onActivity() }
+                let touchesLogs = zip(paths, rescans).contains { path, rescan in
+                    monitor.logPrefixes.contains { (path + "/").hasPrefix($0) || (rescan && $0.hasPrefix(path + "/")) }
+                }
+                if touchesLogs { monitor.onActivity() }
             }
         }
         // Events come at most every 5 seconds: the app only needs to know the CLIs are busy.

@@ -62,7 +62,7 @@ enum CodexProbe {
     static func accountUsage(_ result: RateLimitsResult, account: AccountResult?, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         let main = result.rateLimits
         let others = (result.rateLimitsByLimitId ?? [:])
-            .filter { id, _ in id != (main?.limitId ?? "codex") }
+            .filter { id, _ in main == nil || id != (main?.limitId ?? "codex") }
             .sorted { $0.key < $1.key }
         let windows = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
         guard !windows.isEmpty else { throw failure(account) }
@@ -75,9 +75,11 @@ enum CodexProbe {
             freeResets: FreeResets(credits.map { (1, $0.expiresAt?.date) } + [(undetailed, nil)], at: checkedAt), checkedAt: checkedAt)
     }
 
-    /// Signed out, `account/read` answers with no account and the limits fail.
+    /// Signed out, `account/read` answers with no account and the limits
+    /// fail. An API key login has no plan limits, so it counts as signed out.
     private static func failure(_ account: AccountResult?) -> ProbeError {
-        account != nil && account?.account == nil ? .notSignedIn : .noLimits
+        guard let account else { return .noLimits }
+        return account.account == nil || account.account?.type == "apiKey" ? .notSignedIn : .noLimits
     }
 
     /// A snapshot's windows, named by their length: up to a day is the
@@ -107,6 +109,8 @@ enum CodexProbe {
 
     struct AccountResult: Decodable {
         struct Account: Decodable {
+            /// `chatgpt` or `apiKey`.
+            let type: String?
             let planType: String?
         }
 

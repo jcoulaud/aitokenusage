@@ -61,6 +61,8 @@ public actor UsageReader {
             default:
                 failures += 1
                 isStale = true
+                // The folder signed in to another account since its last reading.
+                if let current = folder.accountID(home: context.home), lastReading[folder.url]?.id != current { lastReading[folder.url] = nil }
             }
             guard let usage = lastReading[folder.url] else { continue }
             if let existing = shown[usage.id] {

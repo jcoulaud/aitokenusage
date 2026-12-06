@@ -20,6 +20,7 @@ final class AppModel {
     @ObservationIgnored private let policy = RefreshPolicy()
     @ObservationIgnored private var activity: ActivityMonitor?
     @ObservationIgnored private var lastActivity: Date?
+    @ObservationIgnored private var failedRefreshes = 0
     @ObservationIgnored private var nextRefresh = Date.distantFuture
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var statusPolling: Task<Void, Never>?
@@ -81,11 +82,12 @@ final class AppModel {
         stale = snapshot.stale
         missingCLIs = snapshot.missingCLIs
         hasFailures = snapshot.failures > 0
+        failedRefreshes = hasFailures ? failedRefreshes + 1 : 0
         let now = Date.now
         lastRefresh = now
         isRefreshing = false
         activity?.watch(snapshot.folders)
-        schedule(at: now.addingTimeInterval(policy.interval(lastActivity: lastActivity, now: now)))
+        schedule(at: now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now)))
         await sendAlerts()
     }
 

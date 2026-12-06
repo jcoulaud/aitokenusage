@@ -34,11 +34,11 @@ import Testing
         #expect(folders[1].claudeAccount(home: home)?.emailAddress == "b@example.com")
     }
 
-    /// Codex can keep its login in the Keychain, so every Codex folder is asked.
-    @Test func findsCodexHomesWithoutAnAuthFile() throws {
-        _ = try folder(".codex_personal")
-        _ = try folder(".codex")
-        try Data().write(to: home.appending(path: ".codex-notes"))
+    /// Codex can keep its login in the Keychain, so a `config.toml` is enough.
+    @Test func findsCodexHomesByTheirFiles() throws {
+        try Data().write(to: try folder(".codex_personal").appending(path: "config.toml"))
+        try Data().write(to: try folder(".codex").appending(path: "auth.json"))
+        _ = try folder(".codex-notes")
 
         #expect(ConfigFolder.all(.codex, in: home).map(\.url.lastPathComponent) == [".codex", ".codex_personal"])
     }

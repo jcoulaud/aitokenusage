@@ -13,7 +13,7 @@ struct PopoverView: View {
                 ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
                 ForEach(model.missingCLIs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { provider in
                     Tile {
-                        Text("\(provider.displayName) is signed in, but the `\(provider.executableName)` command was not found.")
+                        Text("Found a \(provider.displayName) folder, but not the `\(provider.executableName)` command.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.ink2)
                     }
@@ -152,7 +152,13 @@ private struct AccountSection: View {
             }
             .frame(minHeight: 22)
             .padding(.bottom, 4)
-            ForEach(account.windows) { LimitRow(window: $0, color: Theme.brand(account.provider), now: now) }
+            // A model with one limit of its own shows as "Fable week"; one
+            // with several gets its name above rows named by their period.
+            ForEach(account.windows.filter { !grouped.contains($0.model ?? "") }) { limit($0, label: $0.label) }
+            ForEach(grouped, id: \.self) { model in
+                Quiet(text: model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
+                ForEach(account.windows.filter { $0.model == model }) { limit($0, label: $0.period) }
+            }
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
                 Quiet(text: resets).padding(.top, 4)
             }
@@ -163,10 +169,23 @@ private struct AccountSection: View {
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
+
+    /// The models with more than one limit of their own, in order.
+    private var grouped: [String] {
+        let models = account.windows.compactMap(\.model)
+        return models.reduce(into: []) { grouped, model in
+            if !grouped.contains(model), models.count(where: { $0 == model }) > 1 { grouped.append(model) }
+        }
+    }
+
+    private func limit(_ window: UsageWindow, label: String) -> some View {
+        LimitRow(window: window, label: label, color: Theme.brand(account.provider), now: now)
+    }
 }
 
 private struct LimitRow: View {
     let window: UsageWindow
+    let label: String
     let color: Color
     let now: Date
 
@@ -174,7 +193,8 @@ private struct LimitRow: View {
         let percent = window.percent(at: now)
         let isFull = percent >= 100
         HStack(spacing: 8) {
-            Text(window.label)
+            Text(label)
+                .truncationMode(.middle)
                 .foregroundStyle(Theme.ink2)
                 .frame(width: 70, alignment: .leading)
             Bar(fraction: percent / 100, color: isFull ? Theme.warn : color)

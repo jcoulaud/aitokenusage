@@ -35,7 +35,7 @@ public struct ConfigFolder: Hashable, Sendable {
                 let folder = ConfigFolder(provider: provider, url: home.appending(path: name, directoryHint: .isDirectory), isDefault: name == prefix)
                 var isDirectory: ObjCBool = false
                 guard fileManager.fileExists(atPath: folder.url.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                    folder.isSignedIn(home: home)
+                    folder.isSignedIn(home: home, fileManager: fileManager)
                 else { return nil }
                 return seen.insert(folder.url.resolvingSymlinksInPath().path).inserted ? folder : nil
             }
@@ -49,10 +49,22 @@ public struct ConfigFolder: Hashable, Sendable {
         return suffix.wholeMatch(of: /[A-Za-z0-9_-][A-Za-z0-9._-]*/) != nil && !suffix.contains("..")
     }
 
-    /// Codex can keep its login in the Keychain, so only the CLI knows
-    /// whether a Codex folder is signed in.
-    private func isSignedIn(home: URL) -> Bool {
-        provider == .codex || claudeAccount(home: home) != nil
+    /// Claude Code names its account in `.claude.json`. Codex can keep its
+    /// login in the Keychain, so a Codex folder only needs its `auth.json` or
+    /// `config.toml`, and the CLI tells whether it is signed in. Only the
+    /// file's presence is checked, so a folder that merely starts with
+    /// `.codex` never gets a CLI writing its state into it.
+    private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
+        switch provider {
+        case .claude: claudeAccount(home: home) != nil
+        case .codex: ["auth.json", "config.toml"].contains { fileManager.fileExists(atPath: url.appending(path: $0).path) }
+        }
+    }
+
+    /// The id of the account signed in to this folder, when known without
+    /// the CLI, so a failed read never shows the previous account's limits.
+    func accountID(home: URL) -> AccountUsage.ID? {
+        claudeAccount(home: home).map { "\(Provider.claude.rawValue):\($0.id)" }
     }
 
     /// The account Claude Code is signed in to in this folder, from its

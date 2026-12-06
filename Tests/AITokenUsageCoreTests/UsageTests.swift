@@ -49,6 +49,9 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
         let alerts = UnusedQuotaAlert.due(
             for: [account("a", [(.session, 10, 3600), (.weekly, 30, 6 * 3600), (.weekly, 80, 6 * 3600), (.monthly, 10, 48 * 3600)])],
             at: now, hoursBeforeReset: 12, maxUsedPercent: 50)
+        let model = UsageWindow(id: "m", kind: .weekly, model: "Fable", usedPercent: 0, resetsAt: now.addingTimeInterval(3600))
+        let withModel = AccountUsage(provider: .claude, accountID: "b", name: "b", folderName: "b", plan: nil, windows: [model], checkedAt: now)
+        #expect(UnusedQuotaAlert.due(for: [withModel], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
         #expect(alerts.count == 1)
         #expect(alerts.first?.id == "claude:a|w1|\(Int(now.timeIntervalSince1970) + 6 * 3600)")
         #expect(alerts.first?.title == "Claude Code · a (Max 5x): 70% of the week is unused")
@@ -66,6 +69,12 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
         #expect(policy.interval(lastActivity: nil, now: now) == policy.idleInterval)
         #expect(policy.interval(lastActivity: now.addingTimeInterval(-60), now: now) == policy.activeInterval)
         #expect(policy.interval(lastActivity: now.addingTimeInterval(-policy.activityWindow), now: now) == policy.idleInterval)
+    }
+
+    @Test func retriesSoonAfterAFailedRead() {
+        let policy = RefreshPolicy()
+        #expect([1, 2, 3, 5, 100].map { policy.interval(lastActivity: nil, failedRefreshes: $0, now: now) } == [60, 120, 240, 900, 900])
+        #expect(policy.interval(lastActivity: now, failedRefreshes: 3, now: now) == policy.activeInterval)
     }
 }
 
