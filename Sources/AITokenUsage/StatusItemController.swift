@@ -68,14 +68,12 @@ final class StatusItemController: NSObject {
     }
 }
 
-/// The menu bar image: a gauge, up to two percents stacked beside it, and a
-/// dot during an outage. It draws in the menu bar's text color, so it suits
-/// light and dark menu bars.
+/// The menu bar image: the app icon's two nested rings, up to two percents
+/// stacked beside them, and a dot during an outage. It draws in the menu
+/// bar's text color, so it suits light and dark menu bars.
 enum MenuBarIcon {
     static func image(lines: [String], outage: ServiceStatus.Severity?) -> NSImage {
-        let symbol = NSImage(systemSymbolName: "gauge.with.needle", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .regular).applying(.init(paletteColors: [.labelColor])))
-        let symbolSize = symbol?.size ?? NSSize(width: 16, height: 16)
+        let symbolSize = NSSize(width: 16, height: 16)
         let font = NSFont.monospacedDigitSystemFont(ofSize: lines.count > 1 ? 9 : 13, weight: lines.count > 1 ? .semibold : .medium)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
         let textWidth = lines.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
@@ -85,7 +83,7 @@ enum MenuBarIcon {
 
         let image = NSImage(size: size, flipped: false) { _ in
             let symbolRect = NSRect(x: 0, y: (height - symbolSize.height) / 2, width: symbolSize.width, height: symbolSize.height)
-            symbol?.draw(in: symbolRect)
+            drawRings(in: symbolRect)
             let top = (height + lineHeight * CGFloat(lines.count)) / 2
             for (index, line) in lines.enumerated() {
                 let origin = NSPoint(x: symbolSize.width + 3, y: top - lineHeight * CGFloat(index + 1) - font.descender)
@@ -98,5 +96,25 @@ enum MenuBarIcon {
             return true
         }
         return image
+    }
+
+    /// An outer ring three quarters full and an inner ring half full, each
+    /// over a faint track, as in the app icon.
+    private static func drawRings(in rect: NSRect) {
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        for (radius, fraction) in [(6.5, 0.75), (3.0, 0.5)] as [(CGFloat, CGFloat)] {
+            let track = NSBezierPath()
+            track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
+            track.lineWidth = 2
+            NSColor.labelColor.withAlphaComponent(0.3).setStroke()
+            track.stroke()
+
+            let fill = NSBezierPath()
+            fill.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * fraction, clockwise: true)
+            fill.lineWidth = 2
+            fill.lineCapStyle = .round
+            NSColor.labelColor.setStroke()
+            fill.stroke()
+        }
     }
 }

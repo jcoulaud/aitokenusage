@@ -34,6 +34,9 @@ make run        # build a debug app bundle and open it
 make app        # build the release bundle in .build/
 ```
 
+The bundle needs Xcode: its `actool` compiles the Icon Composer icon in
+`Resources/AppIcon.icon`.
+
 `SIGN_IDENTITY="Developer ID Application: …" make app` signs with your
 identity; by default the bundle is signed ad hoc.
 

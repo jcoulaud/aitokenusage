@@ -10,8 +10,13 @@ binary="$(swift build --configuration "$configuration" --show-bin-path)/AITokenU
 
 app=".build/AI Token Usage.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+# Compiles the Icon Composer icon: Assets.car for macOS 26 and later,
+# AppIcon.icns for older systems. actool comes with Xcode.
+xcrun actool Resources/AppIcon.icon --compile "$app/Contents/Resources" --platform macosx \
+  --minimum-deployment-target 14.0 --app-icon AppIcon --target-device mac \
+  --output-partial-info-plist /dev/null >/dev/null
 cp "$binary" "$app/Contents/MacOS/AITokenUsage"
 codesign --force --options runtime --timestamp=none --sign "${SIGN_IDENTITY:--}" "$app"
 echo "$app"
