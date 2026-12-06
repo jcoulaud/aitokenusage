@@ -153,8 +153,8 @@ private struct AccountSection: View {
             .frame(minHeight: 22)
             .padding(.bottom, 4)
             ForEach(account.windows) { LimitRow(window: $0, color: Theme.brand(account.provider), now: now) }
-            if let resets = account.freeResets {
-                Quiet(text: TimeText.freeResets(resets, now: now)).padding(.top, 4)
+            if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
+                Quiet(text: resets).padding(.top, 4)
             }
             if isStale {
                 Quiet(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)

@@ -35,10 +35,11 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
         #expect(UsageWindow(id: "w", kind: .weekly, model: "Fable", usedPercent: 0, resetsAt: nil).label == "Fable week")
     }
 
-    @Test func countsOnlyLiveFreeResets() {
-        let resets = FreeResets([(2, now.addingTimeInterval(86400)), (1, now.addingTimeInterval(-60)), (0, nil), (1, nil)], at: now)
-        #expect(resets?.count == 3)
-        #expect(resets?.firstEndsAt == now.addingTimeInterval(86400))
+    @Test func countsOnlyLiveFreeResets() throws {
+        let resets = try #require(FreeResets([(2, now.addingTimeInterval(86400)), (1, now.addingTimeInterval(-60)), (0, nil), (1, nil)], at: now))
+        #expect(resets.left(at: now)?.count == 3)
+        #expect(resets.left(at: now)?.firstEndsAt == now.addingTimeInterval(86400))
+        #expect(resets.left(at: now.addingTimeInterval(2 * 86400))?.count == 1)
         #expect(FreeResets([(1, now.addingTimeInterval(-60))], at: now) == nil)
     }
 }

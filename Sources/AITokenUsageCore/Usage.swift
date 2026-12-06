@@ -56,16 +56,26 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
 
 /// Limit resets the provider granted, which the person can spend to empty a limit early.
 public struct FreeResets: Hashable, Codable, Sendable {
-    public let count: Int
-    /// When the first of them expires.
-    public let firstEndsAt: Date?
+    struct Grant: Hashable, Codable, Sendable {
+        let count: Int
+        let endsAt: Date?
+    }
+
+    private let grants: [Grant]
 
     /// The resets of `grants`, each with its count and expiry, or nil when none is left.
     init?(_ grants: [(count: Int, endsAt: Date?)], at now: Date) {
-        let left = grants.filter { $0.count > 0 && ($0.endsAt.map { $0 > now } ?? true) }
-        guard !left.isEmpty else { return nil }
-        count = left.reduce(0) { $0 + $1.count }
-        firstEndsAt = left.compactMap(\.endsAt).min()
+        self.grants = grants.map { Grant(count: $0.count, endsAt: $0.endsAt) }
+        guard left(at: now) != nil else { return nil }
+    }
+
+    /// The resets not expired at `date`, and when the first of them expires,
+    /// or nil when none is left. A reading kept after a failed refresh loses
+    /// its grants as they expire.
+    public func left(at date: Date) -> (count: Int, firstEndsAt: Date?)? {
+        let live = grants.filter { $0.count > 0 && ($0.endsAt.map { $0 > date } ?? true) }
+        guard !live.isEmpty else { return nil }
+        return (live.reduce(0) { $0 + $1.count }, live.compactMap(\.endsAt).min())
     }
 }
 

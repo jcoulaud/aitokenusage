@@ -61,9 +61,10 @@ enum TimeText {
     }
 
     /// "2 free resets, first ends Dec 12".
-    static func freeResets(_ resets: FreeResets, now: Date) -> String {
-        let count = "\(resets.count) free \(resets.count == 1 ? "reset" : "resets")"
-        guard let ends = resets.firstEndsAt else { return count }
-        return "\(count), \(resets.count == 1 ? "ends" : "first ends") \(reset(ends, now: now))"
+    static func freeResets(_ resets: FreeResets, now: Date) -> String? {
+        guard let left = resets.left(at: now) else { return nil }
+        let count = "\(left.count) free \(left.count == 1 ? "reset" : "resets")"
+        guard let ends = left.firstEndsAt else { return count }
+        return "\(count), \(left.count == 1 ? "ends" : "first ends") \(reset(ends, now: now))"
     }
 }

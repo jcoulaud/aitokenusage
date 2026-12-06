@@ -66,11 +66,13 @@ enum CodexProbe {
             .sorted { $0.key < $1.key }
         let windows = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
         guard !windows.isEmpty else { throw failure(account) }
+        // The detail rows can be missing or capped; the count is the balance.
         let credits = (result.rateLimitResetCredits?.credits ?? []).filter { $0.status == "available" }
+        let undetailed = max((result.rateLimitResetCredits?.availableCount ?? 0) - credits.count, 0)
         return AccountUsage(
             provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.displayName, folderName: folder.displayName,
             plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
-            freeResets: FreeResets(credits.map { (1, $0.expiresAt?.date) }, at: checkedAt), checkedAt: checkedAt)
+            freeResets: FreeResets(credits.map { (1, $0.expiresAt?.date) } + [(undetailed, nil)], at: checkedAt), checkedAt: checkedAt)
     }
 
     /// Signed out, `account/read` answers with no account and the limits fail.
@@ -132,6 +134,7 @@ enum CodexProbe {
                 let expiresAt: Timestamp?
             }
 
+            let availableCount: Int?
             let credits: [Credit]?
         }
 

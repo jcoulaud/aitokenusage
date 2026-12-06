@@ -31,7 +31,8 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
         #expect(account.windows.map(\.id) == ["session", "weekly_all", "weekly_scoped:Fable"])
         #expect(account.windows[0].usedPercent == 23.8)
         #expect(account.windows[0].resetsAt == Date(timeIntervalSince1970: 1_796_597_999))
-        #expect(account.freeResets == FreeResets([(2, Date(timeIntervalSince1970: 1_797_033_600))], at: Self.checkedAt))
+        #expect(account.freeResets?.left(at: Self.checkedAt)?.count == 2)
+        #expect(account.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_797_033_600))
     }
 
     @Test func skipsOtherLines() throws {
@@ -99,7 +100,8 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
         #expect(usage.plan == "Plus")
         #expect(usage.windows.map(\.label) == ["Session", "Week"])
         #expect(usage.windows[1].resetsAt == Date(timeIntervalSince1970: 1_799_500_000))
-        #expect(usage.freeResets == FreeResets([(1, Date(timeIntervalSince1970: 1_799_600_000))], at: Self.checkedAt))
+        #expect(usage.freeResets?.left(at: Self.checkedAt)?.count == 1)
+        #expect(usage.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_799_600_000))
     }
 
     @Test func endsWhenTheAccountReadFails() throws {
@@ -133,6 +135,16 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
         let usage = try CodexProbe.accountUsage(limits, account: nil, folder: defaultFolder, checkedAt: .now)
         #expect(usage.windows.map(\.label) == ["Session", "Spark week"])
         #expect(usage.windows.map(\.id) == ["primary", "Spark:secondary"])
+    }
+
+    @Test func countsResetsWithoutDetailRows() throws {
+        let line = """
+            {"id":3,"result":{"rateLimits":{"primary":{"usedPercent":5,"windowDurationMins":300}},"accountId":"a",\
+            "rateLimitResetCredits":{"availableCount":2,"credits":null}}}
+            """
+        let (_, limits) = try answers(Self.accountLine, line)
+        let usage = try CodexProbe.accountUsage(limits, account: nil, folder: defaultFolder, checkedAt: .now)
+        #expect(usage.freeResets?.left(at: .now)?.count == 2)
     }
 
     @Test func tellsASignedOutFolder() throws {
