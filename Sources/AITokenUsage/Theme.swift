@@ -1,4 +1,3 @@
-import AITokenUsageCore
 import AppKit
 import SwiftUI
 
@@ -19,20 +18,11 @@ enum Theme {
     /// A bar's fill, the same for every provider, so only warn and critical stand out.
     static let fill = dynamic(light: 0x4A4D55, dark: 0xC4C6CC)
 
-    /// The tint behind a provider's logo.
-    static func markTile(_ provider: Provider) -> Color {
-        switch provider {
-        case .claude: dynamic(light: 0xFBE7E0, dark: 0xD97757, darkAlpha: 0.2)
-        case .codex: dynamic(light: 0xE8E5FC, dark: 0x6A5AE0, darkAlpha: 0.24)
-        case .antigravity: dynamic(light: 0xE2ECFC, dark: 0x3B78E7, darkAlpha: 0.24)
-        }
-    }
-
-    private static func dynamic(light: UInt32, dark: UInt32, alpha: CGFloat = 1, darkAlpha: CGFloat? = nil) -> Color {
+    private static func dynamic(light: UInt32, dark: UInt32, alpha: CGFloat = 1) -> Color {
         Color(
             nsColor: NSColor(name: nil) { appearance in
                 let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                return rgb(isDark ? dark : light, alpha: isDark ? darkAlpha ?? alpha : alpha)
+                return rgb(isDark ? dark : light, alpha: alpha)
             })
     }
 

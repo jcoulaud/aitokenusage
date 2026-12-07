@@ -2,7 +2,7 @@ import AITokenUsageCore
 import AppKit
 import SwiftUI
 
-/// A provider's official logo on its tinted tile.
+/// A provider's official logo.
 struct ProviderMark: View {
     let provider: Provider
     @Environment(\.colorScheme) private var colorScheme
@@ -13,9 +13,7 @@ struct ProviderMark: View {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
             }
         }
-        .frame(width: 13, height: 13)
-        .frame(width: 22, height: 22)
-        .background(Theme.markTile(provider), in: .rect(cornerRadius: 7))
+        .frame(width: 18, height: 18)
         .accessibilityHidden(true)
     }
 
