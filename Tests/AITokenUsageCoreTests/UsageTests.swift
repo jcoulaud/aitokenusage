@@ -28,6 +28,21 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(window.label == "Fable week")
         #expect(window.phrase == "Fable week")
         #expect(UsageWindow(id: "w", kind: .session, usedPercent: 0, resetsAt: nil).phrase == "session")
+        #expect(UsageWindow(id: "w", kind: .session, usedPercent: 0, resetsAt: nil).longPhrase == "5-hour session")
+        #expect(UsageWindow(id: "w", kind: .session, model: "Gemini", usedPercent: 0, resetsAt: nil, duration: 86_400).longPhrase == "Gemini 24-hour session")
+        #expect(window.longPhrase == "Fable week")
+    }
+
+    @Test func listsTheShortestWindowsFirst() {
+        let usage = account("a", [(.monthly, 1, nil), (.weekly, 2, nil), (.session, 3, nil), (.weekly, 4, nil)])
+        #expect(usage.windows.map(\.id) == ["w2", "w1", "w3", "w0"])
+    }
+
+    @Test func tellsALimitNotStartedYet() {
+        #expect(UsageWindow(id: "w", kind: .session, usedPercent: 0, resetsAt: nil).isUnused(at: now))
+        #expect(UsageWindow(id: "w", kind: .session, usedPercent: 40, resetsAt: now.addingTimeInterval(-1)).isUnused(at: now))
+        #expect(!UsageWindow(id: "w", kind: .session, usedPercent: 0, resetsAt: now.addingTimeInterval(60)).isUnused(at: now))
+        #expect(!UsageWindow(id: "w", kind: .session, usedPercent: 1, resetsAt: nil).isUnused(at: now))
     }
 
     @Test func groupsTheModelsWithSeveralLimits() {
@@ -180,7 +195,15 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(window(used: 60, hoursLeft: 3).pace(at: now)?.runsOutAt == now.addingTimeInterval(4 * 3600 / 3))
         #expect(window(used: 30, hoursLeft: 3).pace(at: now)?.runsOutAt == nil)
         // Too early in the window to tell.
-        #expect(window(used: 30, hoursLeft: 4.8).pace(at: now)?.runsOutAt == nil)
+        #expect(window(used: 30, hoursLeft: 4.2).pace(at: now)?.runsOutAt == nil)
+        // 42% two hours in runs out at 4h46m, too close to the reset at 5h to warn.
+        #expect(window(used: 42, hoursLeft: 3).pace(at: now)?.runsOutAt == nil)
+    }
+
+    @Test func needsCareWhenALimitIsUsedUpOrRunsOut() {
+        #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now))
+        #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now))
+        #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now))
     }
 
     @Test func dropsAForecastThatHasPassed() {
@@ -244,7 +267,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     @Test func countsFreeResets() throws {
         let ends = now.addingTimeInterval(3600)
         let resets = try #require(FreeResets([FreeResets.Grant(count: 2, endsAt: ends)], at: now))
-        #expect(TimeText.freeResets(resets, now: now) == "2 free resets, first ends \(TimeText.reset(ends, now: now))")
+        #expect(TimeText.freeResets(resets, now: now) == "2 free resets, first expires \(TimeText.reset(ends, now: now))")
         let one = try #require(FreeResets([FreeResets.Grant(count: 1, endsAt: nil)], at: now))
         #expect(TimeText.freeResets(one, now: now) == "1 free reset")
     }

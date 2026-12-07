@@ -2,8 +2,13 @@ import Foundation
 
 /// One limit of a plan, such as the 5-hour session or the weekly cap.
 package struct UsageWindow: Hashable, Sendable, Identifiable {
-    enum Kind: String, Sendable {
+    /// From the shortest window to the longest, the order the popover shows them in.
+    enum Kind: String, CaseIterable, Comparable, Sendable {
         case session, weekly, monthly
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            (allCases.firstIndex(of: lhs) ?? 0) < (allCases.firstIndex(of: rhs) ?? 0)
+        }
 
         var usualDuration: TimeInterval? {
             switch self {
@@ -39,6 +44,11 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     package var label: String { model.map { "\($0) \(kind.name)" } ?? period }
     /// The label inside a sentence: "session", "week" or "Fable week".
     package var phrase: String { model.map { "\($0) \(kind.name)" } ?? kind.name }
+    /// The phrase with a session's length in hours: "5-hour session".
+    package var longPhrase: String {
+        guard kind == .session, let duration, duration.truncatingRemainder(dividingBy: 3600) == 0 else { return phrase }
+        return [model, "\(Int(duration / 3600))-hour session"].compactMap(\.self).joined(separator: " ")
+    }
 
     init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?, duration: TimeInterval? = nil) {
         self.id = id
@@ -50,7 +60,10 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     }
 
     /// The share of a window that must go by before a forecast means more than noise.
-    static let forecastStart = 0.1
+    static let forecastStart = 0.2
+    /// The share of a window a forecast must leave before the reset, so a
+    /// limit that would run out just before it does not warn.
+    static let forecastMargin = 0.1
 
     /// How far into the window `date` is, and when the limit runs out if use
     /// goes on at the pace it had at `measuredAt`, when the percent was read.
@@ -61,7 +74,12 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         let elapsed = min(max(date.timeIntervalSince(start) / duration, 0), 1)
         guard elapsed >= Self.forecastStart, usedPercent > 0, usedPercent < 100 else { return Pace(elapsed: elapsed, runsOutAt: nil) }
         let runsOutAt = start.addingTimeInterval((measuredAt ?? date).timeIntervalSince(start) * 100 / usedPercent)
-        return Pace(elapsed: elapsed, runsOutAt: runsOutAt > date && runsOutAt < resetsAt ? runsOutAt : nil)
+        return Pace(elapsed: elapsed, runsOutAt: runsOutAt > date && runsOutAt < resetsAt.addingTimeInterval(-duration * Self.forecastMargin) ? runsOutAt : nil)
+    }
+
+    /// True when the window has no use and no reset ahead: a limit not started yet.
+    package func isUnused(at date: Date) -> Bool {
+        percent(at: date) == 0 && (resetsAt.map { $0 <= date } ?? true)
     }
 
     /// The percent used at `date`: 0 once the window has reset, since the
@@ -133,7 +151,10 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         self.name = name
         self.folderName = folderName
         self.plan = plan
-        self.windows = windows
+        // Shortest first, so every account lists its windows in the same order.
+        self.windows = windows.enumerated()
+            .sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }
+            .map(\.element)
         self.freeResets = freeResets
         self.extraUsagePercent = extraUsagePercent
         self.checkedAt = checkedAt
@@ -141,6 +162,11 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
 
     static func id(provider: Provider, accountID: String) -> ID {
         "\(provider.rawValue):\(accountID)"
+    }
+
+    /// True when a limit is used up or runs out before it resets at the pace so far.
+    package func needsCare(at date: Date) -> Bool {
+        windows.contains { $0.percent(at: date) >= 100 || $0.pace(at: date, measuredAt: checkedAt)?.runsOutAt != nil }
     }
 
     /// The windows of the models with more than one limit of their own,

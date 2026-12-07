@@ -21,13 +21,15 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
   after a limit in use resets.
-- **Pace at a glance.** A tick on each bar marks an even pace, and a line
-  warns when the limit runs out before it resets at the pace so far.
+- **Pace at a glance.** A tick on each bar marks an even pace. A limit turns
+  amber near your alert share or when it runs out before it resets at the
+  pace so far, with the time it runs out under it, and red once used up.
+  Accounts that need care come first.
 - **Notifications.** When a limit reaches 80% (or the share you pick) and when
   it is used up; when a limit used that much resets; and when a weekly or
   monthly limit resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
-  popover. Open the popover from any app with a shortcut such as ⌥⌘U.
+  popover, where a click on "% used" switches them. Open the popover from any app with a shortcut such as ⌥⌘U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
   install page), or failing (with the reason). Turn a tool off and its CLI

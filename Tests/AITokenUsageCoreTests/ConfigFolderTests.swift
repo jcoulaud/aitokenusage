@@ -74,8 +74,10 @@ import Testing
     }
 
     @Test func namesFoldersAfterTheirSuffix() {
-        #expect(ConfigFolder(provider: .codex, url: home.appending(path: ".codex"), isDefault: true).displayName == "Codex")
-        #expect(ConfigFolder(provider: .codex, url: home.appending(path: ".codex_newground"), isDefault: false).displayName == "Codex · newground")
+        let main = ConfigFolder(provider: .codex, url: home.appending(path: ".codex"), isDefault: true)
+        let other = ConfigFolder(provider: .codex, url: home.appending(path: ".codex_newground"), isDefault: false)
+        #expect((main.displayName, main.accountName) == ("Codex", "Codex"))
+        #expect((other.displayName, other.accountName) == ("Codex · newground", "newground"))
     }
 
     @Test(arguments: [(".claude-work", true), (".claude2", true), (".claude_x.y", true), (".claude.json", false), (".claude-..x", false), (".claude", false)])

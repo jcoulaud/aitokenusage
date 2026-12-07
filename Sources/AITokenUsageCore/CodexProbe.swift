@@ -61,7 +61,7 @@ enum CodexProbe {
         let credits = (result.rateLimitResetCredits?.credits ?? []).filter { $0.status == "available" }
         let undetailed = max((result.rateLimitResetCredits?.availableCount ?? 0) - credits.count, 0)
         return AccountUsage(
-            provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.displayName, folderName: folder.displayName,
+            provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.accountName, folderName: folder.displayName,
             plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
             freeResets: FreeResets(credits.map { .init(count: 1, endsAt: $0.expiresAt?.date) } + [.init(count: undetailed, endsAt: nil)], at: checkedAt),
             checkedAt: checkedAt)

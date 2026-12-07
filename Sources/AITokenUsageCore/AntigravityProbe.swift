@@ -42,8 +42,9 @@ enum AntigravityProbe {
         return [match.1, match.2, match.3].compactMap { Int($0) }
     }
 
-    /// The report's buckets, each a window named after its group of models,
-    /// such as "Gemini Models", since every group has limits of its own. A
+    /// The report's buckets, each a window named after its group of models
+    /// without the word "models", such as "Gemini" for "Gemini Models", since
+    /// every group has limits of its own. A
     /// failed report counts as signed out only when it asks for a sign-in.
     static func accountUsage(_ output: Data, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         guard let report = try? JSONDecoder.snakeCase.decode(Report.self, from: output) else { throw ProbeError.noLimits }
@@ -62,14 +63,19 @@ enum AntigravityProbe {
                     default: (.session, nil)
                     }
                 return UsageWindow(
-                    id: "\(group.name ?? ""):\(bucket.id ?? bucket.window ?? "")", kind: kind, model: group.name,
+                    id: "\(group.name ?? ""):\(bucket.id ?? bucket.window ?? "")", kind: kind, model: group.name.map(shortName),
                     usedPercent: (1 - remaining) * 100, resetsAt: bucket.resetTime?.date, duration: duration)
             }
         }
         guard !windows.isEmpty else { throw ProbeError.noLimits }
         return AccountUsage(
-            provider: .antigravity, accountID: folder.url.path, name: folder.displayName, folderName: folder.displayName, plan: nil,
+            provider: .antigravity, accountID: folder.url.path, name: folder.accountName, folderName: folder.displayName, plan: nil,
             windows: windows, checkedAt: checkedAt)
+    }
+
+    /// "Gemini" for "Gemini Models": the popover already says they are models.
+    static func shortName(_ group: String) -> String {
+        group.replacing(/(?i)\s+models$/, with: "")
     }
 
     /// A new private folder in `parent` with an `open` that only fails.

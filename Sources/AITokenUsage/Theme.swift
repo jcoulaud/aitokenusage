@@ -12,7 +12,12 @@ enum Theme {
     static let ink = dynamic(light: 0x0F1012, dark: 0xF2F2F4)
     static let secondaryInk = dynamic(light: 0x5A5D66, dark: 0xB4B6BD)
     static let tertiaryInk = dynamic(light: 0x676A73, dark: 0x9A9DA6)
-    static let warn = dynamic(light: 0xB25000, dark: 0xF0A35A)
+    /// A limit near its end or running out before its reset: amber, apart from every brand.
+    static let warn = dynamic(light: 0x8A5A00, dark: 0xF2C14E)
+    /// A limit used up, an outage, or a step a tool needs.
+    static let critical = dynamic(light: 0xC4281C, dark: 0xFF6B60)
+    /// A bar's fill, the same for every provider, so only warn and critical stand out.
+    static let fill = dynamic(light: 0x4A4D55, dark: 0xC4C6CC)
 
     static func brand(_ provider: Provider) -> Color {
         switch provider {

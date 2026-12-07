@@ -14,7 +14,6 @@ struct PopoverView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
-                header
                 ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
                 accounts(now: timeline.date)
                 if needsAttention {
@@ -31,28 +30,6 @@ struct PopoverView: View {
     }
 
     private var needsAttention: Bool { !model.toolsNeedingAttention.isEmpty }
-
-    private var header: some View {
-        HStack {
-            Text("Plan use")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.ink)
-            Spacer()
-            Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 13, weight: .medium))
-                    .overlay(alignment: .topTrailing) {
-                        if needsAttention { Circle().fill(.red).frame(width: 6, height: 6).offset(x: 2, y: -1) }
-                    }
-            }
-            .buttonStyle(QuietButtonStyle())
-            .keyboardShortcut(",")
-            .help(needsAttention ? "Settings: a tool needs a step" : "Settings")
-            .accessibilityLabel(needsAttention ? "Settings. A tool needs a step" : "Settings")
-        }
-        .padding(.horizontal, 4)
-        .padding(.top, 2)
-        .padding(.bottom, 4)
-    }
 
     @ViewBuilder private func accounts(now: Date) -> some View {
         if model.accounts.isEmpty {
@@ -76,12 +53,15 @@ struct PopoverView: View {
         }
     }
 
+    /// The accounts with a limit used up or running out first, the rest in their usual order.
     private func accountList(now: Date) -> some View {
-        Tile(vertical: 4) {
-            ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
+        let accounts = model.accounts.filter { $0.needsCare(at: now) } + model.accounts.filter { !$0.needsCare(at: now) }
+        return Tile(vertical: 2) {
+            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
-                    account: account, isStale: model.stale.contains(account.id), percentShown: model.preferences.percentShown, now: now)
+                    account: account, isStale: model.stale.contains(account.id), percentShown: model.preferences.percentShown,
+                    nearLimitPercent: Double(model.preferences.nearLimitPercent), now: now)
             }
         }
     }
@@ -93,15 +73,37 @@ struct PopoverView: View {
         return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
     }
 
-    /// The time of the last reading, which reads again when clicked, and Quit.
+    /// The time of the last reading, which reads again when clicked; what
+    /// the percents show, which switches when clicked; Settings; and Quit.
     private func footer(now: Date) -> some View {
-        HStack {
-            Button(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ", action: model.refreshNow)
-                .buttonStyle(QuietButtonStyle())
-                .disabled(model.isRefreshing)
-                .keyboardShortcut("r")
-                .help("Refresh now")
+        let shown = model.preferences.percentShown
+        return HStack(spacing: 14) {
+            Button(action: model.refreshNow) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                    Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(model.isRefreshing)
+            .keyboardShortcut("r")
+            .help("Refresh now")
             Spacer()
+            Button("% \(shown.rawValue)") { model.preferences.percentShown = shown == .used ? .left : .used }
+                .buttonStyle(QuietButtonStyle())
+                .help(
+                    shown == .used
+                        ? "Percents show the share used. Click to show the share left." : "Percents show the share left. Click to show the share used.")
+            Button(action: openSettings) {
+                Image(systemName: "gearshape").font(.system(size: 12, weight: .medium))
+                    .overlay(alignment: .topTrailing) {
+                        if needsAttention { Circle().fill(Theme.critical).frame(width: 6, height: 6).offset(x: 2, y: -1) }
+                    }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .keyboardShortcut(",")
+            .help(needsAttention ? "Settings: a tool needs a step" : "Settings")
+            .accessibilityLabel(needsAttention ? "Settings. A tool needs a step" : "Settings")
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(QuietButtonStyle())
                 .keyboardShortcut("q")
@@ -133,7 +135,7 @@ private struct OutageTile: View {
         Tile(vertical: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(status.severity == .major ? .red : .orange)
+                    .foregroundStyle(status.severity == .major ? Theme.critical : Theme.warn)
                 Text("\(status.provider.displayName): \(status.summary)")
                     .foregroundStyle(Theme.secondaryInk)
                 Spacer()
@@ -150,6 +152,7 @@ private struct AccountSection: View {
     let account: AccountUsage
     let isStale: Bool
     let percentShown: PercentShown
+    let nearLimitPercent: Double
     let now: Date
 
     var body: some View {
@@ -162,19 +165,21 @@ private struct AccountSection: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Spacer(minLength: 6)
-                if let plan = account.plan { Tag(text: plan) }
+                if let plan = account.plan {
+                    Text(plan).font(.system(size: 11)).foregroundStyle(Theme.tertiaryInk).fixedSize()
+                }
+                Spacer(minLength: 0)
             }
             .frame(minHeight: 22)
-            .padding(.bottom, 4)
+            .padding(.bottom, 2)
             ForEach(groups.ungrouped) { limit($0, label: $0.label) }
             ForEach(groups.groups, id: \.model) { group in
-                Caption(text: group.model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
-                ForEach(group.windows) { limit($0, label: $0.period) }
-            }
-            ForEach(forecasts, id: \.window.id) { forecast in
-                Text("At this pace, the \(forecast.window.phrase) runs out \(TimeText.reset(forecast.runsOutAt, now: now))")
-                    .font(.system(size: 12)).foregroundStyle(Theme.warn).padding(.top, 4)
+                if group.windows.allSatisfy({ $0.isUnused(at: now) }) {
+                    Caption(text: "\(group.model) · not used yet").lineLimit(1).truncationMode(.middle).padding(.top, 6)
+                } else {
+                    Caption(text: group.model).lineLimit(1).truncationMode(.middle).padding(.top, 6)
+                    ForEach(group.windows) { limit($0, label: $0.period) }
+                }
             }
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
                 Caption(text: resets).padding(.top, 4)
@@ -183,66 +188,96 @@ private struct AccountSection: View {
                 Caption(text: "Extra usage: \(Int(extra.rounded()))% of this month's budget spent").padding(.top, 4)
             }
             if isStale {
-                Caption(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
+                Caption(text: "Last read \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
     }
 
-    /// The windows that run out before they reset at the pace so far.
-    private var forecasts: [(window: UsageWindow, runsOutAt: Date)] {
-        account.windows.compactMap { window in
-            window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt.map { (window, $0) }
-        }
-    }
-
     private func limit(_ window: UsageWindow, label: String) -> some View {
-        LimitRow(window: window, label: label, color: Theme.brand(account.provider), percentShown: percentShown, now: now)
+        LimitRow(
+            window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), percentShown: percentShown,
+            nearLimitPercent: nearLimitPercent, now: now)
     }
 }
 
+/// A limit's label, bar, percent and reset time, with when it runs out under it.
 private struct LimitRow: View {
     let window: UsageWindow
     let label: String
-    let color: Color
+    let pace: Pace?
     let percentShown: PercentShown
+    let nearLimitPercent: Double
     let now: Date
 
     private static let labelWidth: CGFloat = 70
-    private static let percentWidth: CGFloat = 52
-    private static let percentLeftWidth: CGFloat = 66
-    /// Wide enough for a 12-hour time such as "Thu 12:38 PM".
-    private static let resetWidth: CGFloat = 80
+    /// Wide enough for "100%".
+    private static let percentWidth: CGFloat = 38
+    private static let spacing: CGFloat = 8
+    /// The pace tick hides this early in a window, where it would read as the bar's end.
+    private static let tickStart = 0.03
 
     var body: some View {
         let percent = window.percent(at: now)
-        let isFull = percent >= 100
-        let elapsed = window.pace(at: now)?.elapsed
-        HStack(spacing: 8) {
-            Text(label)
-                .truncationMode(.middle)
-                .foregroundStyle(Theme.secondaryInk)
-                .frame(width: Self.labelWidth, alignment: .leading)
-            Bar(
-                fraction: percentShown.fraction(percent), tick: elapsed.map { percentShown.fraction($0 * 100) },
-                color: isFull ? Theme.warn : color)
-            Text(isFull ? "At limit" : "\(Int(percentShown.value(percent).rounded()))%\(percentShown == .left ? " left" : "")")
-                .fontWeight(.semibold)
-                .foregroundStyle(isFull ? Theme.warn : Theme.ink)
-                .frame(width: percentShown == .left ? Self.percentLeftWidth : Self.percentWidth, alignment: .trailing)
-            Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
-                .foregroundStyle(Theme.tertiaryInk)
-                .frame(width: Self.resetWidth, alignment: .trailing)
+        let color = color(percent)
+        let isUnused = Int(percent.rounded()) == 0
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Self.spacing) {
+                Text(label)
+                    .truncationMode(.middle)
+                    .foregroundStyle(Theme.secondaryInk)
+                    .frame(width: Self.labelWidth, alignment: .leading)
+                Bar(fraction: percentShown.fraction(percent), tick: tick(percent), color: color ?? Theme.fill)
+                Text("\(Int(percentShown.value(percent).rounded()))%")
+                    .fontWeight(isUnused ? .regular : .semibold)
+                    .foregroundStyle(color ?? (isUnused ? Theme.tertiaryInk : Theme.ink))
+                    .frame(width: Self.percentWidth, alignment: .trailing)
+                ZStack(alignment: .trailing) {
+                    // The longest reset text sizes the column, so every row lines up.
+                    ForEach(TimeText.resetSamples, id: \.self) { Text($0).hidden() }
+                    Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
+                        .foregroundStyle(Theme.tertiaryInk)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if let runsOutAt = pace?.runsOutAt {
+                Text("Runs out \(TimeText.reset(runsOutAt, now: now))")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.warn)
+                    .padding(.leading, Self.labelWidth + Self.spacing)
+            }
         }
         .font(.system(size: 12).monospacedDigit())
         .lineLimit(1)
         .padding(.top, 5)
+        .help(help(percent))
+    }
+
+    /// Red once used up, amber when near the limit or running out before the reset, else nil.
+    private func color(_ percent: Double) -> Color? {
+        if percent >= 100 { return Theme.critical }
+        return percent >= nearLimitPercent || pace?.runsOutAt != nil ? Theme.warn : nil
+    }
+
+    /// Where an even pace would put the fill, shown only with use and once
+    /// the window is under way. It means the opposite with the share left,
+    /// so it shows only with the share used.
+    private func tick(_ percent: Double) -> Double? {
+        guard percentShown == .used, percent > 0, let elapsed = pace?.elapsed, elapsed >= Self.tickStart else { return nil }
+        return elapsed
+    }
+
+    /// "38% of the 5-hour session gone, 25% used".
+    private func help(_ percent: Double) -> String {
+        let used = "\(Int(percent.rounded()))%"
+        guard let elapsed = pace?.elapsed else { return "\(used) of the \(window.longPhrase) used" }
+        return "\(Int((elapsed * 100).rounded()))% of the \(window.longPhrase) gone, \(used) used"
     }
 }
 
-/// A thin bar with an optional tick where an even pace would be, so a fill
-/// past it runs ahead. An empty one keeps a sliver, so it still reads as a bar.
+/// A thin bar with an optional tick where an even pace would put the fill,
+/// cut out of the fill so it shows on either side of it.
 private struct Bar: View {
     let fraction: Double
     let tick: Double?
@@ -252,30 +287,20 @@ private struct Bar: View {
         GeometryReader { geometry in
             Capsule()
                 .fill(color)
-                .frame(width: geometry.size.width * min(max(fraction, 0.012), 1))
+                .frame(width: geometry.size.width * min(max(fraction, 0), 1))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.track, in: .capsule)
                 .overlay(alignment: .leading) {
                     if let tick {
-                        Capsule().fill(Theme.tertiaryInk).frame(width: 1.5, height: 9).offset(x: geometry.size.width * tick - 0.75)
+                        ZStack {
+                            Capsule().fill(Theme.card).frame(width: 3.5, height: 11)
+                            Capsule().fill(Theme.ink).frame(width: 1.5, height: 9)
+                        }
+                        .offset(x: geometry.size.width * tick - 1.75)
                     }
                 }
         }
         .frame(height: 5)
-    }
-}
-
-private struct Tag: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Theme.secondaryInk)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Theme.sunken, in: .capsule)
-            .fixedSize()
     }
 }
 

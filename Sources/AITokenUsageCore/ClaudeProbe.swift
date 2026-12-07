@@ -52,7 +52,7 @@ enum ClaudeProbe {
         guard usage.rateLimitsAvailable == true, !limits.isEmpty else { throw ProbeError.noLimits }
         let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []
         return AccountUsage(
-            provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName, folderName: folder.displayName,
+            provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.accountName, folderName: folder.displayName,
             plan: account.plan ?? usage.subscriptionType?.capitalized, windows: limits,
             freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: $0.resetsLeft ?? 0, endsAt: $0.endsAt?.date) }, at: checkedAt),
             extraUsagePercent: usage.rateLimits.flatMap(extraUsagePercent), checkedAt: checkedAt)

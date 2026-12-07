@@ -10,9 +10,17 @@ package struct ConfigFolder: Hashable, Sendable {
 
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
     var displayName: String {
-        guard !isDefault else { return provider.displayName }
-        let suffix = url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
-        return "\(provider.displayName) · \(suffix)"
+        isDefault ? provider.displayName : "\(provider.displayName) · \(suffix)"
+    }
+
+    /// The account's name beside the provider's logo: "Codex" for the
+    /// default folder, "personal" for `~/.codex_personal`.
+    var accountName: String {
+        isDefault ? provider.displayName : String(suffix)
+    }
+
+    private var suffix: Substring {
+        url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
     }
 
     /// The folder the CLI writes session logs to while it works, which the

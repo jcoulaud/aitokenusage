@@ -22,11 +22,13 @@ import Testing
                 {"id":"off","window":"weekly","disabled":true,"remaining_fraction":0.2}]}]}}}
             """)
         #expect(usage.name == "Antigravity")
-        #expect(usage.windows.map(\.label) == ["Gemini Models week", "Gemini Models session", "Claude and GPT models session"])
-        #expect(abs(usage.windows[0].usedPercent - 14) < 0.001)
-        #expect(usage.windows[1].duration == 18_000)
+        // Shortest first, under the group's name without "models".
+        #expect(usage.windows.map(\.label) == ["Gemini session", "Claude and GPT session", "Gemini week"])
+        #expect(usage.windows.map(\.id) == ["Gemini Models:gemini-5h", "Claude and GPT models:other-5h", "Gemini Models:gemini-weekly"])
+        #expect(abs(usage.windows[2].usedPercent - 14) < 0.001)
+        #expect(usage.windows[0].duration == 18_000)
         // A window not started yet reports its reset at the Unix epoch.
-        #expect(usage.windows[2].resetsAt == nil)
+        #expect(usage.windows[1].resetsAt == nil)
     }
 
     @Test func readsTheVersion() {
