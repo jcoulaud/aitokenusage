@@ -1,11 +1,13 @@
 import AITokenUsageCore
 import AppKit
+import Sparkle
 import SwiftUI
 
 /// The menu bar item, its popover, its menu, and the settings window.
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let model: AppModel
+    private let updates: SPUStandardUpdaterController
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let menu = NSMenu()
@@ -13,8 +15,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let settingsRoute = SettingsRoute()
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
-    init(model: AppModel) {
+    init(model: AppModel, updates: SPUStandardUpdaterController) {
         self.model = model
+        self.updates = updates
         super.init()
         let content = NSHostingController(rootView: PopoverView(model: model) { [weak self] in self?.showSettings() })
         content.sizingOptions = .preferredContentSize
@@ -26,8 +29,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refreshItem.target = self
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
+        // Sparkle's controller turns the item off while a check runs.
+        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates), keyEquivalent: "")
+        updatesItem.target = updates
         menu.items = [
-            refreshItem, settingsItem, .separator(), NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+            refreshItem, settingsItem, updatesItem, .separator(),
+            NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
         ]
 
         // The person may drag the item out of the menu bar; opening the app again brings it back.
@@ -133,7 +140,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let window =
             settingsWindow
             ?? {
-                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model, route: settingsRoute)))
+                let window = NSWindow(
+                    contentViewController: NSHostingController(rootView: SettingsView(model: model, updater: updates.updater, route: settingsRoute)))
                 window.title = "AI Token Usage Settings"
                 // The sidebar runs to the top, and the pane shows its own title.
                 window.styleMask = [.titled, .closable, .fullSizeContentView]

@@ -1,5 +1,6 @@
 import AITokenUsageCore
 import ServiceManagement
+import Sparkle
 import SwiftUI
 
 /// The panes of the settings window, in sidebar order.
@@ -42,6 +43,7 @@ final class SettingsRoute {
 /// The settings window: a sidebar of panes, and the chosen pane beside it.
 struct SettingsView: View {
     let model: AppModel
+    let updater: SPUUpdater
     let route: SettingsRoute
 
     private static let sidebarWidth: CGFloat = 190
@@ -62,7 +64,7 @@ struct SettingsView: View {
                     case .general: GeneralPane(model: model)
                     case .tools: ToolsPane(model: model)
                     case .notifications: NotificationsPane(preferences: model.preferences)
-                    case .about: AboutPane()
+                    case .about: AboutPane(updater: updater)
                     }
                 }
                 .formStyle(.grouped)
@@ -215,10 +217,28 @@ private struct NotificationsPane: View {
 }
 
 private struct AboutPane: View {
+    let updater: SPUUpdater
+    @State private var checksAutomatically: Bool
+
+    init(updater: SPUUpdater) {
+        self.updater = updater
+        checksAutomatically = updater.automaticallyChecksForUpdates
+    }
+
     var body: some View {
         Section {
             LabeledContent("AI Token Usage", value: "Version \(Bundle.main.appVersion)")
             LabeledContent("Website") { Link("aitokenusage.app", destination: URL(string: "https://aitokenusage.app")!) }
+        }
+        Section {
+            Toggle("Check for updates automatically", isOn: $checksAutomatically)
+                .onChange(of: checksAutomatically) { updater.automaticallyChecksForUpdates = checksAutomatically }
+            Button("Check for Updates…") { updater.checkForUpdates() }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("A check reads the list of releases on GitHub and sends nothing about this Mac.")
+                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
         Section("Privacy") {
             Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")

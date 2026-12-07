@@ -1,5 +1,6 @@
 import AITokenUsageCore
 import AppKit
+import Sparkle
 
 @main
 @MainActor
@@ -19,7 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = AppModel(reader: UsageReader(context: .current(appVersion: Bundle.main.appVersion)), preferences: Preferences())
-        statusItem = StatusItemController(model: model)
+        let updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        statusItem = StatusItemController(model: model, updates: updates)
         model.start()
     }
 
