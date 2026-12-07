@@ -10,9 +10,10 @@ from its own config folder shows too, such as `~/.claude-work`,
 
 ## Features
 
-- **The fullest limit in the menu bar.** The provider's mark and the percent of
-  the limit closest to full. Show the icon only, the fullest limit, or the two
-  fullest accounts. Pin an account to always show it first.
+- **The fullest limit in the menu bar.** The app icon's two rings, filled with
+  the week and the session, beside the percent of the limit closest to full.
+  Show the icon only, the fullest limit, or the two fullest accounts. Pin an
+  account to always show it first.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, and any free resets left. Right-click the item for
   Refresh, Settings and Quit.

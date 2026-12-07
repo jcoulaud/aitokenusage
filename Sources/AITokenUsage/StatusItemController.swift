@@ -69,15 +69,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // What the percents show: used, or left with "Left" in the settings.
         let shownPercent = { (gauge: AccountGauge) in Int((showsRemaining ? 100 - gauge.percent : gauge.percent).rounded()) }
         button.image = MenuBarIcon.image(
-            parts: shown.map { (provider: $0.account.provider, text: "\(shownPercent($0))%") },
+            lines: shown.map { "\(shownPercent($0))%" },
             rings: gauges.first.map { rings(of: $0.account, showsRemaining: showsRemaining) } ?? (0, 0), hasOutage: !outages.isEmpty,
             needsAttention: !attention.isEmpty)
-        let fullest = gauges.first.map {
-            "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
+        // The marks are gone from the menu bar, so the tooltip names each account shown.
+        let limits = (shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)).map {
+            "\($0.account.name) on \($0.account.provider.displayName), \($0.window.label.lowercased()) \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
         }
         let outage = outages.map { "\($0.provider.displayName): \($0.summary)" }
         let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
-        let summary = ([fullest] + outage + [step]).compactMap(\.self).joined(separator: ". ")
+        let summary = (limits + outage + [step].compactMap(\.self)).joined(separator: ". ")
         button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
         button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
     }
@@ -155,27 +156,28 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 }
 
-/// The menu bar image: each shown account's one-color provider mark and
-/// percent, or a ring at the fullest account's fraction when no percent shows, a
-/// warning sign before them during an outage, and a dot on the first mark
-/// when a tool needs a step. It is a template image, so the
-/// menu bar colors it for any wallpaper, appearance and selection.
+/// The menu bar image: the app icon's two nested rings, up to two percents
+/// beside them, stacked when there are two, a warning sign during an outage
+/// and a dot when a tool needs a step. It is a template image, so the menu
+/// bar colors it for any wallpaper, appearance and selection.
 @MainActor
 enum MenuBarIcon {
+    typealias Rings = (outer: Double, inner: Double)
+
     private static let markSize: CGFloat = 16
-    private static let gap: CGFloat = 8
-    private static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-    private static let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
     private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
 
-    /// `rings` fill the icon-only glyph, from 0 to 1: the outer ring for the
-    /// week or month, the inner one for the session, as in the app icon.
-    static func image(parts: [(provider: Provider, text: String)], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
-        let widths = parts.map { markSize + 3 + ceil(($0.text as NSString).size(withAttributes: attributes).width) }
+    /// `rings` fill from 0 to 1: the outer ring for the week or month, the
+    /// inner one for the session.
+    static func image(lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
+        let stacked = lines.count > 1
+        let font = NSFont.monospacedDigitSystemFont(ofSize: stacked ? 9 : NSFont.systemFontSize, weight: stacked ? .semibold : .medium)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+        let textWidth = lines.map { ceil(($0 as NSString).size(withAttributes: attributes).width) }.max() ?? 0
         let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
-        let width = lead + (parts.isEmpty ? markSize : widths.reduce(0, +) + gap * CGFloat(parts.count - 1))
         let height: CGFloat = 18
+        let width = lead + markSize + (lines.isEmpty ? 0 : 3 + textWidth)
 
         let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -183,23 +185,16 @@ enum MenuBarIcon {
                 warning.draw(in: NSRect(origin: NSPoint(x: 0, y: (height - warning.size.height) / 2), size: warning.size))
             }
             let markY = (height - markSize) / 2
-            if parts.isEmpty {
-                drawRings(rings, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
-            }
-            var x = lead
-            for (part, partWidth) in zip(parts, widths) {
-                context.saveGState()
-                context.translateBy(x: x, y: markY)
-                mark(part.provider, context: context)
-                context.restoreGState()
-                // `draw(at:)` places the bottom of the line, below the baseline by the descender.
-                // Centering the digits' cap height lines them up with the mark.
-                let baseline = (height - font.capHeight) / 2
-                (part.text as NSString).draw(at: NSPoint(x: x + markSize + 3, y: baseline + font.descender), withAttributes: attributes)
-                x += partWidth + gap
+            drawRings(rings, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
+            // `draw(at:)` places the bottom of the line, below the baseline by the descender.
+            // One line centers its digits' cap height on the rings; two lines share the height.
+            let lineHeight = stacked ? height / 2 : height
+            for (index, line) in lines.enumerated() {
+                let baseline = height - lineHeight * CGFloat(index + 1) + (lineHeight - font.capHeight) / 2
+                (line as NSString).draw(at: NSPoint(x: lead + markSize + 3, y: baseline + font.descender), withAttributes: attributes)
             }
             if needsAttention {
-                // On the mark's top right corner, with a gap cut around it so it reads in one color.
+                // On the rings' top right corner, with a gap cut around it so it reads in one color.
                 let center = CGPoint(x: lead + markSize - 2, y: markY + markSize - 2)
                 context.setBlendMode(.clear)
                 context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -4.25, dy: -4.25))
@@ -264,8 +259,6 @@ enum MenuBarIcon {
         image.isTemplate = true
         return image
     }
-
-    typealias Rings = (outer: Double, inner: Double)
 
     /// The app icon's two nested rings, each filled clockwise from the top
     /// over a faint track.
