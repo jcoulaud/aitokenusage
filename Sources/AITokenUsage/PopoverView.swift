@@ -12,10 +12,9 @@ struct PopoverView: View {
                 header
                 ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
                 accounts(now: timeline.date)
-                // Tools that need a step from the person, such as signing in.
-                if model.tools.contains(where: \.needsAttention) {
+                if !model.toolsNeedingAttention.isEmpty {
                     Tile(vertical: 10) {
-                        VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, showsSwitches: false, include: \.needsAttention) }
+                        VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, tools: model.toolsNeedingAttention, showsSwitches: false) }
                     }
                 }
                 footer(now: timeline.date)
@@ -26,6 +25,8 @@ struct PopoverView: View {
         }
     }
 
+    private var needsAttention: Bool { !model.toolsNeedingAttention.isEmpty }
+
     private var header: some View {
         HStack {
             Text("Plan use")
@@ -34,11 +35,14 @@ struct PopoverView: View {
             Spacer()
             Button(action: openSettings) {
                 Image(systemName: "gearshape").font(.system(size: 13, weight: .medium))
+                    .overlay(alignment: .topTrailing) {
+                        if needsAttention { Circle().fill(.red).frame(width: 6, height: 6).offset(x: 2, y: -1) }
+                    }
             }
             .buttonStyle(QuietButtonStyle())
             .keyboardShortcut(",")
-            .help("Settings")
-            .accessibilityLabel("Settings")
+            .help(needsAttention ? "Settings: a tool needs a step" : "Settings")
+            .accessibilityLabel(needsAttention ? "Settings. A tool needs a step" : "Settings")
         }
         .padding(.horizontal, 4)
         .padding(.top, 2)
@@ -50,7 +54,7 @@ struct PopoverView: View {
             Tile {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(emptyText)
-                    if model.lastRefresh != nil, !model.tools.contains(where: \.needsAttention) {
+                    if model.lastRefresh != nil, !needsAttention {
                         Button("Open Settings", action: openSettings).buttonStyle(.link)
                     }
                 }
@@ -80,7 +84,7 @@ struct PopoverView: View {
 
     private var emptyText: String {
         if model.lastRefresh == nil { return "Reading your accounts…" }
-        if model.tools.contains(where: \.needsAttention) { return "No limits to show yet. Each tool below needs a step first." }
+        if needsAttention { return "No limits to show yet. Each tool below needs a step first." }
         return "No AI tool found. AI Token Usage shows the limits of Claude Code, Codex, Grok and Antigravity once one is installed."
     }
 

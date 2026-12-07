@@ -2,76 +2,206 @@ import AITokenUsageCore
 import ServiceManagement
 import SwiftUI
 
+/// The panes of the settings window, in sidebar order.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general
+    case tools
+    case notifications
+    case about
+
+    var id: Self { self }
+
+    var title: String { rawValue.capitalized }
+
+    fileprivate var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .tools: "terminal.fill"
+        case .notifications: "bell.badge.fill"
+        case .about: "info"
+        }
+    }
+
+    fileprivate var tint: Color {
+        switch self {
+        case .general: .gray
+        case .tools: .indigo
+        case .notifications: .red
+        case .about: .blue
+        }
+    }
+}
+
+/// The pane the settings window shows, set from outside to open on one.
+@MainActor
+@Observable
+final class SettingsRoute {
+    var pane = SettingsPane.general
+}
+
+/// The settings window: a sidebar of panes, and the chosen pane beside it.
 struct SettingsView: View {
+    let model: AppModel
+    let route: SettingsRoute
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar.frame(width: 190)
+            Divider().ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(route.pane.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.leading, 20)
+                    .padding(.top, 4)
+                Form {
+                    switch route.pane {
+                    case .general: GeneralPane(model: model)
+                    case .tools: ToolsPane(model: model)
+                    case .notifications: NotificationsPane(preferences: model.preferences)
+                    case .about: AboutPane()
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        // 460 tall with the title bar.
+        .frame(width: 680, height: 432)
+    }
+
+    private var sidebar: some View {
+        // Clicking the empty space below the rows keeps the pane.
+        List(
+            selection: Binding {
+                route.pane
+            } set: {
+                route.pane = $0 ?? route.pane
+            }
+        ) {
+            ForEach(SettingsPane.allCases) { pane in
+                HStack(spacing: 8) {
+                    Image(systemName: pane.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(pane.tint.gradient, in: .rect(cornerRadius: 5))
+                    Text(pane.title)
+                    Spacer()
+                    if pane == .tools, !model.toolsNeedingAttention.isEmpty {
+                        Text("\(model.toolsNeedingAttention.count)")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(.red, in: .capsule)
+                            .accessibilityLabel("\(model.toolsNeedingAttention.count) need a step")
+                    }
+                }
+                .padding(.vertical, 2)
+                .tag(pane)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaPadding(.top, 8)
+    }
+}
+
+private struct GeneralPane: View {
     let model: AppModel
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        Form {
-            Section("Menu bar") {
-                Picker("Show", selection: $preferences.menuBarStyle) {
-                    ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("Account", selection: $preferences.pinnedAccountID) {
-                    Text("The fullest").tag(String?.none)
-                    ForEach(model.accounts) { Text("\($0.name) · \($0.provider.displayName)").tag(Optional($0.id)) }
-                    if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
-                        Text("An account not read now").tag(Optional(pinned))
-                    }
-                }
-                Picker("Percents", selection: $preferences.showsRemaining) {
-                    Text("Used").tag(false)
-                    Text("Left").tag(true)
-                }
-                .pickerStyle(.segmented)
-                Toggle("Show a warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
-                Picker("Open with", selection: $preferences.shortcut) {
-                    ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
+        Section("Menu bar") {
+            Picker("Show", selection: $preferences.menuBarStyle) {
+                ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
+            }
+            Picker("Account", selection: $preferences.pinnedAccountID) {
+                Text("The fullest").tag(String?.none)
+                ForEach(model.accounts) { Text("\($0.name) · \($0.provider.displayName)").tag(Optional($0.id)) }
+                if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
+                    Text("An account not read now").tag(Optional(pinned))
                 }
             }
-            Section {
-                ToolsView(model: model)
-            } header: {
-                Text("Tools")
-            } footer: {
-                if !model.otherTools.isEmpty {
-                    Text(
-                        "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
-                            + "The app can't show their limits without reading your login, which it never does."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
-                }
+            Picker("Percents", selection: $preferences.showsRemaining) {
+                Text("Used").tag(false)
+                Text("Left").tag(true)
             }
-            Section("Notifications") {
-                Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
-                Picker("At", selection: $preferences.nearLimitPercent) {
-                    ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
-                }
-                .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
-                Toggle("Tell me when a limit used that much resets", isOn: $preferences.resetAlerts)
+            .pickerStyle(.segmented)
+            Toggle("Warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
+        }
+        Section {
+            Picker("Shortcut to open", selection: $preferences.shortcut) {
+                ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
             }
-            Section {
-                Toggle("Warn before a weekly or monthly limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
+            Toggle("Open at login", isOn: $opensAtLogin)
+                .onChange(of: opensAtLogin) { _, opens in
+                    try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                    opensAtLogin = SMAppService.mainApp.status == .enabled
+                }
+        }
+    }
+}
+
+private struct ToolsPane: View {
+    let model: AppModel
+
+    var body: some View {
+        Section {
+            ToolsView(model: model, tools: model.tools)
+        } footer: {
+            if !model.otherTools.isEmpty {
+                Text(
+                    "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
+                        + "The app can't show their limits without reading your login, which it never does."
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+private struct NotificationsPane: View {
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        Section("Almost used up") {
+            Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
+            Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
+            Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
+                ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
+            }
+            .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
+        }
+        Section {
+            Toggle("Warn before a limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
+            Group {
                 Picker("When", selection: $preferences.alertHoursBeforeReset) {
                     ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }
                 }
-                .disabled(!preferences.unusedQuotaAlerts)
                 Picker("If less than", selection: $preferences.alertMaxUsedPercent) {
                     ForEach([25, 50, 75], id: \.self) { Text("\($0)% is used").tag($0) }
                 }
-                .disabled(!preferences.unusedQuotaAlerts)
             }
-            Section {
-                Toggle("Open at login", isOn: $opensAtLogin)
-                    .onChange(of: opensAtLogin) { _, opens in
-                        try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                        opensAtLogin = SMAppService.mainApp.status == .enabled
-                    }
-            }
+            .disabled(!preferences.unusedQuotaAlerts)
+        } header: {
+            Text("Unused limits")
+        } footer: {
+            Text("For weekly and monthly limits.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .formStyle(.grouped)
-        .frame(width: 440)
-        .fixedSize()
+    }
+}
+
+private struct AboutPane: View {
+    var body: some View {
+        Section {
+            LabeledContent("AI Token Usage", value: "Version \(Bundle.main.appVersion)")
+            LabeledContent("Website") { Link("aitokenusage.app", destination: URL(string: "https://aitokenusage.app")!) }
+        }
+        Section("Privacy") {
+            Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")
+            Text("It never reads a login, a token or the Keychain, and sends no analytics.")
+        }
     }
 }

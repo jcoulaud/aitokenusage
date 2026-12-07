@@ -10,6 +10,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let popover = NSPopover()
     private let menu = NSMenu()
     private var settingsWindow: NSWindow?
+    private let settingsRoute = SettingsRoute()
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel) {
@@ -63,17 +64,20 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let gauges = model.menuBarGauges
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let outages = model.visibleOutages
+        let attention = model.toolsNeedingAttention.map(\.provider.displayName)
         let showsRemaining = model.preferences.showsRemaining
         // What the percents show: used, or left with "Left" in the settings.
         let shownPercent = { (gauge: AccountGauge) in Int((showsRemaining ? 100 - gauge.percent : gauge.percent).rounded()) }
         button.image = MenuBarIcon.image(
             parts: shown.map { (provider: $0.account.provider, text: "\(shownPercent($0))%") },
-            fraction: gauges.first.map { Double(shownPercent($0)) / 100 }, hasOutage: !outages.isEmpty)
+            fraction: gauges.first.map { Double(shownPercent($0)) / 100 }, hasOutage: !outages.isEmpty,
+            needsAttention: !attention.isEmpty)
         let fullest = gauges.first.map {
             "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
         }
         let outage = outages.map { "\($0.provider.displayName): \($0.summary)" }
-        let summary = ([fullest] + outage).compactMap(\.self).joined(separator: ". ")
+        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
+        let summary = ([fullest] + outage + [step]).compactMap(\.self).joined(separator: ". ")
         button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
         button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
     }
@@ -118,14 +122,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func openSettings() { showSettings() }
 
+    /// Opens the settings, on the Tools pane when a tool needs a step.
     private func showSettings() {
         popover.performClose(nil)
+        if !model.toolsNeedingAttention.isEmpty { settingsRoute.pane = .tools }
         let window =
             settingsWindow
             ?? {
-                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model, route: settingsRoute)))
                 window.title = "AI Token Usage Settings"
-                window.styleMask = [.titled, .closable]
+                // The sidebar runs to the top, and the pane shows its own title.
+                window.styleMask = [.titled, .closable, .fullSizeContentView]
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
                 window.isReleasedWhenClosed = false
                 window.center()
                 settingsWindow = window
@@ -137,8 +146,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 }
 
 /// The menu bar image: each shown account's one-color provider mark and
-/// percent, or a ring at the fullest account's fraction when no percent shows, and a
-/// warning sign before them during an outage. It is a template image, so the
+/// percent, or a ring at the fullest account's fraction when no percent shows, a
+/// warning sign before them during an outage, and a dot on the first mark
+/// when a tool needs a step. It is a template image, so the
 /// menu bar colors it for any wallpaper, appearance and selection.
 @MainActor
 enum MenuBarIcon {
@@ -149,7 +159,7 @@ enum MenuBarIcon {
     private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
 
-    static func image(parts: [(provider: Provider, text: String)], fraction: Double?, hasOutage: Bool) -> NSImage {
+    static func image(parts: [(provider: Provider, text: String)], fraction: Double?, hasOutage: Bool, needsAttention: Bool) -> NSImage {
         let widths = parts.map { markSize + 3 + ceil(($0.text as NSString).size(withAttributes: attributes).width) }
         let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
         let width = lead + (parts.isEmpty ? markSize : widths.reduce(0, +) + gap * CGFloat(parts.count - 1))
@@ -175,6 +185,15 @@ enum MenuBarIcon {
                 let baseline = (height - font.capHeight) / 2
                 (part.text as NSString).draw(at: NSPoint(x: x + markSize + 3, y: baseline + font.descender), withAttributes: attributes)
                 x += partWidth + gap
+            }
+            if needsAttention {
+                // On the mark's top right corner, with a gap cut around it so it reads in one color.
+                let center = CGPoint(x: lead + markSize - 2, y: markY + markSize - 2)
+                context.setBlendMode(.clear)
+                context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -4.25, dy: -4.25))
+                context.setBlendMode(.normal)
+                context.setFillColor(NSColor.black.cgColor)
+                context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -2.75, dy: -2.75))
             }
             return true
         }

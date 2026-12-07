@@ -28,7 +28,8 @@ from its own config folder shows too, such as `~/.claude-work`,
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
   install page), or failing (with the reason). Turn a tool off and its CLI
-  never starts. The popover shows the tools that need a step from you.
+  never starts. When a tool needs a step from you, a dot shows on the menu
+  bar icon and the popover lists the step.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
   incident, with a link to the status page.
 

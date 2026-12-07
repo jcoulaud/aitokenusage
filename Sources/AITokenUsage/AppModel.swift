@@ -57,6 +57,11 @@ final class AppModel {
         return [gauges[pinned]] + gauges.enumerated().filter { $0.offset != pinned }.map(\.element)
     }
 
+    /// The tools that need a step from the person, such as signing in.
+    var toolsNeedingAttention: [ToolStatus] {
+        tools.filter(\.needsAttention)
+    }
+
     /// The outages, while the person wants to see them.
     var visibleOutages: [ServiceStatus] {
         preferences.outageBadge ? outages : []

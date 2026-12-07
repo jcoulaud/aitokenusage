@@ -2,16 +2,15 @@ import AITokenUsageCore
 import AppKit
 import SwiftUI
 
-/// Every supported tool with where it stands and the next step, and its
-/// on/off switch when `showsSwitches`.
+/// Each of `tools` with where it stands and the next step, and its on/off
+/// switch when `showsSwitches`.
 struct ToolsView: View {
     let model: AppModel
+    let tools: [ToolStatus]
     var showsSwitches = true
-    /// The states to list; all of them by default.
-    var include: (ToolStatus) -> Bool = { _ in true }
 
     var body: some View {
-        ForEach(model.tools.filter(include)) { tool in
+        ForEach(tools) { tool in
             HStack(spacing: 10) {
                 ProviderMark(provider: tool.provider)
                 VStack(alignment: .leading, spacing: 2) {
@@ -59,9 +58,9 @@ extension ToolStatus {
         switch state {
         case .off: "Off: its limits are not read."
         case .notInstalled: "Not installed."
-        case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal to sign in."
+        case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal."
         case .missingCLI: "Found its settings folder, but not the `\(provider.executableName)` command."
-        case .tooOld(let version): "Version \(version) can't report its usage. Install the latest version."
+        case .tooOld(let version): "Version \(version) is too old to report its usage."
         case .ready(let accounts, let problem):
             (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Another couldn't be read: \($0)." } ?? "")
         case .failing(let reason): "Couldn't read its limits: \(reason)."
