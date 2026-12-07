@@ -19,14 +19,6 @@ enum Theme {
     /// A bar's fill, the same for every provider, so only warn and critical stand out.
     static let fill = dynamic(light: 0x4A4D55, dark: 0xC4C6CC)
 
-    static func brand(_ provider: Provider) -> Color {
-        switch provider {
-        case .claude: dynamic(light: 0xD97757, dark: 0xE08A6C)
-        case .codex: dynamic(light: 0x6A5AE0, dark: 0x8F84F5)
-        case .antigravity: dynamic(light: 0x3B78E7, dark: 0x7BAAF7)
-        }
-    }
-
     /// The tint behind a provider's logo.
     static func markTile(_ provider: Provider) -> Color {
         switch provider {

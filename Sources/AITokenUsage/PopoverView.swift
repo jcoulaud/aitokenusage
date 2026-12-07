@@ -74,10 +74,9 @@ struct PopoverView: View {
     }
 
     /// The time of the last reading, which reads again when clicked; what
-    /// the percents show, which switches when clicked; Settings; and Quit.
+    /// the percents show; Settings; and Quit.
     private func footer(now: Date) -> some View {
-        let shown = model.preferences.percentShown
-        return HStack(spacing: 14) {
+        HStack(spacing: 14) {
             Button(action: model.refreshNow) {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
@@ -89,11 +88,7 @@ struct PopoverView: View {
             .keyboardShortcut("r")
             .help("Refresh now")
             Spacer()
-            Button("% \(shown.rawValue)") { model.preferences.percentShown = shown == .used ? .left : .used }
-                .buttonStyle(QuietButtonStyle())
-                .help(
-                    shown == .used
-                        ? "Percents show the share used. Click to show the share left." : "Percents show the share left. Click to show the share used.")
+            PercentSwitch(preferences: model.preferences)
             Button(action: openSettings) {
                 Image(systemName: "gearshape").font(.system(size: 12, weight: .medium))
                     .overlay(alignment: .topTrailing) {
@@ -110,6 +105,31 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 4)
         .padding(.top, 2)
+    }
+}
+
+/// Whether the percents show the share used or the share left.
+private struct PercentSwitch: View {
+    let preferences: Preferences
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(PercentShown.allCases, id: \.self) { option in
+                let isOn = option == preferences.percentShown
+                Button(option.rawValue.capitalized) { preferences.percentShown = option }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(isOn ? Theme.ink : Theme.tertiaryInk)
+                    .padding(.horizontal, 7)
+                    .frame(height: 18)
+                    .background(isOn ? Theme.card : .clear, in: .capsule)
+                    .contentShape(.capsule)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Theme.sunken, in: .capsule)
+        .help("Show the share of each limit used or left")
     }
 }
 
