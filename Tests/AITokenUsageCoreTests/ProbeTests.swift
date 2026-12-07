@@ -35,6 +35,24 @@ private let defaultFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/
         #expect(account.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_797_033_600))
     }
 
+    @Test func readsExtraUsageWhileItIsOn() throws {
+        let limits = #"{"limits":[{"kind":"weekly_all","group":"weekly","percent":100}]"#
+        let answer = { (extra: String) in
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"#
+                + limits + "," + extra + "}}}}"
+        }
+        let read = { (extra: String) throws -> [String] in
+            let usage = try #require(try ClaudeProbe.answer(in: Data(answer(extra).utf8)))
+            let account = try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
+            return account.windows.map { "\($0.label) \(Int($0.usedPercent))" }
+        }
+        let money = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"EUR","exponent":2}"# }
+        #expect(try read(#""spend":{"enabled":true,"used":\#(money(1000)),"limit":\#(money(4000))}"#) == ["Week 100", "Extra usage month 25"])
+        #expect(try read(#""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#) == ["Week 100", "Extra usage month 75"])
+        #expect(try read(#""spend":{"enabled":false,"used":\#(money(0)),"limit":\#(money(4250))}"#) == ["Week 100"])
+        #expect(try read(#""spend":{"enabled":"yes"}"#) == ["Week 100"])
+    }
+
     @Test func skipsOtherLines() throws {
         #expect(try ClaudeProbe.answer(in: Data(#"{"type":"system","subtype":"init"}"#.utf8)) == nil)
         #expect(

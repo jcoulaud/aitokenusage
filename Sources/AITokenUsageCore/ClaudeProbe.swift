@@ -45,8 +45,9 @@ enum ClaudeProbe {
     }
 
     static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
-        let windows = (usage.rateLimits?.limits ?? []).compactMap(window)
-        guard usage.rateLimitsAvailable == true, !windows.isEmpty else { throw ProbeError.noLimits }
+        let limits = (usage.rateLimits?.limits ?? []).compactMap(window)
+        guard usage.rateLimitsAvailable == true, !limits.isEmpty else { throw ProbeError.noLimits }
+        let windows = limits + [usage.rateLimits.flatMap(extraUsage)].compactMap(\.self)
         let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []
         return AccountUsage(
             provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName, folderName: folder.displayName,
@@ -80,11 +81,61 @@ enum ClaudeProbe {
         let response: Body
     }
 
+    /// The month's extra usage, paid past the plan's limits, while it is on:
+    /// from `spend` in minor units, else from `extra_usage` in credits.
+    static func extraUsage(_ limits: Usage.RateLimits) -> UsageWindow? {
+        let fromSpend = limits.spend.flatMap { spend -> Double? in
+            guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
+                used.exponent == limit.exponent, limit.amountMinor > 0
+            else { return nil }
+            return used.amountMinor / limit.amountMinor * 100
+        }
+        let fromCredits = limits.extraUsage.flatMap { extra -> Double? in
+            guard extra.isEnabled == true else { return nil }
+            return both(extra.usedCredits, extra.monthlyLimit).flatMap { $1 > 0 ? $0 / $1 * 100 : nil } ?? extra.utilization
+        }
+        return (fromSpend ?? fromCredits).map {
+            UsageWindow(id: "extra_usage", kind: .monthly, model: "Extra usage", usedPercent: $0, resetsAt: nil)
+        }
+    }
+
     struct Usage: Decodable {
         struct RateLimits: Decodable {
             let limits: [Limit]?
             /// The free resets Anthropic granted.
             let cedarEmber: Grants?
+            let spend: Spend?
+            let extraUsage: ExtraUsage?
+
+            /// Extra usage is optional: a change to its shape leaves the limits readable.
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                limits = try container.decodeIfPresent([Limit].self, forKey: .limits)
+                cedarEmber = try container.decodeIfPresent(Grants.self, forKey: .cedarEmber)
+                spend = try? container.decodeIfPresent(Spend.self, forKey: .spend)
+                extraUsage = try? container.decodeIfPresent(ExtraUsage.self, forKey: .extraUsage)
+            }
+
+            enum CodingKeys: String, CodingKey { case limits, cedarEmber, spend, extraUsage }
+        }
+
+        struct Spend: Decodable {
+            struct Money: Decodable {
+                let amountMinor: Double
+                let currency: String
+                let exponent: Int
+            }
+
+            let enabled: Bool?
+            let used: Money?
+            let limit: Money?
+        }
+
+        struct ExtraUsage: Decodable {
+            let isEnabled: Bool?
+            let usedCredits: Double?
+            let monthlyLimit: Double?
+            let utilization: Double?
         }
 
         struct Limit: Decodable {

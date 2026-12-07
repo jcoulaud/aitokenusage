@@ -1,10 +1,14 @@
 import Foundation
 import os
 
-/// Reads Google Antigravity's limits with `agy -p /usage --output-format
-/// json`, the usage report of its CLI, which runs no model.
+/// Reads Google Antigravity's limits from the usage report of its CLI,
+/// which runs no model: `agy usage --json`, or `agy -p /usage` before that
+/// command existed.
 enum AntigravityProbe {
-    static let arguments = ["-p", "/usage", "--output-format", "json"]
+    static let arguments = ["usage", "--json"]
+    /// The first version with `agy usage`.
+    static let usageCommandVersion = [1, 5, 22]
+    static let printArguments = ["-p", "/usage", "--output-format", "json"]
     /// It starts a language server first, so it answers slower than the others.
     static let timeout = Duration.seconds(60)
     /// The first version with a usage report. An older `agy` could take
@@ -25,7 +29,7 @@ enum AntigravityProbe {
                 "PATH": ([launchers] + context.searchPath).map(\.path).joined(separator: ":"),
             ], input: [])
         command.closesInput = true
-        try await checkVersion(command)
+        if try await checkVersion(command).lexicographicallyPrecedes(usageCommandVersion) { command.arguments = printArguments }
         let report = command
         let output = try await CLIProcess.withTimeout(max(context.timeout, timeout)) {
             var output = Data()
@@ -35,8 +39,8 @@ enum AntigravityProbe {
         return try accountUsage(output, folder: folder, checkedAt: .now)
     }
 
-    /// Throws `ProbeError.tooOld` unless the CLI reports a version with the usage report.
-    private static func checkVersion(_ command: CLICommand) async throws {
+    /// The CLI's version; throws `ProbeError.tooOld` unless it has the usage report.
+    private static func checkVersion(_ command: CLICommand) async throws -> [Int] {
         let modified = (try? FileManager.default.attributesOfItem(atPath: command.executable.path)[.modificationDate] as? Date) ?? .distantPast
         let key = "\(command.executable.path)|\(modified.timeIntervalSince1970)"
         var text = versions.withLock { $0[key] }
@@ -55,6 +59,7 @@ enum AntigravityProbe {
         guard let version = version(in: text ?? ""), !version.lexicographicallyPrecedes(minimumVersion) else {
             throw ProbeError.tooOld(version(in: text ?? "").map { $0.map(String.init).joined(separator: ".") } ?? "unknown")
         }
+        return version
     }
 
     /// The first `major.minor.patch` in `text`.
@@ -78,9 +83,11 @@ enum AntigravityProbe {
                     case "daily": (.session, 24 * 3600)
                     default: (.session, bucket.window == "5h" ? 5 * 3600 : nil)
                     }
+                // A window not started yet reports its reset at the Unix epoch.
+                let resetsAt = bucket.resetTime?.date.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
                 return UsageWindow(
                     id: "\(group.name ?? ""):\(bucket.id ?? bucket.window ?? "")", kind: kind, model: group.name,
-                    usedPercent: (1 - remaining) * 100, resetsAt: bucket.resetTime?.date, duration: duration)
+                    usedPercent: (1 - remaining) * 100, resetsAt: resetsAt, duration: duration)
             }
         }
         guard !windows.isEmpty else { throw ProbeError.noLimits }

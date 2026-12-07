@@ -66,13 +66,13 @@ import Testing
         #expect(snapshot.tools.first?.state == .off)
     }
 
-    /// A fake `agy` that prints `version`, and leaves a mark when asked for its report.
+    /// A fake `agy` that prints `version`, and writes the arguments it was asked its report with.
     private func installAgy(version: String) throws {
         let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
         let script = """
             #!/bin/sh
             [ "$1" = "--version" ] && { echo "agy \(version)"; exit 0; }
-            touch "$HOME/asked"
+            echo "$*" > "$HOME/asked"
             printf '%s' '\(report)'
             """
         let file = bin.appending(path: "agy")
@@ -87,11 +87,13 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: home.appending(path: "asked").path))
     }
 
-    @Test func readsAntigravityFromItsReport() async throws {
-        try installAgy(version: "1.2.0")
+    @Test(arguments: [("1.2.0", "-p /usage --output-format json"), ("1.5.22", "usage --json")])
+    func readsAntigravityFromItsReport(version: String, arguments: String) async throws {
+        try installAgy(version: version)
         let snapshot = await reader().read()
         #expect(snapshot.tools.last?.state == .ready(accounts: 1, problem: nil))
         #expect(snapshot.accounts.first?.windows.map(\.usedPercent) == [50])
+        #expect(try String(contentsOf: home.appending(path: "asked"), encoding: .utf8) == arguments + "\n")
     }
 
     @Test func reportsAMissingCLI() async {
