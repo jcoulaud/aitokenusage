@@ -30,15 +30,14 @@ package struct UsageAlert: Hashable, Sendable {
     }
 
     /// Limits of the `previous` reading that were used to `percent` or more
-    /// and reset after `since`, the previous refresh, for the accounts that
-    /// `fresh` read again just now. The fresh reading may still show the old
-    /// window, since the CLIs report nothing new until the next use.
-    package static func reset(
-        previous: [AccountUsage], fresh: [AccountUsage], since: Date, at now: Date, percent threshold: Double
-    ) -> [UsageAlert] {
+    /// and reset since that reading was taken, for the accounts that `fresh`
+    /// read again just now. A failed read in between keeps the last good
+    /// reading, so its reset is still told. The fresh reading may still show
+    /// the old window, since the CLIs report nothing new until the next use.
+    package static func reset(previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
         let freshIDs = Set(fresh.map(\.id))
         return alerts(for: previous.filter { freshIDs.contains($0.id) }) { account, window in
-            guard window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > since, resetsAt <= now else { return nil }
+            guard window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > account.checkedAt, resetsAt <= now else { return nil }
             return UsageAlert(
                 id: id(account, window, kind: "reset"), title: "\(account.folderName): the \(window.phrase) limit reset",
                 body: "All of it is available again.", expiresAt: now.addingTimeInterval(resetAlertLifetime))

@@ -5,13 +5,13 @@ import Testing
 
 private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeInterval?)]) -> AccountUsage {
+private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeInterval?)], checkedAt: Date = now) -> AccountUsage {
     AccountUsage(
         provider: .claude, accountID: id, name: "\(id)@example.com", folderName: "Claude Code · \(id)", plan: "Max 5x",
         windows: windows.enumerated().map { index, window in
             UsageWindow(id: "w\(index)", kind: window.0, usedPercent: window.1, resetsAt: window.2.map { now.addingTimeInterval($0) })
         },
-        checkedAt: now)
+        checkedAt: checkedAt)
 }
 
 private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .weekly, used: Double = 0) -> UsageWindow {
@@ -144,15 +144,17 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 
     @Test func tellsWhenANearlyUsedLimitResets() {
-        let previous = [account("a", [(.session, 90, -60), (.weekly, 40, -60), (.weekly, 95, 3600)])]
-        let alerts = UsageAlert.reset(previous: previous, fresh: previous, since: now.addingTimeInterval(-120), at: now, percent: 80)
+        let previous = [account("a", [(.session, 90, -60), (.weekly, 40, -60), (.weekly, 95, 3600)], checkedAt: now.addingTimeInterval(-120))]
+        let alerts = UsageAlert.reset(previous: previous, fresh: previous, at: now, percent: 80)
         #expect(alerts.map(\.title) == ["Claude Code · a: the session limit reset"])
     }
 
+    /// A reading taken after the reset still shows the old window; it is not a new reset.
     @Test func tellsAResetOnlyOnceAndOnlyFromAFreshReading() {
-        let previous = [account("a", [(.session, 90, -60)])]
-        #expect(UsageAlert.reset(previous: previous, fresh: previous, since: now.addingTimeInterval(-30), at: now, percent: 80).isEmpty)
-        #expect(UsageAlert.reset(previous: previous, fresh: [], since: now.addingTimeInterval(-120), at: now, percent: 80).isEmpty)
+        let before = [account("a", [(.session, 90, -60)], checkedAt: now.addingTimeInterval(-120))]
+        let after = [account("a", [(.session, 90, -60)], checkedAt: now.addingTimeInterval(-30))]
+        #expect(UsageAlert.reset(previous: after, fresh: after, at: now, percent: 80).isEmpty)
+        #expect(UsageAlert.reset(previous: before, fresh: [], at: now, percent: 80).isEmpty)
     }
 
     @Test func namesAnAlertWithoutTrappingOnAFarReset() {

@@ -50,9 +50,10 @@ enum CodexProbe {
     /// a model with limits of its own, such as a research preview, gets its
     /// windows named after it.
     static func accountUsage(_ result: RateLimitsResult, account: AccountResult?, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
-        let main = result.rateLimits
+        // A reply with only the list holds the plan's own limits under "codex".
+        let main = result.rateLimits ?? result.rateLimitsByLimitId?["codex"]
         let others = (result.rateLimitsByLimitId ?? [:])
-            .filter { id, _ in main == nil || id != (main?.limitId ?? "codex") }
+            .filter { id, _ in id != (main?.limitId ?? "codex") }
             .sorted { $0.key < $1.key }
         let windows = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
         guard !windows.isEmpty else { throw failure(account) }

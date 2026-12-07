@@ -6,6 +6,8 @@ import Foundation
 /// Neither runs a model, and the probe never asks the CLI to sign in.
 enum GrokProbe {
     static let arguments = ["agent", "stdio"]
+    /// A probe must never update the CLI it reads.
+    static let environment = ["GROK_DISABLE_AUTOUPDATER": "1"]
 
     /// The ids of the requests, which their answers carry.
     enum Request: Int {
@@ -19,7 +21,7 @@ enum GrokProbe {
     ]
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
-        let command = try context.command(for: folder, arguments: arguments, input: input)
+        let command = try context.command(for: folder, arguments: arguments, extraEnvironment: environment, input: input)
         let reading = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Exchange())
         return try accountUsage(reading, folder: folder, checkedAt: .now)
     }
@@ -101,14 +103,18 @@ enum GrokProbe {
 
     /// The credits of the current period, from the share grok.com shows or
     /// the on-demand spend against its cap.
+    /// A billing without a current period counts the month's credits.
     static func window(of billing: Billing) throws -> UsageWindow {
-        guard let config = billing.config, let period = config.currentPeriod,
-            let used = config.creditUsagePercent ?? percent(config.onDemandUsed?.val, of: config.onDemandCap?.val)
+        guard let config = billing.config,
+            let used = config.creditUsagePercent ?? percent(config.used?.val, of: config.monthlyLimit?.val)
+                ?? percent(config.onDemandUsed?.val, of: config.onDemandCap?.val)
         else { throw ProbeError.noLimits }
-        let end = period.end?.date ?? config.billingPeriodEnd?.date
+        let period = config.currentPeriod
+        let end = period?.end?.date ?? config.billingPeriodEnd?.date
         var duration: TimeInterval?
-        if let start = period.start?.date, let end { duration = end.timeIntervalSince(start) }
-        let kind: UsageWindow.Kind = period.type?.contains("MONTH") == true || duration.map { $0 > 8 * 24 * 3600 } == true ? .monthly : .weekly
+        if let start = period?.start?.date, let end { duration = end.timeIntervalSince(start) }
+        let isWeekly = period?.type?.contains("WEEK") == true || duration.map { $0 <= 8 * 24 * 3600 } == true
+        let kind: UsageWindow.Kind = isWeekly ? .weekly : .monthly
         return UsageWindow(id: "credits", kind: kind, usedPercent: used, resetsAt: end, duration: duration)
     }
 
@@ -161,6 +167,8 @@ enum GrokProbe {
             }
 
             let creditUsagePercent: Double?
+            let used: Amount?
+            let monthlyLimit: Amount?
             let currentPeriod: Period?
             let billingPeriodEnd: Timestamp?
             let onDemandCap: Amount?

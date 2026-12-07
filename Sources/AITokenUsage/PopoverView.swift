@@ -179,6 +179,9 @@ private struct AccountSection: View {
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
                 Caption(text: resets).padding(.top, 4)
             }
+            if let extra = account.extraUsagePercent {
+                Caption(text: "Extra usage: \(Int(extra.rounded()))% of this month's budget spent").padding(.top, 4)
+            }
             if isStale {
                 Caption(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
             }

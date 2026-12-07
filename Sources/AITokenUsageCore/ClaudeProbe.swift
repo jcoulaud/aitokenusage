@@ -50,13 +50,12 @@ enum ClaudeProbe {
     static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         let limits = (usage.rateLimits?.limits ?? []).compactMap(window)
         guard usage.rateLimitsAvailable == true, !limits.isEmpty else { throw ProbeError.noLimits }
-        let windows = limits + [usage.rateLimits.flatMap(extraUsage)].compactMap(\.self)
         let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []
         return AccountUsage(
             provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName, folderName: folder.displayName,
-            plan: account.plan ?? usage.subscriptionType?.capitalized, windows: windows,
+            plan: account.plan ?? usage.subscriptionType?.capitalized, windows: limits,
             freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: $0.resetsLeft ?? 0, endsAt: $0.endsAt?.date) }, at: checkedAt),
-            checkedAt: checkedAt)
+            extraUsagePercent: usage.rateLimits.flatMap(extraUsagePercent), checkedAt: checkedAt)
     }
 
     private static func window(_ limit: Usage.Limit) -> UsageWindow? {
@@ -78,9 +77,9 @@ enum ClaudeProbe {
         let response: Body
     }
 
-    /// The month's extra usage, paid past the plan's limits, while it is on:
+    /// The share of the month's extra usage budget spent, while it is on:
     /// from `spend` in minor units, else from `extra_usage` in credits.
-    static func extraUsage(_ limits: Usage.RateLimits) -> UsageWindow? {
+    static func extraUsagePercent(_ limits: Usage.RateLimits) -> Double? {
         let fromSpend = limits.spend.flatMap { spend -> Double? in
             guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
                 used.exponent == limit.exponent
@@ -91,9 +90,7 @@ enum ClaudeProbe {
             guard extra.isEnabled == true else { return nil }
             return percent(extra.usedCredits, of: extra.monthlyLimit) ?? extra.utilization
         }
-        return (fromSpend ?? fromCredits).map {
-            UsageWindow(id: "extra_usage", kind: .monthly, model: "Extra usage", usedPercent: $0, resetsAt: nil)
-        }
+        return fromSpend ?? fromCredits
     }
 
     struct Usage: Decodable {

@@ -67,9 +67,9 @@ final class AppModel {
         tools.filter(\.needsAttention)
     }
 
-    /// The outages, while the person wants to see them.
+    /// The outages of the tools turned on, while the person wants to see them.
     var visibleOutages: [ServiceStatus] {
-        preferences.outageBadge ? outages : []
+        preferences.outageBadge ? outages.filter { !preferences.offTools.contains($0.provider) } : []
     }
 
     func refreshNow() {
@@ -96,7 +96,6 @@ final class AppModel {
             snapshot = await reader.read(off: off)
         } while off != preferences.offTools
         let previous = accounts
-        let since = lastRefresh
         accounts = snapshot.accounts
         stale = snapshot.stale
         tools = snapshot.tools
@@ -109,7 +108,7 @@ final class AppModel {
         var next = now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
         if let reset = accounts.nextReset(after: now) { next = min(next, reset.addingTimeInterval(Self.resetDelay)) }
         schedule(at: next)
-        await sendAlerts(previous: previous, since: since)
+        await sendAlerts(previous: previous)
     }
 
     private func schedule(at date: Date) {
@@ -130,16 +129,14 @@ final class AppModel {
     }
 
     /// Posts the alerts the person wants, each once. `previous` is the
-    /// reading of the refresh at `since`, which still shows a window that reset.
-    private func sendAlerts(previous: [AccountUsage], since: Date?) async {
+    /// reading before this refresh, which still shows a window that reset.
+    private func sendAlerts(previous: [AccountUsage]) async {
         let now = Date.now
         let freshAccounts = accounts.filter { !stale.contains($0.id) }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
         if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }
-        if preferences.resetAlerts, let since {
-            due += UsageAlert.reset(previous: previous, fresh: freshAccounts, since: since, at: now, percent: threshold)
-        }
+        if preferences.resetAlerts { due += UsageAlert.reset(previous: previous, fresh: freshAccounts, at: now, percent: threshold) }
         if preferences.unusedQuotaAlerts {
             due += UsageAlert.unused(
                 for: freshAccounts, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),

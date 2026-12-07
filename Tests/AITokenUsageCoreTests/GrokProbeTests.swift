@@ -69,6 +69,14 @@ import Testing
         #expect(try usage(Self.legacy, onDemand).windows[0].usedPercent == 25)
     }
 
+    @Test func readsTheMonthOfABillingWithoutAPeriod() throws {
+        let monthly = #"{"id":3,"result":{"config":{"used":{"val":30},"monthlyLimit":{"val":120},"billingPeriodEnd":"2026-09-01T00:00:00Z"}}}"#
+        let window = try usage(Self.legacy, monthly).windows[0]
+        #expect(window.label == "Month")
+        #expect(window.usedPercent == 25)
+        #expect(window.resetsAt == Date(timeIntervalSince1970: 1_788_220_800))
+    }
+
     @Test func findsNoLimitsInABillingWithoutUsage() {
         let periodOnly = #"{"id":3,"result":{"config":{"currentPeriod":{"end":"2026-08-13T00:00:00Z"}}}}"#
         #expect(throws: ProbeError.noLimits) { try usage(Self.legacy, periodOnly) }

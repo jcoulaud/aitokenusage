@@ -15,7 +15,8 @@ from its own config folder shows too, such as `~/.claude-work`,
   Show the icon only, the fullest limit, or the two fullest accounts. Pin an
   account to always show it first.
 - **Every account in one popover.** Each limit with its percent, when it
-  resets, the plan, and any free resets left. Right-click the item for
+  resets, the plan, any free resets left, and Claude's extra usage spent
+  while it is on. Right-click the item for
   Refresh, Settings and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
@@ -64,8 +65,8 @@ bundle is signed ad hoc.
   file. For Codex and Grok it only checks that `auth.json` or `config.toml`
   exists. From Claude Code's `.claude.json` it decodes only the signed-in
   account (its ids, email and plan tier) and keeps nothing else. It reads
-  that file only when it is a regular file of at most 32 MB, never through a
-  link.
+  that file, or the file a link to it points at, only when it is a regular
+  file of at most 32 MB.
 - **No prompts, no tokens spent, no sign-in.** No probe runs a model, opens
   a browser or starts a sign-in:
 
@@ -80,12 +81,13 @@ bundle is signed ad hoc.
   (`$TMPDIR/app.aitokenusage/probe`), with stderr discarded, in a process
   group of its own that stops at the time limit or when the app quits. It
   gets `HOME`, `PATH`, `USER` and, for an account's folder other than the
-  default, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Two tools get
+  default, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Three tools get
   more:
   - Claude Code: `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
     `CLAUDE_CODE_AUTO_CONNECT_IDE=0`, `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`,
     and its telemetry and error reporting opt-outs, `DISABLE_TELEMETRY=1` and
     `DISABLE_ERROR_REPORTING=1`.
+  - Grok: `GROK_DISABLE_AUTOUPDATER=1`, so a read never updates it.
   - Antigravity: `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and a `BROWSER` and an
     `open` at the front of `PATH` that only fail, from a new private folder
     for each read, so an expired login cannot open a browser.

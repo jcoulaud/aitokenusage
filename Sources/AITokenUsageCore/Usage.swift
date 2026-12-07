@@ -118,11 +118,15 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     package let plan: String?
     package let windows: [UsageWindow]
     package let freeResets: FreeResets?
+    /// The share of the month's extra usage budget spent, paid past the
+    /// plan's limits, while extra usage is on. It never stops the person,
+    /// so it is not a limit.
+    package let extraUsagePercent: Double?
     package let checkedAt: Date
 
     init(
         provider: Provider, accountID: String, name: String, folderName: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil,
-        checkedAt: Date
+        extraUsagePercent: Double? = nil, checkedAt: Date
     ) {
         self.id = Self.id(provider: provider, accountID: accountID)
         self.provider = provider
@@ -131,6 +135,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         self.plan = plan
         self.windows = windows
         self.freeResets = freeResets
+        self.extraUsagePercent = extraUsagePercent
         self.checkedAt = checkedAt
     }
 

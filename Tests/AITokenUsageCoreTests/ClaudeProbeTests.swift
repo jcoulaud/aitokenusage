@@ -37,25 +37,30 @@ import Testing
         #expect(account.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_797_033_600))
     }
 
-    private func windows(extra: String) throws -> [String] {
+    /// The limits and the extra usage share read from a reply with `extra`.
+    private func read(extra: String) throws -> (limits: [String], extra: Double?) {
         let line =
             #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"#
             + #"{"limits":[{"kind":"weekly_all","group":"weekly","percent":100}],"# + extra + "}}}}"
         let usage = try #require(try answer(line))
-        return try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt).windows.map {
-            "\($0.label) \(Int($0.usedPercent))"
-        }
+        let account = try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
+        return (account.windows.map { "\($0.label) \(Int($0.usedPercent))" }, account.extraUsagePercent)
     }
 
+    /// Extra usage is a share of a budget, never a limit of its own.
     @Test func readsExtraUsageWhileItIsOn() throws {
         let money = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"EUR","exponent":2}"# }
-        #expect(try windows(extra: #""spend":{"enabled":true,"used":\#(money(1000)),"limit":\#(money(4000))}"#) == ["Week 100", "Extra usage month 25"])
-        #expect(try windows(extra: #""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#) == ["Week 100", "Extra usage month 75"])
-        #expect(try windows(extra: #""spend":{"enabled":false,"used":\#(money(0)),"limit":\#(money(4250))}"#) == ["Week 100"])
+        let spend = try read(extra: #""spend":{"enabled":true,"used":\#(money(1000)),"limit":\#(money(4000))}"#)
+        #expect(spend.limits == ["Week 100"])
+        #expect(spend.extra == 25)
+        #expect(try read(extra: #""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#).extra == 75)
+        #expect(try read(extra: #""spend":{"enabled":false,"used":\#(money(0)),"limit":\#(money(4250))}"#).extra == nil)
     }
 
     @Test func keepsTheLimitsWhenExtraUsageChangesShape() throws {
-        #expect(try windows(extra: #""spend":{"enabled":"yes"}"#) == ["Week 100"])
+        let read = try read(extra: #""spend":{"enabled":"yes"}"#)
+        #expect(read.limits == ["Week 100"])
+        #expect(read.extra == nil)
     }
 
     @Test func skipsOtherLines() throws {
