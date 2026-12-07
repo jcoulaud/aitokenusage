@@ -1,0 +1,76 @@
+import Foundation
+
+/// A notification about a limit. Each has an id per account, window, reset
+/// and kind, so each one shows once.
+package struct UsageAlert: Hashable, Sendable {
+    package let id: String
+    package let title: String
+    package let body: String
+    /// Until when the id must be remembered to show the alert once.
+    package let expiresAt: Date
+
+    /// How long a reset alert's id is remembered.
+    static let resetAlertLifetime: TimeInterval = 24 * 3600
+
+    /// Limits used up to `percent` or more, and used up entirely. Titles name
+    /// the config folder, never the email: notifications can show on a
+    /// locked or shared screen.
+    package static func nearLimit(for accounts: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
+        alerts(for: accounts) { account, window in
+            let percent = window.percent(at: now)
+            guard percent >= threshold, let resetsAt = window.resetsAt else { return nil }
+            let isFull = percent >= 100
+            return UsageAlert(
+                id: id(account, window, kind: isFull ? "full" : "near"),
+                title: isFull
+                    ? "\(account.folderName): the \(window.phrase) limit is used up"
+                    : "\(account.folderName): \(Int(percent.rounded()))% of the \(window.phrase) is used",
+                body: "It resets \(relative(resetsAt))", expiresAt: resetsAt)
+        }
+    }
+
+    /// Limits of the `previous` reading that were used to `percent` or more
+    /// and reset since that reading was taken, for the accounts that `fresh`
+    /// read again just now. A failed read in between keeps the last good
+    /// reading, so its reset is still told. The fresh reading may still show
+    /// the old window, since the CLIs report nothing new until the next use.
+    package static func reset(previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
+        let freshIDs = Set(fresh.map(\.id))
+        return alerts(for: previous.filter { freshIDs.contains($0.id) }) { account, window in
+            guard window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > account.checkedAt, resetsAt <= now else { return nil }
+            return UsageAlert(
+                id: id(account, window, kind: "reset"), title: "\(account.folderName): the \(window.phrase) limit reset",
+                body: "All of it is available again.", expiresAt: now.addingTimeInterval(resetAlertLifetime))
+        }
+    }
+
+    /// Weekly and monthly limits that reset within `hoursBeforeReset` with
+    /// less than `maxUsedPercent` used. The 5-hour session resets too often
+    /// to be worth one, and a model's own limit sits unused whenever the
+    /// person does not pick that model.
+    package static func unused(for accounts: [AccountUsage], at now: Date, hoursBeforeReset: Double, maxUsedPercent: Double) -> [UsageAlert] {
+        alerts(for: accounts) { account, window in
+            guard window.kind != .session, window.model == nil, let resetsAt = window.resetsAt, resetsAt > now,
+                resetsAt.timeIntervalSince(now) <= hoursBeforeReset * 3600, window.usedPercent < maxUsedPercent
+            else { return nil }
+            let plan = account.plan.map { " (\($0))" } ?? ""
+            return UsageAlert(
+                id: id(account, window, kind: "unused"),
+                title: "\(account.folderName)\(plan): \(100 - Int(window.usedPercent.rounded()))% of the \(window.phrase) is unused",
+                body: "It resets \(relative(resetsAt)). The rest is lost then.", expiresAt: resetsAt)
+        }
+    }
+
+    private static func alerts(for accounts: [AccountUsage], _ make: (AccountUsage, UsageWindow) -> UsageAlert?) -> [UsageAlert] {
+        accounts.flatMap { account in account.windows.compactMap { make(account, $0) } }
+    }
+
+    private static func id(_ account: AccountUsage, _ window: UsageWindow, kind: String) -> String {
+        "\(account.id)|\(window.id)|\(window.resetsAt.flatMap { Int(exactly: $0.timeIntervalSince1970.rounded()) } ?? 0)|\(kind)"
+    }
+
+    /// Such as "in 3 hours" or "tomorrow".
+    private static func relative(_ date: Date) -> String {
+        date.formatted(.relative(presentation: .named, unitsStyle: .wide))
+    }
+}

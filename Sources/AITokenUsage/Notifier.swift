@@ -6,7 +6,7 @@ import UserNotifications
 enum Notifier {
     /// True when macOS showed the alert. macOS asks the person once; after
     /// that the request returns their choice at once.
-    static func post(_ alert: UnusedQuotaAlert) async -> Bool {
+    static func post(_ alert: UsageAlert) async -> Bool {
         // Notification Center needs an app bundle; a bare `swift run` has none.
         guard Bundle.main.bundleIdentifier != nil else { return false }
         let center = UNUserNotificationCenter.current()

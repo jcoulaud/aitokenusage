@@ -2,13 +2,16 @@ import AITokenUsageCore
 import AppKit
 import SwiftUI
 
-/// The menu bar item, its popover, and the settings window.
+/// The menu bar item, its popover, its menu, and the settings window.
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
+    private let menu = NSMenu()
     private var settingsWindow: NSWindow?
+    private let settingsRoute = SettingsRoute()
+    private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel) {
         self.model = model
@@ -17,9 +20,37 @@ final class StatusItemController: NSObject {
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(togglePopover)
+
+        menu.delegate = self
+        let refreshItem = NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r")
+        refreshItem.target = self
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.items = [
+            refreshItem, settingsItem, .separator(), NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ]
+
+        // The person may drag the item out of the menu bar; opening the app again brings it back.
+        statusItem.behavior = .removalAllowed
+        statusItem.autosaveName = "AITokenUsage"
+        // The autosaved state would keep a removed item hidden after a relaunch.
+        statusItem.isVisible = true
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(handleClick)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         render()
+        followShortcut()
+    }
+
+    /// Registers the global shortcut, and again whenever the person changes it.
+    private func followShortcut() {
+        withObservationTracking {
+            let shortcut = model.preferences.shortcut
+            model.unavailableShortcut = hotKey.register(shortcut) ? nil : shortcut
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followShortcut() }
+        }
     }
 
     /// Draws the item, and again whenever what it shows changes.
@@ -33,31 +64,81 @@ final class StatusItemController: NSObject {
         guard let button = statusItem.button else { return }
         let gauges = model.menuBarGauges
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
-        button.image = MenuBarIcon.image(lines: shown.map { "\(Int($0.percent.rounded()))%" }, outage: model.outageSeverity)
-        let summary = gauges.first.map { "\($0.account.name): \($0.window.label) \(Int($0.percent.rounded()))% used" } ?? "No account"
-        button.toolTip = summary
-        button.setAccessibilityLabel("AI Token Usage. \(summary)")
+        let percentShown = model.preferences.percentShown
+        button.image = MenuBarIcon.image(
+            lines: shown.map { "\(Int(percentShown.value($0.percent).rounded()))%" },
+            rings: gauges.first?.account.rings(at: .now, shown: percentShown) ?? (0, 0), hasOutage: !model.visibleOutages.isEmpty,
+            needsAttention: !model.toolsNeedingAttention.isEmpty)
+        let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)
+        button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
+        button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
     }
 
-    @objc private func togglePopover() {
+    /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
+    private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
+        let limits = gauges.map {
+            let percent = Int(percentShown.value($0.percent).rounded())
+            return "\($0.account.name) on \($0.account.provider.displayName), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
+        }
+        let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
+        let attention = model.toolsNeedingAttention.map(\.provider.displayName)
+        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
+        return (limits + outages + [step].compactMap(\.self)).joined(separator: ". ")
+    }
+
+    /// A left click opens the popover; a right click or Control-click, the menu.
+    @objc private func handleClick() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+        } else {
+            togglePopover(activating: false)
+        }
+    }
+
+    /// The menu is taken off again once it closes, so the next left click opens the popover.
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
+    }
+
+    /// Opening the app again while it runs shows the item and its popover.
+    func reopen() {
+        statusItem.isVisible = true
+        if !popover.isShown { togglePopover(activating: true) }
+    }
+
+    /// `activating` brings the app forward first, as a shortcut pressed in
+    /// another app needs for the popover to take keys.
+    private func togglePopover(activating: Bool) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
             return
         }
+        if activating { NSApp.activate() }
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    @objc private func refresh() { model.refreshNow() }
+
+    @objc private func openSettings() { showSettings() }
+
+    /// Opens the settings, on the Tools pane when a tool needs a step.
     private func showSettings() {
         popover.performClose(nil)
+        if !model.toolsNeedingAttention.isEmpty { settingsRoute.pane = .tools }
         let window =
             settingsWindow
             ?? {
-                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model, route: settingsRoute)))
                 window.title = "AI Token Usage Settings"
-                window.styleMask = [.titled, .closable]
+                // The sidebar runs to the top, and the pane shows its own title.
+                window.styleMask = [.titled, .closable, .fullSizeContentView]
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
                 window.isReleasedWhenClosed = false
                 window.center()
                 settingsWindow = window
@@ -65,56 +146,5 @@ final class StatusItemController: NSObject {
             }()
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-    }
-}
-
-/// The menu bar image: the app icon's two nested rings, up to two percents
-/// stacked beside them, and a dot during an outage. It draws in the menu
-/// bar's text color, so it suits light and dark menu bars.
-enum MenuBarIcon {
-    static func image(lines: [String], outage: ServiceStatus.Severity?) -> NSImage {
-        let symbolSize = NSSize(width: 16, height: 16)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: lines.count > 1 ? 9 : 13, weight: lines.count > 1 ? .semibold : .medium)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
-        let textWidth = lines.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
-        let lineHeight = font.ascender - font.descender
-        let height: CGFloat = 18
-        let size = NSSize(width: ceil(symbolSize.width + (lines.isEmpty ? 0 : 3 + textWidth)), height: height)
-
-        let image = NSImage(size: size, flipped: false) { _ in
-            let symbolRect = NSRect(x: 0, y: (height - symbolSize.height) / 2, width: symbolSize.width, height: symbolSize.height)
-            drawRings(in: symbolRect)
-            let top = (height + lineHeight * CGFloat(lines.count)) / 2
-            for (index, line) in lines.enumerated() {
-                let origin = NSPoint(x: symbolSize.width + 3, y: top - lineHeight * CGFloat(index + 1) - font.descender)
-                (line as NSString).draw(at: origin, withAttributes: attributes)
-            }
-            if let outage {
-                (outage == .major ? NSColor.systemRed : NSColor.systemOrange).setFill()
-                NSBezierPath(ovalIn: NSRect(x: symbolRect.maxX - 5, y: symbolRect.maxY - 5, width: 6, height: 6)).fill()
-            }
-            return true
-        }
-        return image
-    }
-
-    /// An outer ring three quarters full and an inner ring half full, each
-    /// over a faint track, as in the app icon.
-    private static func drawRings(in rect: NSRect) {
-        let center = NSPoint(x: rect.midX, y: rect.midY)
-        for (radius, fraction) in [(6.5, 0.75), (3.0, 0.5)] as [(CGFloat, CGFloat)] {
-            let track = NSBezierPath()
-            track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
-            track.lineWidth = 2
-            NSColor.labelColor.withAlphaComponent(0.3).setStroke()
-            track.stroke()
-
-            let fill = NSBezierPath()
-            fill.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * fraction, clockwise: true)
-            fill.lineWidth = 2
-            fill.lineCapStyle = .round
-            NSColor.labelColor.setStroke()
-            fill.stroke()
-        }
     }
 }

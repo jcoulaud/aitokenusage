@@ -3,21 +3,42 @@ import Foundation
 /// A config folder of a provider's CLI: the default `~/.claude` or
 /// `~/.codex`, or another account's folder beside it, such as
 /// `~/.claude-work` or `~/.codex_personal`.
-public struct ConfigFolder: Hashable, Sendable {
-    public let provider: Provider
-    public let url: URL
-    public let isDefault: Bool
+package struct ConfigFolder: Hashable, Sendable {
+    let provider: Provider
+    package let url: URL
+    let isDefault: Bool
 
-    /// The folder the CLI writes session logs to while it works. The app
-    /// watches it to refresh more often during use.
-    public var activityURL: URL {
-        url.appending(path: provider == .claude ? "projects" : "sessions", directoryHint: .isDirectory)
+    /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
+    var displayName: String {
+        isDefault ? provider.displayName : "\(provider.displayName) · \(suffix)"
+    }
+
+    /// The account's name beside the provider's logo: "Codex" for the
+    /// default folder, "personal" for `~/.codex_personal`.
+    var accountName: String {
+        isDefault ? provider.displayName : String(suffix)
+    }
+
+    private var suffix: Substring {
+        url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
+    }
+
+    /// The folder the CLI writes session logs to while it works, which the
+    /// app watches to refresh more often during use; nil when unknown.
+    package var activityURL: URL? {
+        switch provider {
+        case .claude: url.appending(path: "projects", directoryHint: .isDirectory)
+        case .codex: url.appending(path: "sessions", directoryHint: .isDirectory)
+        case .antigravity: nil
+        }
     }
 
     /// Every signed-in config folder of the provider in `home`, the default
     /// first, each real folder once.
-    public static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
-        let prefix = provider.folderPrefix
+    /// A provider with no config folder of its own, such as Antigravity, has
+    /// one account, read through the home folder whenever its CLI is installed.
+    static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
+        guard let prefix = provider.folderPrefix else { return [ConfigFolder(provider: provider, url: home, isDefault: true)] }
         let names = (try? fileManager.contentsOfDirectory(atPath: home.path)) ?? []
         var seen = Set<String>()
         return
@@ -42,19 +63,49 @@ public struct ConfigFolder: Hashable, Sendable {
         return suffix.wholeMatch(of: /[A-Za-z0-9_-][A-Za-z0-9._-]*/) != nil && !suffix.contains("..")
     }
 
+    /// Claude Code names its account in `.claude.json`. Codex can keep its
+    /// login in the Keychain, so a Codex folder only needs its `auth.json` or
+    /// `config.toml`, and the CLI tells whether it is signed in. Only the
+    /// files' presence is checked, so a folder that merely starts with
+    /// `.codex` never gets a CLI writing its state into it.
     private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
-        switch provider {
+        let present = { (names: [String]) in names.contains { fileManager.fileExists(atPath: url.appending(path: $0).path) } }
+        return switch provider {
         case .claude: claudeAccount(home: home) != nil
-        case .codex: fileManager.fileExists(atPath: url.appending(path: "auth.json").path)
+        case .codex: present(["auth.json", "config.toml"])
+        case .antigravity: true
         }
     }
 
+    /// The id of the account signed in to this folder, when known without
+    /// the CLI, so a failed read never shows the previous account's limits.
+    func accountID(home: URL) -> AccountUsage.ID? {
+        guard provider == .claude else { return nil }
+        return claudeAccount(home: home).map { AccountUsage.id(provider: .claude, accountID: $0.id) }
+    }
+
     /// The account Claude Code is signed in to in this folder, from its
-    /// `.claude.json`, which holds no credential.
+    /// `.claude.json`. Only `oauthAccount` is decoded; the rest of the file,
+    /// such as MCP server settings, is never kept.
     func claudeAccount(home: URL) -> ClaudeConfig.Account? {
         let file = isDefault ? home.appending(path: ".claude.json") : url.appending(path: ".claude.json")
-        guard let data = try? Data(contentsOf: file) else { return nil }
+        guard let data = Self.readRegularFile(file) else { return nil }
         return (try? JSONDecoder().decode(ClaudeConfig.self, from: data))?.oauthAccount
+    }
+
+    /// The largest `.claude.json` read; its project history makes it grow.
+    static let maxConfigBytes = 32 << 20
+
+    /// The contents of `file`, or of the file a link such as a dotfiles
+    /// one points at, when it is a regular file of at most `maxConfigBytes`.
+    /// A pipe or a device is never read, so nothing can block the read.
+    static func readRegularFile(_ file: URL) -> Data? {
+        let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= off_t(maxConfigBytes) else { return nil }
+        return try? handle.read(upToCount: maxConfigBytes)
     }
 }
 
@@ -62,27 +113,24 @@ public struct ConfigFolder: Hashable, Sendable {
 struct ClaudeConfig: Decodable {
     struct Account: Decodable {
         let accountUuid: String
+        /// The plan's limits belong to the organization: one login can use a
+        /// personal plan in one folder and a team plan in another.
+        let organizationUuid: String?
         let emailAddress: String?
+        /// Such as `default_claude_max_20x`.
+        let organizationRateLimitTier: String?
+
+        var id: String { [accountUuid, organizationUuid].compactMap(\.self).joined(separator: ":") }
+
+        /// "Max 20x", "Max 5x" or "Pro", or nil for a tier the app does not know.
+        var plan: String? {
+            guard let tier = organizationRateLimitTier else { return nil }
+            if tier.contains(/(^|_)max_20x($|_)/) { return "Max 20x" }
+            if tier.contains(/(^|_)max_5x($|_)/) { return "Max 5x" }
+            if tier.contains(/(^|_)pro($|_)/) { return "Pro" }
+            return nil
+        }
     }
 
     let oauthAccount: Account?
-}
-
-extension Provider {
-    var folderPrefix: String {
-        switch self {
-        case .claude: ".claude"
-        case .codex: ".codex"
-        }
-    }
-
-    /// The variable that points the CLI at a config folder other than the default.
-    var folderVariable: String {
-        switch self {
-        case .claude: "CLAUDE_CONFIG_DIR"
-        case .codex: "CODEX_HOME"
-        }
-    }
-
-    var executableName: String { rawValue }
 }
