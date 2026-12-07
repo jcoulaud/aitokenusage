@@ -20,7 +20,7 @@ package struct ConfigFolder: Hashable, Sendable {
     package var activityURL: URL? {
         switch provider {
         case .claude: url.appending(path: "projects", directoryHint: .isDirectory)
-        case .codex, .grok: url.appending(path: "sessions", directoryHint: .isDirectory)
+        case .codex: url.appending(path: "sessions", directoryHint: .isDirectory)
         case .antigravity: nil
         }
     }
@@ -57,16 +57,14 @@ package struct ConfigFolder: Hashable, Sendable {
 
     /// Claude Code names its account in `.claude.json`. Codex can keep its
     /// login in the Keychain, so a Codex folder only needs its `auth.json` or
-    /// `config.toml`, and the CLI tells whether it is signed in; Grok keeps
-    /// its login in `auth.json`. Only the files' presence is checked, so a
-    /// folder that merely starts with `.codex` never gets a CLI writing its
-    /// state into it.
+    /// `config.toml`, and the CLI tells whether it is signed in. Only the
+    /// files' presence is checked, so a folder that merely starts with
+    /// `.codex` never gets a CLI writing its state into it.
     private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
         let present = { (names: [String]) in names.contains { fileManager.fileExists(atPath: url.appending(path: $0).path) } }
         return switch provider {
         case .claude: claudeAccount(home: home) != nil
         case .codex: present(["auth.json", "config.toml"])
-        case .grok: present(["auth.json"])
         case .antigravity: true
         }
     }

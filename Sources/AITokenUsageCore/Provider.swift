@@ -5,14 +5,12 @@ import Foundation
 package enum Provider: String, CaseIterable, Sendable {
     case claude
     case codex
-    case grok
     case antigravity
 
     package var displayName: String {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
-        case .grok: "Grok"
         case .antigravity: "Antigravity"
         }
     }
@@ -26,7 +24,6 @@ package enum Provider: String, CaseIterable, Sendable {
         switch self {
         case .claude: ".claude"
         case .codex: ".codex"
-        case .grok: ".grok"
         case .antigravity: nil
         }
     }
@@ -39,7 +36,6 @@ package enum Provider: String, CaseIterable, Sendable {
         switch self {
         case .claude: "CLAUDE_CONFIG_DIR"
         case .codex: "CODEX_HOME"
-        case .grok: "GROK_HOME"
         case .antigravity: nil
         }
     }
@@ -53,7 +49,6 @@ package enum Provider: String, CaseIterable, Sendable {
         switch self {
         case .claude: "claude /login"
         case .codex: "codex login"
-        case .grok: "grok login"
         case .antigravity: "agy"
         }
     }
@@ -63,7 +58,6 @@ package enum Provider: String, CaseIterable, Sendable {
         switch self {
         case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
         case .codex: URL(string: "https://developers.openai.com/codex/cli")!
-        case .grok: URL(string: "https://grok.com/build")!
         case .antigravity: URL(string: "https://antigravity.google/docs/cli")!
         }
     }
@@ -73,7 +67,7 @@ package enum Provider: String, CaseIterable, Sendable {
         switch self {
         case .claude: URL(string: "https://status.claude.com")
         case .codex: URL(string: "https://status.openai.com")
-        case .grok, .antigravity: nil
+        case .antigravity: nil
         }
     }
 }

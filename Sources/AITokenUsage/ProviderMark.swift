@@ -27,7 +27,7 @@ struct ProviderMark: View {
         switch provider {
         case .claude: "claude"
         case .codex: colorScheme == .dark ? "codex-dark" : "codex-light"
-        case .grok, .antigravity: nil
+        case .antigravity: nil
         }
     }
 
@@ -43,7 +43,6 @@ struct ProviderMark: View {
             switch provider {
             case .claude: drawBurst(context)
             case .codex: drawPrompt(context)
-            case .grok: drawSlashedRing(context)
             case .antigravity: drawArch(context)
             }
             context.strokePath()
@@ -72,13 +71,6 @@ struct ProviderMark: View {
         context.addLine(to: CGPoint(x: 4.5, y: 5.5))
         context.move(to: CGPoint(x: 8.5, y: 5.5))
         context.addLine(to: CGPoint(x: 11.5, y: 5.5))
-    }
-
-    private static func drawSlashedRing(_ context: CGContext) {
-        context.setLineWidth(1.7)
-        context.addEllipse(in: CGRect(x: 2.5, y: 2.5, width: 11, height: 11))
-        context.move(to: CGPoint(x: 1.5, y: 1.5))
-        context.addLine(to: CGPoint(x: 14.5, y: 14.5))
     }
 
     private static func drawArch(_ context: CGContext) {

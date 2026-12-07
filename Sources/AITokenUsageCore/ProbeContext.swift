@@ -40,7 +40,7 @@ package struct ProbeContext: Sendable {
         let nvmVersions = ((try? fileManager.contentsOfDirectory(atPath: nvm.path)) ?? [])
             .sorted { $0.localizedStandardCompare($1) == .orderedDescending }
             .map { "\(nvm.path)/\($0)/bin" }
-        let installs = [".local/bin", ".claude/local", ".grok/bin", ".bun/bin", ".npm-global/bin", ".volta/bin"].map { home.appending(path: $0).path }
+        let installs = [".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin"].map { home.appending(path: $0).path }
         let managers = [
             ".local/share/mise/shims", ".asdf/shims", ".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin",
         ].map { home.appending(path: $0).path }

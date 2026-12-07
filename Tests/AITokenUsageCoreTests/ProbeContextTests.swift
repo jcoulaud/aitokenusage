@@ -33,14 +33,14 @@ import Testing
 
     @Test func throwsWithoutTheCLI() {
         #expect(throws: ProbeError.cliNotFound) {
-            try Self.context.command(for: ConfigFolder(provider: .grok, url: Self.home.appending(path: ".grok"), isDefault: true), arguments: [], input: [])
+            try Self.context.command(for: ConfigFolder(provider: .antigravity, url: Self.home, isDefault: true), arguments: [], input: [])
         }
     }
 
     @Test func searchesInstallsAndHomebrewBeforeVersionManagerShims() {
         let path = ProbeContext.defaultSearchPath(home: Self.home).map(\.path)
         let index = { (folder: String) in path.firstIndex { $0.hasPrefix(folder) } ?? .max }
-        #expect(index("/Users/me/.grok/bin") < index("/opt/homebrew/bin"))
+        #expect(index("/Users/me/.local/bin") < index("/opt/homebrew/bin"))
         #expect(index("/opt/homebrew/bin") < index("/Users/me/.local/share/mise/shims"))
         #expect(index("/opt/homebrew/bin") < index("/Users/me/.asdf/shims"))
         #expect(path.suffix(2) == ["/usr/bin", "/bin"])

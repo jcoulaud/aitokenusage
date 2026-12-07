@@ -113,7 +113,6 @@ package actor UsageReader {
         switch folder.provider {
         case .claude: try await ClaudeProbe.read(folder, in: context)
         case .codex: try await CodexProbe.read(folder, in: context)
-        case .grok: try await GrokProbe.read(folder, in: context)
         case .antigravity: try await AntigravityProbe.read(folder, in: context)
         }
     }

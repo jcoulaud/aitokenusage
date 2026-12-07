@@ -1,12 +1,12 @@
 # AI Token Usage
 
-Your Claude Code, Codex, Grok and Antigravity plan limits in the macOS menu bar. No sign-in, no
+Your Claude Code, Codex and Antigravity plan limits in the macOS menu bar. No sign-in, no
 tokens to paste, no telemetry.
 
-It asks the `claude`, `codex`, `grok` and `agy` CLIs you already use for their
+It asks the `claude`, `codex` and `agy` CLIs you already use for their
 limits, the way their `/usage` and `/status` show them. Every account you run
-from its own config folder shows too, such as `~/.claude-work`,
-`~/.codex_personal` or `~/.grok-work`.
+from its own config folder shows too, such as `~/.claude-work` or
+`~/.codex_personal`.
 
 ## Features
 
@@ -39,9 +39,9 @@ from its own config folder shows too, such as `~/.claude-work`,
 ## Requirements
 
 - macOS 14 or later.
-- Claude Code, Codex, the Grok CLI or the Antigravity CLI (`agy` 1.5.22 or
+- Claude Code, Codex or the Antigravity CLI (`agy` 1.5.22 or
   later), installed and signed in. The app finds them in the usual install
-  folders: `~/.local/bin`, `~/.claude/local`, `~/.grok/bin`, Bun, npm, Volta,
+  folders: `~/.local/bin`, `~/.claude/local`, Bun, npm, Volta,
   Homebrew, then the shims of mise, asdf and fnm, and the newest nvm Node.
 
 ## Build and run
@@ -62,7 +62,7 @@ bundle is signed ad hoc.
 ## Privacy and security
 
 - **No credentials.** The app never reads a token, a Keychain item or an auth
-  file. For Codex and Grok it only checks that `auth.json` or `config.toml`
+  file. For Codex it only checks that `auth.json` or `config.toml`
   exists. From Claude Code's `.claude.json` it decodes only the signed-in
   account (its ids, email and plan tier) and keeps nothing else. It reads
   that file, or the file a link to it points at, only when it is a regular
@@ -74,20 +74,18 @@ bundle is signed ad hoc.
   | --- | --- | --- |
   | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests. Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s |
   | Codex | `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`. | 20 s |
-  | Grok | `grok agent stdio`, then `initialize` and `_x.ai/account/usage`, with the login the CLI already holds. A build without that method answers `_x.ai/billing` instead. | 20 s |
   | Antigravity | `agy --version`, then `agy usage --json` from version 1.5.22. An older `agy` is never asked. | 10 s, then 60 s |
 
 - **Contained probes.** Each CLI starts with no shell, in an empty folder
   (`$TMPDIR/app.aitokenusage/probe`), with stderr discarded, in a process
   group of its own that stops at the time limit or when the app quits. It
   gets `HOME`, `PATH`, `USER` and, for an account's folder other than the
-  default, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Three tools get
+  default, `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Two tools get
   more:
   - Claude Code: `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
     `CLAUDE_CODE_AUTO_CONNECT_IDE=0`, `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`,
     and its telemetry and error reporting opt-outs, `DISABLE_TELEMETRY=1` and
     `DISABLE_ERROR_REPORTING=1`.
-  - Grok: `GROK_DISABLE_AUTOUPDATER=1`, so a read never updates it.
   - Antigravity: `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and a `BROWSER` and an
     `open` at the front of `PATH` that only fail, from a new private folder
     for each read, so an expired login cannot open a browser.

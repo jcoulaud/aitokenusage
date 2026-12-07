@@ -18,7 +18,6 @@ enum Theme {
         switch provider {
         case .claude: dynamic(light: 0xD97757, dark: 0xE08A6C)
         case .codex: dynamic(light: 0x6A5AE0, dark: 0x8F84F5)
-        case .grok: dynamic(light: 0x2B2D31, dark: 0xD9DADD)
         case .antigravity: dynamic(light: 0x3B78E7, dark: 0x7BAAF7)
         }
     }
@@ -28,7 +27,6 @@ enum Theme {
         switch provider {
         case .claude: dynamic(light: 0xFBE7E0, dark: 0xD97757, darkAlpha: 0.2)
         case .codex: dynamic(light: 0xE8E5FC, dark: 0x6A5AE0, darkAlpha: 0.24)
-        case .grok: dynamic(light: 0xE6E7EA, dark: 0xFFFFFF, darkAlpha: 0.12)
         case .antigravity: dynamic(light: 0xE2ECFC, dark: 0x3B78E7, darkAlpha: 0.24)
         }
     }

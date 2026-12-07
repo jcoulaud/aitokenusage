@@ -75,7 +75,7 @@ import Testing
 
         let snapshot = await reader().read()
         #expect(snapshot.accounts.map(\.provider) == [.claude])
-        #expect(snapshot.tools.map(\.state) == [.ready(accounts: 1, problem: nil), .signedOut, .notInstalled, .notInstalled])
+        #expect(snapshot.tools.map(\.state) == [.ready(accounts: 1, problem: nil), .signedOut, .notInstalled])
         #expect(snapshot.stale.isEmpty)
     }
 

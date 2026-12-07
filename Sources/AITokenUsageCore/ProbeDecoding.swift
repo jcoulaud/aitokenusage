@@ -35,22 +35,13 @@ func percent(_ used: Double?, of limit: Double?) -> Double? {
     return used / limit * 100
 }
 
-/// A JSON-RPC 2.0 response: its id, and its result or error.
+/// A JSON-RPC 2.0 response: its id and its result.
 struct JSONRPCResponse<Result: Decodable>: Decodable {
-    struct Failure: Decodable {
-        let code: Int?
-        let message: String
-    }
-
     let id: Int?
     let result: Result?
-    let error: Failure?
-
-    /// The JSON-RPC 2.0 error code for a method the server does not have.
-    static var methodNotFound: Int { -32601 }
 }
 
-/// A response's id and error alone, whatever its result.
+/// A response's id alone, whatever its result.
 typealias JSONRPCEnvelope = JSONRPCResponse<Ignored>
 
 /// A value read for its presence alone.
