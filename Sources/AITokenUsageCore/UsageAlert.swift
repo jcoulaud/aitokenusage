@@ -56,7 +56,7 @@ package struct UsageAlert: Hashable, Sendable {
             let plan = account.plan.map { " (\($0))" } ?? ""
             return UsageAlert(
                 id: id(account, window, kind: "unused"),
-                title: "\(account.folderName)\(plan): \(100 - Int(window.usedPercent.rounded()))% of the \(window.phrase) is unused",
+                title: "\(account.folderName)\(plan): \(PercentShown.left.text(window.usedPercent)) of the \(window.phrase) is unused",
                 body: "It resets \(relative(resetsAt, to: now)). The rest is lost then.", expiresAt: resetsAt)
         }
     }

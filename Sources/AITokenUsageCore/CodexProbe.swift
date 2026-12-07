@@ -76,8 +76,8 @@ enum CodexProbe {
 
     /// The longest window, in minutes, that counts as a session.
     static let longestSession: Double = 24 * 60
-    /// The shortest window, in minutes, that counts as a month: February.
-    static let shortestMonth: Double = 28 * 24 * 60
+    /// The shortest window, in minutes, that counts as a month: just under 28 days.
+    static let shortestMonth: Double = 40_000
 
     /// A snapshot's windows, named by their length. Without a length, the
     /// primary window is the session and the secondary the week.

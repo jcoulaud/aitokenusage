@@ -137,7 +137,7 @@ private struct GeneralPane: View {
                 ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
             }
             if let taken = model.unavailableShortcut {
-                Text("Another app uses \(taken.title). Pick another shortcut.").font(.footnote).foregroundStyle(.red)
+                Text("\(taken.title) is not available. Pick another shortcut.").font(.footnote).foregroundStyle(.red)
             }
             Toggle("Open at login", isOn: opensAtLogin)
             if loginStatus == .requiresApproval {

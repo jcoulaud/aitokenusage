@@ -24,7 +24,7 @@ enum AntigravityProbe {
         command.executable = command.executable.resolvingSymlinksInPath()
         try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
         command.arguments = arguments
-        let output = try await CLIProcess.output(of: command, timeout: max(ProbeContext.timeout, reportTimeout))
+        let output = try await CLIProcess.output(of: command, timeout: reportTimeout)
         return try accountUsage(output, folder: folder, checkedAt: .now)
     }
 

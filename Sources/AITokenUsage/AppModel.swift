@@ -15,7 +15,7 @@ final class AppModel {
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
-    /// The chosen shortcut, when another app holds it.
+    /// The chosen shortcut, when it could not be registered.
     var unavailableShortcut: GlobalShortcut?
     let preferences: Preferences
 
