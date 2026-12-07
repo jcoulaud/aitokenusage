@@ -131,25 +131,26 @@ read a credential.
 
 1. Add a case to `Provider` in `Sources/AITokenUsageCore/Provider.swift`.
    The compiler then points at each `switch` to fill in: the name, the
-   command, the config folder and its variable, the sign-in command, the
-   install page, the status page, how `ConfigFolder` tells a signed-in
-   folder and where the CLI writes its session logs, the brand colors in
-   `Theme`, and the mark in `ProviderMark`.
+   command, the config folder and its variable, the desktop app's folder,
+   the sign-in command, the install page, the status page, how
+   `ConfigFolder` tells a signed-in folder and where the CLI writes its
+   session logs, the probe to call in `UsageReader`, and the logo in
+   `ProviderMark`.
 2. Write `<Name>Probe.swift` in `AITokenUsageCore`. Build the command with
    `ProbeContext.command(for:arguments:extraEnvironment:input:)`, read the
    answer with `CLIProcess.answer(of:timeout:parser:)` and an
    `AnswerParser`, and return an `AccountUsage`. Throw
    `ProbeError.notSignedIn` only when the answer says the CLI is signed out.
-3. Call it from `UsageReader.probe`.
-4. Test the parser with recorded answers, and the reader with a fake CLI
+3. Test the parser with recorded answers, and the reader with a fake CLI
    script as in `UsageReaderTests`.
-5. Add its row to the probe table above.
+4. Add the logo to `Resources/Logos` with its source, and the probe's row
+   to the table above.
 
 ## Releasing
 
 `make release` builds the release bundle, signs it with your Developer ID,
-puts it in a DMG, signs, notarizes and staples the DMG, and writes the
-Sparkle appcast. Both land in `.build/release-assets/`. It publishes
+notarizes and staples it, puts it in a DMG, signs, notarizes and staples
+the DMG, and writes the Sparkle appcast. Both land in `.build/release-assets/`. It publishes
 nothing: it ends with the `gh release create` command that does. The app
 reads its appcast from the latest GitHub release, so each release carries
 the DMG and `appcast.xml`.
@@ -185,4 +186,6 @@ For each release:
 
 ## License
 
-[MIT](LICENSE)
+The code is under the [MIT license](LICENSE). The logos in
+`Resources/Logos` are trademarks of Anthropic, OpenAI and Google, used to
+name their tools; they are not under the MIT license.

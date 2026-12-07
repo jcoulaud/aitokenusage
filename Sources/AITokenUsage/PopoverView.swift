@@ -190,7 +190,7 @@ private struct AccountSection: View {
 
     private func limit(_ window: UsageWindow, label: String) -> some View {
         LimitRow(
-            window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), percentShown: percentShown,
+            window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), measuredAt: account.checkedAt, percentShown: percentShown,
             nearLimitPercent: nearLimitPercent, now: now)
     }
 }
@@ -200,6 +200,7 @@ private struct LimitRow: View {
     let window: UsageWindow
     let label: String
     let pace: Pace?
+    let measuredAt: Date
     let percentShown: PercentShown
     let nearLimitPercent: Double
     let now: Date
@@ -213,7 +214,7 @@ private struct LimitRow: View {
 
     var body: some View {
         let percent = window.percent(at: now)
-        let color = color(percent)
+        let color = color
         let isUnused = Int(percent.rounded()) == 0
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Self.spacing) {
@@ -222,7 +223,7 @@ private struct LimitRow: View {
                     .foregroundStyle(Theme.secondaryInk)
                     .frame(width: Self.labelWidth, alignment: .leading)
                 Bar(fraction: percentShown.fraction(percent), tick: tick(percent), color: color ?? Theme.fill)
-                Text("\(Int(percentShown.value(percent).rounded()))%")
+                Text(percentShown.text(percent))
                     .fontWeight(isUnused ? .regular : .semibold)
                     .foregroundStyle(color ?? (isUnused ? Theme.tertiaryInk : Theme.ink))
                     .frame(width: Self.percentWidth, alignment: .trailing)
@@ -248,9 +249,12 @@ private struct LimitRow: View {
     }
 
     /// Red once used up, amber when near the limit or running out before the reset, else nil.
-    private func color(_ percent: Double) -> Color? {
-        if percent >= 100 { return Theme.critical }
-        return percent >= nearLimitPercent || pace?.runsOutAt != nil ? Theme.warn : nil
+    private var color: Color? {
+        switch window.level(at: now, measuredAt: measuredAt, nearLimit: nearLimitPercent) {
+        case .critical: Theme.critical
+        case .warn: Theme.warn
+        case .normal: nil
+        }
     }
 
     /// Where an even pace would put the fill, shown only with use and once

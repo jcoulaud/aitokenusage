@@ -47,7 +47,6 @@ struct SettingsView: View {
     let route: SettingsRoute
 
     private static let sidebarWidth: CGFloat = 190
-    /// 460 tall with the title bar.
     private static let size = CGSize(width: 680, height: 432)
 
     var body: some View {
@@ -138,7 +137,7 @@ private struct GeneralPane: View {
                 ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
             }
             if let taken = model.unavailableShortcut {
-                Text("Another app uses \(taken.title). Pick another shortcut.").font(.footnote).foregroundStyle(.red)
+                Text("\(taken.title) is not available.").font(.footnote).foregroundStyle(.red)
             }
             Toggle("Open at login", isOn: opensAtLogin)
             if loginStatus == .requiresApproval {
@@ -247,7 +246,7 @@ private struct AboutPane: View {
         }
         Section("Privacy") {
             Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")
-            Text("It never reads a login, a token or the Keychain, and sends no analytics.")
+            Text("It never reads a password, a token or the Keychain, and sends no analytics.")
         }
     }
 }

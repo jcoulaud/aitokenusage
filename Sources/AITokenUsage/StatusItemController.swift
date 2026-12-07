@@ -73,7 +73,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
         button.image = MenuBarIcon.image(
-            lines: shown.map { "\(Int(percentShown.value($0.percent).rounded()))%" },
+            lines: shown.map { percentShown.text($0.percent) },
             rings: gauges.first?.account.rings(at: .now, shown: percentShown) ?? (0, 0), hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty)
         let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)

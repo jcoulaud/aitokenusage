@@ -16,7 +16,13 @@ package enum Provider: String, CaseIterable, Sendable {
     }
 
     /// The command that runs the provider's CLI.
-    var executableName: String { self == .antigravity ? "agy" : rawValue }
+    var executableName: String {
+        switch self {
+        case .claude: "claude"
+        case .codex: "codex"
+        case .antigravity: "agy"
+        }
+    }
 
     /// The name of the default config folder in the home folder, and the
     /// start of other accounts' folders; nil for a CLI without one.
@@ -42,7 +48,12 @@ package enum Provider: String, CaseIterable, Sendable {
 
     /// The folder its desktop app keeps in the home folder, which shows the
     /// tool is on this Mac even without its CLI.
-    var appFolder: String? { self == .antigravity ? ".gemini/antigravity" : nil }
+    var appFolder: String? {
+        switch self {
+        case .claude, .codex: nil
+        case .antigravity: ".gemini/antigravity"
+        }
+    }
 
     /// The command that signs in to the CLI, run in Terminal.
     var signInCommand: String {

@@ -134,7 +134,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(alerts.count == 1)
         #expect(alerts.first?.id == "claude:a|w1|\(Int(now.timeIntervalSince1970) + 6 * 3600)|unused")
         #expect(alerts.first?.title == "Claude Code · a (Max 5x): 70% of the week is unused")
-        #expect(alerts.first?.body.contains("example.com") == false)
+        #expect(alerts.first?.title.contains("example.com") == false)
         let withModel = AccountUsage(
             provider: .claude, accountID: "b", name: "b", folderName: "b", plan: nil, windows: [modelWindow("m", model: "Fable")], checkedAt: now)
         #expect(UsageAlert.unused(for: [withModel], at: now, hoursBeforeReset: 12, maxUsedPercent: 50).isEmpty)
@@ -204,6 +204,21 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now))
         #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now))
         #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now))
+    }
+
+    @Test func levelsAWindowByItsUseAndPace() {
+        let level = { (used: Double, nearLimit: Double) in
+            account("a", [(.session, used, 3 * 3600)]).windows[0].level(at: now, measuredAt: now, nearLimit: nearLimit)
+        }
+        #expect(level(30, 80) == .normal)
+        #expect(level(30, 25) == .warn)
+        #expect(level(60, 80) == .warn)
+        #expect(level(100, 80) == .critical)
+    }
+
+    @Test func showsAPercentUsedOrLeft() {
+        #expect(PercentShown.used.text(37.6) == "38%")
+        #expect(PercentShown.left.text(37.6) == "62%")
     }
 
     @Test func dropsAForecastThatHasPassed() {

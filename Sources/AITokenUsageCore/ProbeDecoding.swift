@@ -11,7 +11,7 @@ struct Timestamp: Decodable {
         if let seconds = try? container.decode(Double.self) {
             date = Self.date(seconds: seconds)
         } else if let text = try? container.decode(String.self) {
-            // The fraction is dropped: no window resets to the microsecond.
+            // The fraction is dropped: the `.iso8601` strategy rejects fractional seconds.
             date = (try? Date(text.replacing(/\.\d+/, with: "", maxReplacements: 1), strategy: .iso8601)).flatMap {
                 Self.date(seconds: $0.timeIntervalSince1970)
             }

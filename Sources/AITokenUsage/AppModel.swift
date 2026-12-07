@@ -15,7 +15,7 @@ final class AppModel {
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
-    /// The chosen shortcut, when another app holds it.
+    /// The chosen shortcut, when it could not be registered.
     var unavailableShortcut: GlobalShortcut?
     let preferences: Preferences
 
@@ -80,7 +80,7 @@ final class AppModel {
         Task { await refresh() }
     }
 
-    /// Refreshes when the popover opens on a reading over a minute old.
+    /// Refreshes when the popover opens on a reading older than `popoverRefreshAge`.
     func refreshIfOld() {
         if let lastRefresh, lastRefresh.timeIntervalSinceNow > -Self.popoverRefreshAge { return }
         refreshNow()

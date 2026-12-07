@@ -86,7 +86,7 @@ extension ToolStatus {
         case CLIError.launchFailed: "it could not start"
         case ProbeError.noLimits: "its answer had no limits"
         case ProbeError.accountChanged: "its account changed during the read"
-        default: "it failed (\(error))"
+        default: "it failed"
         }
     }
 }

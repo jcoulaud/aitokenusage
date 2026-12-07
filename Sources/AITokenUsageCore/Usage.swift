@@ -3,12 +3,8 @@ import Foundation
 /// One limit of a plan, such as the 5-hour session or the weekly cap.
 package struct UsageWindow: Hashable, Sendable, Identifiable {
     /// From the shortest window to the longest, the order the popover shows them in.
-    enum Kind: String, CaseIterable, Comparable, Sendable {
+    enum Kind: Comparable, Sendable {
         case session, weekly, monthly
-
-        static func < (lhs: Self, rhs: Self) -> Bool {
-            (allCases.firstIndex(of: lhs) ?? 0) < (allCases.firstIndex(of: rhs) ?? 0)
-        }
 
         var usualDuration: TimeInterval? {
             switch self {
@@ -75,6 +71,19 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         guard elapsed >= Self.forecastStart, usedPercent > 0, usedPercent < 100 else { return Pace(elapsed: elapsed, runsOutAt: nil) }
         let runsOutAt = start.addingTimeInterval((measuredAt ?? date).timeIntervalSince(start) * 100 / usedPercent)
         return Pace(elapsed: elapsed, runsOutAt: runsOutAt > date && runsOutAt < resetsAt.addingTimeInterval(-duration * Self.forecastMargin) ? runsOutAt : nil)
+    }
+
+    /// How the window stands at `date`: critical once used up; warn at
+    /// `nearLimit` percent or when it runs out before the reset at the pace
+    /// it had at `measuredAt`.
+    package func level(at date: Date, measuredAt: Date, nearLimit: Double) -> Level {
+        let percent = percent(at: date)
+        if percent >= 100 { return .critical }
+        return percent >= nearLimit || pace(at: date, measuredAt: measuredAt)?.runsOutAt != nil ? .warn : .normal
+    }
+
+    package enum Level: Sendable {
+        case normal, warn, critical
     }
 
     /// True when the window has no use and no reset ahead: a limit not started yet.
@@ -151,7 +160,6 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         self.name = name
         self.folderName = folderName
         self.plan = plan
-        // Shortest first, so every account lists its windows in the same order.
         self.windows = windows.enumerated()
             .sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }
             .map(\.element)
@@ -166,7 +174,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
 
     /// True when a limit is used up or runs out before it resets at the pace so far.
     package func needsCare(at date: Date) -> Bool {
-        windows.contains { $0.percent(at: date) >= 100 || $0.pace(at: date, measuredAt: checkedAt)?.runsOutAt != nil }
+        windows.contains { $0.level(at: date, measuredAt: checkedAt, nearLimit: 100) != .normal }
     }
 
     /// The windows of the models with more than one limit of their own,
@@ -227,6 +235,11 @@ package enum PercentShown: String, CaseIterable, Sendable {
     /// `usedPercent` as shown, from 0 to 100.
     package func value(_ usedPercent: Double) -> Double {
         self == .used ? usedPercent : 100 - usedPercent
+    }
+
+    /// `usedPercent` as shown, rounded: "38%".
+    package func text(_ usedPercent: Double) -> String {
+        "\(Int(value(usedPercent).rounded()))%"
     }
 
     /// `usedPercent` as shown, from 0 to 1.

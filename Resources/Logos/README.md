@@ -1,6 +1,6 @@
 # Logos
 
-Official vendor logos, unchanged. Do not recolor, redraw or edit them.
+Official vendor logos, only trimmed and scaled. Do not recolor or redraw them. They are trademarks of their owners and not under the MIT license.
 
 | File | Source |
 | --- | --- |
