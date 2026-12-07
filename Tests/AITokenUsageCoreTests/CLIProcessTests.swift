@@ -51,6 +51,20 @@ import Testing
         await #expect(throws: CLIError.outputTooLarge) { try await collect(shell("yes")) }
     }
 
+    @Test func reapsACLIThatExitsAtOnce() async throws {
+        let pid = try #require(try await collect(shell("echo $$")).first.flatMap { pid_t($0) })
+        let deadline = ContinuousClock.now + .seconds(5)
+        while kill(pid, 0) == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(kill(pid, 0) == -1)
+    }
+
+    @Test func endsWhenTheCLIExitsThoughAProcessItLeftKeepsStdoutOpen() async throws {
+        let command = shell("perl -MPOSIX -e 'fork and exit; POSIX::setsid(); sleep 30'; echo done")
+        let start = ContinuousClock.now
+        #expect(try await CLIProcess.withTimeout(.seconds(10)) { try await collect(command) } == ["done"])
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
     @Test func failsToLaunchAMissingFile() async throws {
         var command = shell("")
         command.executable = URL(filePath: "/nonexistent/cli")

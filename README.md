@@ -18,12 +18,13 @@ from its own config folder shows too, such as `~/.claude-work`,
   resets, the plan, and any free resets left. Right-click the item for
   Refresh, Settings and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
-  session, every 15 minutes while it is idle, and when the Mac wakes.
+  session, every 15 minutes while it is idle, when the Mac wakes, and right
+  after a limit in use resets.
 - **Pace at a glance.** A tick on each bar marks an even pace, and a line
   warns when the limit runs out before it resets at the pace so far.
 - **Notifications.** When a limit reaches 80% (or the share you pick) and when
-  it is used up; when a limit used that much resets; and when a weekly limit
-  resets soon with most of it unused, so you can spend it first.
+  it is used up; when a limit used that much resets; and when a weekly or
+  monthly limit resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
   popover. Open the popover from any app with a shortcut such as ⌥⌘U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
@@ -37,9 +38,10 @@ from its own config folder shows too, such as `~/.claude-work`,
 ## Requirements
 
 - macOS 14 or later.
-- Claude Code, Codex, the Grok CLI or the Antigravity CLI (`agy` 1.1.11 or
-  later), installed and signed in. The app finds them in the
-  usual install folders: Homebrew, npm, Bun, Volta, mise, asdf, fnm and nvm.
+- Claude Code, Codex, the Grok CLI or the Antigravity CLI (`agy` 1.5.22 or
+  later), installed and signed in. The app finds them in the usual install
+  folders: `~/.local/bin`, `~/.claude/local`, `~/.grok/bin`, Bun, npm, Volta,
+  Homebrew, then the shims of mise, asdf and fnm, and the newest nvm Node.
 
 ## Build and run
 
@@ -48,30 +50,48 @@ make run        # build a debug app bundle and open it
 make app        # build the release bundle in .build/
 ```
 
-The bundle needs Xcode: its `actool` compiles the Icon Composer icon in
+The package needs the Swift 6.2 toolchain, which comes with Xcode 26. The
+bundle needs Xcode itself: its `actool` compiles the Icon Composer icon in
 `Resources/AppIcon.icon`.
 
 `SIGN_IDENTITY="Developer ID Application: …" make app` signs with your
-identity; by default the bundle is signed ad hoc.
+identity and a secure timestamp, ready for notarization. By default the
+bundle is signed ad hoc.
 
 ## Privacy and security
 
 - **No credentials.** The app never reads a token, a Keychain item or an auth
-  file. From Claude Code's `.claude.json` it decodes only the signed-in
-  account (its ids, email and plan tier) and keeps nothing else.
-- **No prompts, no tokens spent.** The Claude probe sends Claude Code's
-  `get_usage` control request with hooks, MCP servers and session files off
-  (under an administrator's `managed-mcp.json`, only the managed servers).
-  The Codex probe calls `account/read` and `account/rateLimits/read` on
-  `codex app-server`. The Grok probe calls `_x.ai/billing` on
-  `grok agent stdio`, and the Antigravity probe runs `agy -p /usage`, its
-  usage report, with sign-in in a browser blocked. None runs a model.
-- **Contained probes.** Each CLI starts with no shell, in an empty folder, with
-  only `HOME`, `PATH`, `USER` and its config folder variable, in a process
-  group of its own that stops after 20 seconds at most.
+  file. For Codex and Grok it only checks that `auth.json` or `config.toml`
+  exists. From Claude Code's `.claude.json` it decodes only the signed-in
+  account (its ids, email and plan tier) and keeps nothing else. It reads
+  that file only when it is a regular file of at most 32 MB, never through a
+  link.
+- **No prompts, no tokens spent, no sign-in.** No probe runs a model, opens
+  a browser or starts a sign-in:
+
+  | Tool | What the app runs | Time limit |
+  | --- | --- | --- |
+  | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests. Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s |
+  | Codex | `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`. | 20 s |
+  | Grok | `grok agent stdio`, then `initialize` and `_x.ai/account/usage`, with the login the CLI already holds. A build without that method answers `_x.ai/billing` instead. | 20 s |
+  | Antigravity | `agy --version`, then `agy usage --json` from version 1.5.22. An older `agy` is never asked. | 10 s, then 60 s |
+
+- **Contained probes.** Each CLI starts with no shell, in an empty folder
+  (`$TMPDIR/app.aitokenusage/probe`), with stderr discarded, in a process
+  group of its own that stops at the time limit or when the app quits. It
+  gets `HOME`, `PATH`, `USER` and, for an account's folder other than the
+  default, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Two tools get
+  more:
+  - Claude Code: `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
+    `CLAUDE_CODE_AUTO_CONNECT_IDE=0`, `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1`,
+    and its telemetry and error reporting opt-outs, `DISABLE_TELEMETRY=1` and
+    `DISABLE_ERROR_REPORTING=1`.
+  - Antigravity: `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and a `BROWSER` and an
+    `open` at the front of `PATH` that only fail, from a new private folder
+    for each read, so an expired login cannot open a browser.
 - **One network request of its own:** the public status pages of
   status.claude.com and status.openai.com, without cookies, every 5 minutes
-  while the outage sign is on.
+  while the outage sign is on and the tool is turned on.
 - **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
   only your settings are saved.
 
@@ -89,8 +109,30 @@ The code has two targets:
 
 | Target | What it holds |
 | --- | --- |
-| `AITokenUsageCore` | Finding config folders, running the CLIs, parsing their answers, the refresh policy, unused-quota alerts and status pages. No UI, fully tested. |
-| `AITokenUsage` | The AppKit menu bar item, the SwiftUI popover and settings, notifications and the FSEvents activity monitor. |
+| `AITokenUsageCore` | Finding config folders, running the CLIs, parsing their answers, the refresh policy, alerts, status pages and the words and numbers the UI shows. No UI, with tests. |
+| `AITokenUsage` | The AppKit menu bar item, the SwiftUI popover and settings, notifications, the global shortcut and the FSEvents activity monitor. |
+
+### Adding a provider
+
+A probe asks a CLI the person already uses for the limits it shows them.
+It must not run a model, open a browser or start a sign-in, and it must not
+read a credential.
+
+1. Add a case to `Provider` in `Sources/AITokenUsageCore/Provider.swift`.
+   The compiler then points at each `switch` to fill in: the name, the
+   command, the config folder and its variable, the sign-in command, the
+   install page, the status page, how `ConfigFolder` tells a signed-in
+   folder and where the CLI writes its session logs, the brand colors in
+   `Theme`, and the mark in `ProviderMark`.
+2. Write `<Name>Probe.swift` in `AITokenUsageCore`. Build the command with
+   `ProbeContext.command(for:arguments:extraEnvironment:input:)`, read the
+   answer with `CLIProcess.answer(of:timeout:parser:)` and an
+   `AnswerParser`, and return an `AccountUsage`. Throw
+   `ProbeError.notSignedIn` only when the answer says the CLI is signed out.
+3. Call it from `UsageReader.probe`.
+4. Test the parser with recorded answers, and the reader with a fake CLI
+   script as in `UsageReaderTests`.
+5. Add its row to the probe table above.
 
 ## License
 

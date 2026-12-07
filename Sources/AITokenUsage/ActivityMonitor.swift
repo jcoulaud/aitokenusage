@@ -11,6 +11,8 @@ final class ActivityMonitor {
     private var folders: [ConfigFolder] = []
     /// The session log folders, with a trailing slash.
     private var logPrefixes: [String] = []
+    /// How often events come at most, in seconds: the app only needs to know the CLIs are busy.
+    private static let latency: CFTimeInterval = 5
 
     /// The monitor must outlive its stream: the app keeps it for its lifetime.
     init(onActivity: @escaping @MainActor () -> Void) {
@@ -43,10 +45,9 @@ final class ActivityMonitor {
                 if touchesLogs { monitor.onActivity() }
             }
         }
-        // Events come at most every 5 seconds: the app only needs to know the CLIs are busy.
         guard
             let stream = FSEventStreamCreate(
-                nil, callback, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 5,
+                nil, callback, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency,
                 FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes))
         else { return }
         FSEventStreamSetDispatchQueue(stream, .main)

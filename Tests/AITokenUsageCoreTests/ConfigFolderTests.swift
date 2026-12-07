@@ -3,12 +3,16 @@ import Testing
 
 @testable import AITokenUsageCore
 
-@Suite struct ConfigFolderTests {
+@Suite final class ConfigFolderTests {
     let home: URL
 
     init() throws {
         home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: home)
     }
 
     private func folder(_ name: String) throws -> URL {
@@ -34,7 +38,20 @@ import Testing
         #expect(folders[1].claudeAccount(home: home)?.emailAddress == "b@example.com")
     }
 
-    /// Codex can keep its login in the Keychain, so a `config.toml` is enough.
+    /// A linked `.claude.json`, as a dotfiles repository makes, is read; a pipe is not.
+    @Test func readsOnlyARegularClaudeConfig() throws {
+        let real = home.appending(path: "elsewhere.json")
+        try signInClaude(real, uuid: "a")
+        try FileManager.default.createSymbolicLink(at: home.appending(path: ".claude.json"), withDestinationURL: real)
+        _ = try folder(".claude")
+        #expect(ConfigFolder.all(.claude, in: home).map(\.url.lastPathComponent) == [".claude"])
+
+        let pipe = try folder(".claude-pipe").appending(path: ".claude.json")
+        #expect(mkfifo(pipe.path, 0o600) == 0)
+        #expect(ConfigFolder.readRegularFile(pipe) == nil)
+        #expect(ConfigFolder.readRegularFile(real) != nil)
+    }
+
     @Test func findsCodexHomesByTheirFiles() throws {
         try Data().write(to: try folder(".codex_personal").appending(path: "config.toml"))
         try Data().write(to: try folder(".codex").appending(path: "auth.json"))

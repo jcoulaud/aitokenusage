@@ -3,70 +3,86 @@ import Foundation
 import os
 
 /// A command-line tool to start with no shell, and the JSON lines to send it.
-public struct CLICommand: Sendable {
-    public var executable: URL
-    public var arguments: [String]
-    public var environment: [String: String]
-    public var workingDirectory: URL
-    public var input: [String]
+struct CLICommand: Sendable {
+    var executable: URL
+    var arguments: [String]
+    var environment: [String: String]
+    var workingDirectory: URL
+    var input: [String]
     /// Closes stdin after the input, for a CLI that reads it to the end
     /// before it answers.
-    public var closesInput = false
+    var closesInput = false
 }
 
-public enum CLIError: Error, Equatable {
+enum CLIError: Error, Equatable {
     case launchFailed(Int32)
     case outputTooLarge
     case timedOut
     case noAnswer
 }
 
+/// Reads a CLI's output lines until they hold the answer.
+protocol AnswerParser: Sendable {
+    associatedtype Answer: Sendable
+    /// The answer once `line` completes it, nil to read on.
+    mutating func take(_ line: Data) throws -> Answer?
+}
+
 /// Runs CLIs for their answers.
-public enum CLIProcess {
+package enum CLIProcess {
     /// A probe answers in a few kilobytes; more output than this is no answer.
     static let maxOutputBytes = 1 << 20
 
-    /// The lines the command writes to stdout, as they come. Stdin stays open
-    /// until the stream ends, then the command's whole process group stops,
-    /// whether it ended, failed, or the reader stopped reading.
-    public static func lines(of command: CLICommand) -> AsyncThrowingStream<Data, any Error> {
+    /// The answer `parser` reads from the lines of `command`, or
+    /// `CLIError.timedOut` once `timeout` passes.
+    static func answer<Parser: AnswerParser>(of command: CLICommand, timeout: Duration, parser: Parser) async throws -> Parser.Answer {
+        try await withTimeout(timeout) {
+            var parser = parser
+            for try await line in lines(of: command) {
+                if let answer = try parser.take(line) { return answer }
+            }
+            throw CLIError.noAnswer
+        }
+    }
+
+    /// Everything `command` writes to stdout, one line after another.
+    static func output(of command: CLICommand, timeout: Duration) async throws -> Data {
+        try await withTimeout(timeout) {
+            var output = Data()
+            for try await line in lines(of: command) { output.append(line + [UInt8(ascii: "\n")]) }
+            return output
+        }
+    }
+
+    /// The lines the command writes to stdout, as they come, until stdout
+    /// closes or the command exits. Stdin stays open until the stream ends,
+    /// then the command's whole process group stops, whether it ended,
+    /// failed, or the reader stopped reading.
+    static func lines(of command: CLICommand) -> AsyncThrowingStream<Data, any Error> {
         AsyncThrowingStream { continuation in
+            let lines = OSAllocatedUnfairLock(initialState: LineBuffer())
             let process: SpawnedProcess
             do {
-                process = try SpawnedProcess(command)
+                process = try SpawnedProcess(command) { chunk in
+                    do {
+                        for line in try lines.withLock({ try $0.take(chunk) }) { continuation.yield(line) }
+                        if chunk == nil { continuation.finish() }
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
+                }
             } catch {
                 continuation.finish(throwing: error)
                 return
             }
-            // Set before the reader starts, so a CLI that exits at once is still reaped.
             continuation.onTermination = { _ in process.stop() }
-            Task.detached {
-                do {
-                    var line = Data()
-                    var total = 0
-                    for try await byte in process.output.bytes {
-                        total += 1
-                        guard total <= maxOutputBytes else { throw CLIError.outputTooLarge }
-                        if byte == UInt8(ascii: "\n") {
-                            continuation.yield(line)
-                            line.removeAll(keepingCapacity: true)
-                        } else {
-                            line.append(byte)
-                        }
-                    }
-                    // The last line may have no newline after it.
-                    if !line.isEmpty { continuation.yield(line) }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
+            process.startReading()
         }
     }
 
     /// The result of `operation`, or `CLIError.timedOut` once `timeout` passes.
     /// The operation is cancelled either way, which stops its CLI.
-    public static func withTimeout<T: Sendable>(_ timeout: Duration, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    static func withTimeout<T: Sendable>(_ timeout: Duration, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask(operation: operation)
             group.addTask {
@@ -78,17 +94,61 @@ public enum CLIProcess {
             return result
         }
     }
+
+    /// Stops every CLI still running and waits for them to end, for the app's quit.
+    package static func stopAll() {
+        let running = SpawnedProcess.running.withLock { Array($0.values) }
+        running.forEach { $0.stop() }
+        let deadline = Date.now.addingTimeInterval(SpawnedProcess.stopGrace + 1)
+        while SpawnedProcess.running.withLock({ !$0.isEmpty }), Date.now < deadline { usleep(20_000) }
+    }
+}
+
+/// Splits output into lines, and refuses more than `CLIProcess.maxOutputBytes`.
+private struct LineBuffer {
+    private var pending = Data()
+    private var total = 0
+
+    /// The lines `chunk` completes; a nil chunk ends the output, and with it
+    /// a last line that has no newline.
+    mutating func take(_ chunk: Data?) throws -> [Data] {
+        guard let chunk else {
+            defer { pending = Data() }
+            return pending.isEmpty ? [] : [pending]
+        }
+        total += chunk.count
+        guard total <= CLIProcess.maxOutputBytes else { throw CLIError.outputTooLarge }
+        pending.append(chunk)
+        var lines: [Data] = []
+        var start = pending.startIndex
+        while let newline = pending[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            lines.append(Data(pending[start..<newline]))
+            start = pending.index(after: newline)
+        }
+        pending = Data(pending[start...])
+        return lines
+    }
 }
 
 /// A child process in a process group of its own, with pipes on stdin and
 /// stdout. It inherits no other descriptor and no variable it was not given.
-private final class SpawnedProcess: Sendable {
-    let output: FileHandle
+// Dispatch sources are thread-safe, but Dispatch does not mark them Sendable.
+private final class SpawnedProcess: @unchecked Sendable {
+    /// The processes not reaped yet, by pid.
+    static let running = OSAllocatedUnfairLock<[pid_t: SpawnedProcess]>(initialState: [:])
+    /// How long a stopped group gets to end before it is killed.
+    static let stopGrace: TimeInterval = 2
+
     private let input: FileHandle
     private let pid: pid_t
+    private let output: any DispatchSourceRead
+    private let exited: any DispatchSourceProcess
     private let stopped = OSAllocatedUnfairLock(initialState: false)
 
-    init(_ command: CLICommand) throws {
+    /// Starts `command`. `receive` gets each chunk of stdout, then nil once
+    /// stdout closes or the child exits, after what it wrote: a process it
+    /// left behind in a group of its own can keep stdout open.
+    init(_ command: CLICommand, receive: @escaping @Sendable (Data?) -> Void) throws {
         var stdin: [Int32] = [-1, -1]
         var stdout: [Int32] = [-1, -1]
         guard pipe(&stdin) == 0 else { throw CLIError.launchFailed(errno) }
@@ -129,14 +189,56 @@ private final class SpawnedProcess: Sendable {
 
         // A CLI that exits early must not end the app with SIGPIPE.
         _ = fcntl(stdin[1], F_SETNOSIGPIPE, 1)
+        _ = fcntl(stdout[0], F_SETFL, O_NONBLOCK)
         self.pid = pid
         self.input = FileHandle(fileDescriptor: stdin[1], closeOnDealloc: true)
-        self.output = FileHandle(fileDescriptor: stdout[0], closeOnDealloc: true)
+        let queue = DispatchQueue(label: "app.aitokenusage.cli-output")
+        let fd = stdout[0]
+        let output = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        let exited = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+        self.output = output
+        self.exited = exited
+        Self.running.withLock { $0[self.pid] = self }
+
+        let end = {
+            guard !output.isCancelled else { return }
+            output.cancel()
+            exited.cancel()
+            receive(nil)
+        }
+        output.setEventHandler { if Self.drain(fd, into: receive) { end() } }
+        exited.setEventHandler {
+            _ = Self.drain(fd, into: receive)
+            end()
+        }
+        output.setCancelHandler { close(fd) }
         try? input.write(contentsOf: Data(command.input.map { $0 + "\n" }.joined().utf8))
         if command.closesInput { try? input.close() }
     }
 
-    /// Asks the group to stop, kills what is left after 2 seconds, and reaps the child.
+    /// Starts reading stdout; until then no chunk comes.
+    func startReading() {
+        output.resume()
+        exited.resume()
+    }
+
+    /// Reads what `fd` holds now into `receive`; true once it is closed or failed.
+    private static func drain(_ fd: Int32, into receive: (Data?) -> Void) -> Bool {
+        var buffer = [UInt8](repeating: 0, count: 1 << 16)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count > 0 {
+                receive(Data(buffer[..<count]))
+            } else if count < 0, errno == EINTR {
+                continue
+            } else {
+                return !(count < 0 && errno == EAGAIN)
+            }
+        }
+    }
+
+    /// Stops reading, asks the group to stop, kills what is left after
+    /// `stopGrace`, and reaps the child.
     func stop() {
         guard
             stopped.withLock({ wasStopped in
@@ -144,12 +246,14 @@ private final class SpawnedProcess: Sendable {
                 return !wasStopped
             })
         else { return }
+        output.cancel()
+        exited.cancel()
         try? input.close()
         kill(-pid, SIGTERM)
         let pid = pid
         DispatchQueue.global(qos: .utility).async {
             var status: Int32 = 0
-            let deadline = Date.now.addingTimeInterval(2)
+            let deadline = Date.now.addingTimeInterval(Self.stopGrace)
             var reaped = false
             while Date.now < deadline {
                 if waitpid(pid, &status, WNOHANG) != 0 {
@@ -160,6 +264,7 @@ private final class SpawnedProcess: Sendable {
             }
             kill(-pid, SIGKILL)
             if !reaped { waitpid(pid, &status, 0) }
+            _ = Self.running.withLock { $0.removeValue(forKey: pid) }
         }
     }
 }

@@ -1,36 +1,50 @@
 import Foundation
 
 /// The result of one refresh.
-public struct UsageSnapshot: Sendable {
-    public let accounts: [AccountUsage]
+package struct UsageSnapshot: Sendable {
+    package let accounts: [AccountUsage]
     /// The accounts whose probe failed this time and show their last reading.
-    public let stale: Set<AccountUsage.ID>
+    package let stale: Set<AccountUsage.ID>
     /// Every supported tool's status, in `Provider` order.
-    public let tools: [ToolStatus]
+    package let tools: [ToolStatus]
     /// The AI tools on this Mac whose limits the app cannot show.
-    public let otherTools: [OtherTool]
+    package let otherTools: [OtherTool]
     /// The folders read, whose session logs show when a CLI is in use.
-    public let folders: [ConfigFolder]
+    package let folders: [ConfigFolder]
 }
 
 /// Reads every signed-in account's limits through its CLI.
-public actor UsageReader {
+package actor UsageReader {
+    typealias Results = [URL: Result<AccountUsage, any Error>]
+
     private let context: ProbeContext
     private var lastReading: [URL: AccountUsage] = [:]
 
-    public init(context: ProbeContext) {
+    package init(context: ProbeContext) {
         self.context = context
     }
 
-    /// Probes every config folder of the providers that are not `off` at
-    /// once. A folder whose probe fails keeps its last reading, and one found
-    /// signed out loses it. Two folders signed in to one account show it
-    /// once, a fresh reading over a stale one.
-    public func read(off: Set<Provider> = []) async -> UsageSnapshot {
-        let providers = Provider.allCases.filter { !off.contains($0) }
-        let folders = providers.flatMap { ConfigFolder.all($0, in: context.home) }
-        let context = context
-        let results = await withTaskGroup(of: (URL, Result<AccountUsage, any Error>).self) { group in
+    /// Probes every config folder of the providers that are not `off` at once.
+    package func read(off: Set<Provider> = []) async -> UsageSnapshot {
+        let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
+        try? context.prepare()
+        let results = await probeAll(folders)
+        let merged = Self.merge(folders: folders, results: results, last: lastReading) { [context] in $0.accountID(home: context.home) }
+        lastReading = merged.readings
+        let tools = Provider.allCases.map { provider in
+            off.contains(provider)
+                ? ToolStatus(provider: provider, state: .off)
+                : ToolStatus.from(
+                    provider, folders: folders.filter { $0.provider == provider }, results: results.filter { !merged.passing.contains($0.key) },
+                    accounts: merged.accounts.count { $0.provider == provider },
+                    isInstalled: context.executable(provider.executableName) != nil, hasApp: context.hasApp(provider))
+        }
+        return UsageSnapshot(
+            accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: OtherTool.installed(in: context), folders: folders)
+    }
+
+    private func probeAll(_ folders: [ConfigFolder]) async -> Results {
+        await withTaskGroup(of: (URL, Result<AccountUsage, any Error>).self) { [context] group in
             for folder in folders {
                 group.addTask {
                     do {
@@ -40,37 +54,49 @@ public actor UsageReader {
                     }
                 }
             }
-            return await group.reduce(into: [URL: Result<AccountUsage, any Error>]()) { $0[$1.0] = $1.1 }
+            return await group.reduce(into: Results()) { $0[$1.0] = $1.1 }
         }
+    }
 
-        lastReading = lastReading.filter { url, _ in folders.contains { $0.url == url } }
+    /// What a refresh shows.
+    struct Merged {
+        let accounts: [AccountUsage]
+        let stale: Set<AccountUsage.ID>
+        /// The folders whose failed probe the account's stale reading already tells.
+        let passing: Set<URL>
+        /// The reading each folder keeps for the next refresh.
+        let readings: [URL: AccountUsage]
+    }
+
+    /// The accounts to show from `results` and the `last` readings. A folder
+    /// whose probe fails keeps its last reading, unless `accountID` tells it
+    /// signed in to another account since, and one found signed out loses
+    /// it. Two folders signed in to one account show it once, a fresh
+    /// reading over a stale one.
+    static func merge(
+        folders: [ConfigFolder], results: Results, last: [URL: AccountUsage], accountID: (ConfigFolder) -> AccountUsage.ID?
+    ) -> Merged {
+        var readings = last.filter { url, _ in folders.contains { $0.url == url } }
         var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
         var order: [AccountUsage.ID] = []
-        // Folders whose read failed but whose last reading still shows: a
-        // passing failure the account's "Not refreshed since" line already tells.
-        var covered: Set<URL> = []
+        var passing: Set<URL> = []
         for folder in folders {
-            let isStale: Bool
-            var isPassing = false
+            var isStale = true
             switch results[folder.url] {
             case .success(let usage):
-                lastReading[folder.url] = usage
+                readings[folder.url] = usage
                 isStale = false
             case .failure(ProbeError.notSignedIn):
-                lastReading[folder.url] = nil
-                continue
-            case .failure(ProbeError.cliNotFound) where folder.provider.folderPrefix == nil:
+                readings[folder.url] = nil
+            case .failure(ProbeError.cliNotFound) where !folder.provider.hasConfigFolders:
                 continue
             case .failure(ProbeError.cliNotFound):
-                isStale = true
+                break
             default:
-                isStale = true
-                isPassing = true
-                // The folder signed in to another account since its last reading.
-                if let current = folder.accountID(home: context.home), lastReading[folder.url]?.id != current { lastReading[folder.url] = nil }
+                if let current = accountID(folder), readings[folder.url]?.id != current { readings[folder.url] = nil }
+                if readings[folder.url] != nil { passing.insert(folder.url) }
             }
-            guard let usage = lastReading[folder.url] else { continue }
-            if isPassing { covered.insert(folder.url) }
+            guard let usage = readings[folder.url] else { continue }
             if let existing = shown[usage.id] {
                 if existing.isStale, !isStale { shown[usage.id] = (usage, false) }
             } else {
@@ -78,19 +104,9 @@ public actor UsageReader {
                 order.append(usage.id)
             }
         }
-        let accounts = order.compactMap { shown[$0]?.usage }
-        let tools = Provider.allCases.map { provider in
-            off.contains(provider)
-                ? ToolStatus(provider: provider, state: .off)
-                : ToolStatus.from(
-                    provider, folders: folders.filter { $0.provider == provider }, results: results.filter { !covered.contains($0.key) },
-                    accounts: accounts.count { $0.provider == provider },
-                    isInstalled: context.executable(provider.executableName) != nil,
-                    hasApp: provider.appFolder.map { FileManager.default.fileExists(atPath: context.home.appending(path: $0).path) } ?? false)
-        }
-        return UsageSnapshot(
-            accounts: accounts, stale: Set(order.filter { shown[$0]?.isStale == true }), tools: tools,
-            otherTools: OtherTool.installed(in: context), folders: folders)
+        return Merged(
+            accounts: order.compactMap { shown[$0]?.usage }, stale: Set(order.filter { shown[$0]?.isStale == true }), passing: passing,
+            readings: readings)
     }
 
     private static func probe(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {

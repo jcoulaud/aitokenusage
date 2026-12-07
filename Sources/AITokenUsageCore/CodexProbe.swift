@@ -6,52 +6,42 @@ import Foundation
 enum CodexProbe {
     static let arguments = ["app-server"]
 
+    /// The ids of the requests, which their answers carry.
+    enum Request: Int {
+        case initialize = 1, account, rateLimits
+    }
+
     static func input(appVersion: String) -> [String] {
         [
-            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"aitokenusage","version":"\#(appVersion)"}}}"#,
+            #"{"jsonrpc":"2.0","id":\#(Request.initialize.rawValue),"method":"initialize","params":{"clientInfo":{"name":"aitokenusage","version":"\#(appVersion)"}}}"#,
             #"{"jsonrpc":"2.0","method":"initialized"}"#,
-            #"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}"#,
-            #"{"jsonrpc":"2.0","id":3,"method":"account/rateLimits/read"}"#,
+            #"{"jsonrpc":"2.0","id":\#(Request.account.rawValue),"method":"account/read","params":{}}"#,
+            #"{"jsonrpc":"2.0","id":\#(Request.rateLimits.rawValue),"method":"account/rateLimits/read"}"#,
         ]
     }
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         let command = try context.command(for: folder, arguments: arguments, input: input(appVersion: context.appVersion))
-        let (account, answer) = try await CLIProcess.withTimeout(context.timeout) {
-            var answers = Answers()
-            for try await line in CLIProcess.lines(of: command) {
-                answers.add(line)
-                if let done = answers.result { return done }
-            }
-            throw CLIError.noAnswer
-        }
+        let (account, answer) = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Replies())
         guard let limits = answer else { throw failure(account) }
         return try accountUsage(limits, account: account, folder: folder, checkedAt: .now)
     }
 
-    /// The answers to `account/read` and `account/rateLimits/read`, in either order.
-    struct Answers {
-        private var account: AccountResult?
-        private var accountAnswered = false
-        private var limits: RateLimitsResult?
-        private var limitsAnswered = false
+    /// The answers to `account/read` and `account/rateLimits/read`, in either
+    /// order. A failed `account/read` only costs the plan's fallback.
+    struct Replies: AnswerParser {
+        private let decoder = JSONDecoder()
+        private var account: AccountResult??
+        private var limits: RateLimitsResult??
 
-        /// Both answers, once both came. A failed `account/read` only costs the plan's fallback.
-        var result: (AccountResult?, RateLimitsResult?)? {
-            accountAnswered && limitsAnswered ? (account, limits) : nil
-        }
-
-        mutating func add(_ line: Data) {
-            switch (try? JSONDecoder().decode(ResponseID.self, from: line))?.id {
-            case 2:
-                accountAnswered = true
-                account = (try? JSONDecoder().decode(Response<AccountResult>.self, from: line))?.result
-            case 3:
-                limitsAnswered = true
-                limits = (try? JSONDecoder().decode(Response<RateLimitsResult>.self, from: line))?.result
-            default:
-                break
+        mutating func take(_ line: Data) -> (AccountResult?, RateLimitsResult?)? {
+            switch (try? decoder.decode(JSONRPCEnvelope.self, from: line))?.id.flatMap(Request.init) {
+            case .account: account = .some((try? decoder.decode(JSONRPCResponse<AccountResult>.self, from: line))?.result)
+            case .rateLimits: limits = .some((try? decoder.decode(JSONRPCResponse<RateLimitsResult>.self, from: line))?.result)
+            case .initialize, nil: break
             }
+            guard let account, let limits else { return nil }
+            return (account, limits)
         }
     }
 
@@ -72,7 +62,8 @@ enum CodexProbe {
         return AccountUsage(
             provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.displayName, folderName: folder.displayName,
             plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
-            freeResets: FreeResets(credits.map { (1, $0.expiresAt?.date) } + [(undetailed, nil)], at: checkedAt), checkedAt: checkedAt)
+            freeResets: FreeResets(credits.map { .init(count: 1, endsAt: $0.expiresAt?.date) } + [.init(count: undetailed, endsAt: nil)], at: checkedAt),
+            checkedAt: checkedAt)
     }
 
     /// Signed out, `account/read` answers with no account and the limits
@@ -82,8 +73,12 @@ enum CodexProbe {
         return account.account == nil || account.account?.type == "apiKey" ? .notSignedIn : .noLimits
     }
 
-    /// A snapshot's windows, named by their length: up to a day is the
-    /// session, under 4 weeks a week, longer a month. Without a length, the
+    /// The longest window, in minutes, that counts as a session, and the
+    /// length from which a window counts as a month.
+    static let longestSession: Double = 24 * 60
+    static let shortestMonth: Double = 40_000
+
+    /// A snapshot's windows, named by their length. Without a length, the
     /// primary window is the session and the secondary the week.
     private static func windows(_ snapshot: RateLimitsResult.Snapshot, model: String?) -> [UsageWindow] {
         let slots: [(id: String, window: RateLimitsResult.Window?, kind: UsageWindow.Kind)] = [
@@ -92,19 +87,11 @@ enum CodexProbe {
         return slots.compactMap { slot -> UsageWindow? in
             guard let window = slot.window else { return nil }
             let kind: UsageWindow.Kind =
-                window.windowDurationMins.map { $0 <= 24 * 60 ? .session : $0 < 40_000 ? .weekly : .monthly } ?? slot.kind
+                window.windowDurationMins.map { $0 <= longestSession ? .session : $0 < shortestMonth ? .weekly : .monthly } ?? slot.kind
             return UsageWindow(
                 id: [model, slot.id].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: window.usedPercent,
                 resetsAt: window.resetsAt?.date, duration: window.windowDurationMins.map { $0 * 60 })
         }
-    }
-
-    struct ResponseID: Decodable {
-        let id: Int?
-    }
-
-    struct Response<Result: Decodable>: Decodable {
-        let result: Result?
     }
 
     struct AccountResult: Decodable {

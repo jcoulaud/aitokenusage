@@ -44,9 +44,13 @@ struct SettingsView: View {
     let model: AppModel
     let route: SettingsRoute
 
+    private static let sidebarWidth: CGFloat = 190
+    /// 460 tall with the title bar.
+    private static let size = CGSize(width: 680, height: 432)
+
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 190)
+            sidebar.frame(width: Self.sidebarWidth)
             Divider().ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 Text(route.pane.title)
@@ -65,8 +69,7 @@ struct SettingsView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        // 460 tall with the title bar.
-        .frame(width: 680, height: 432)
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 
     private var sidebar: some View {
@@ -107,7 +110,7 @@ struct SettingsView: View {
 
 private struct GeneralPane: View {
     let model: AppModel
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginStatus = SMAppService.mainApp.status
 
     var body: some View {
         @Bindable var preferences = model.preferences
@@ -122,22 +125,40 @@ private struct GeneralPane: View {
                     Text("An account not read now").tag(Optional(pinned))
                 }
             }
-            Picker("Percents", selection: $preferences.showsRemaining) {
-                Text("Used").tag(false)
-                Text("Left").tag(true)
+            Picker("Percents", selection: $preferences.percentShown) {
+                ForEach(PercentShown.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
             .pickerStyle(.segmented)
-            Toggle("Warning sign during a Claude or OpenAI outage", isOn: $preferences.outageBadge)
+            Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
         }
         Section {
             Picker("Shortcut to open", selection: $preferences.shortcut) {
                 ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
             }
-            Toggle("Open at login", isOn: $opensAtLogin)
-                .onChange(of: opensAtLogin) { _, opens in
-                    try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    opensAtLogin = SMAppService.mainApp.status == .enabled
+            if let taken = model.unavailableShortcut {
+                Text("Another app uses \(taken.title). Pick another shortcut.").font(.footnote).foregroundStyle(.red)
+            }
+            Toggle("Open at login", isOn: opensAtLogin)
+            if loginStatus == .requiresApproval {
+                HStack {
+                    Text("Allow AI Token Usage in Login Items to finish.").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
                 }
+            }
+        }
+    }
+
+    private static let statusPageNames = Provider.allCases.filter { $0.statusPage != nil }.map(\.displayName).formatted(.list(type: .or))
+
+    /// On while the login item is on or waits for approval; only a click
+    /// registers or removes it.
+    private var opensAtLogin: Binding<Bool> {
+        Binding {
+            loginStatus == .enabled || loginStatus == .requiresApproval
+        } set: { opens in
+            try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+            loginStatus = SMAppService.mainApp.status
         }
     }
 }

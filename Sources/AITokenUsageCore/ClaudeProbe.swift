@@ -5,10 +5,9 @@ import Foundation
 /// model runs and no token is spent.
 enum ClaudeProbe {
     /// No hooks, no MCP servers and no session file: the probe runs none of
-    /// the person's hooks, starts no server, writes no transcript, and
-    /// answers in about 2 seconds. Under an administrator's
-    /// `managed-mcp.json`, Claude Code exits on `--strict-mcp-config`, and
-    /// only the managed servers can start anyway.
+    /// the person's hooks, starts no server and writes no transcript. Under
+    /// an administrator's `managed-mcp.json`, Claude Code exits on
+    /// `--strict-mcp-config`, and only the managed servers can start anyway.
     static func arguments(managedMCP: Bool) -> [String] {
         [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -16,7 +15,12 @@ enum ClaudeProbe {
         ] + (managedMCP ? [] : ["--strict-mcp-config"])
     }
     static let managedMCPConfig = URL(filePath: "/Library/Application Support/ClaudeCode/managed-mcp.json")
-    static let environment = ["ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_AUTO_CONNECT_IDE": "0", "CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL": "1"]
+    /// No claude.ai MCP servers, no IDE connection, and Claude Code's
+    /// documented telemetry and error reporting opt-outs.
+    static let environment = [
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_AUTO_CONNECT_IDE": "0", "CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL": "1",
+        "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
+    ]
     static let input = [
         #"{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}"#,
         #"{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}"#,
@@ -26,22 +30,21 @@ enum ClaudeProbe {
         guard let account = folder.claudeAccount(home: context.home) else { throw ProbeError.notSignedIn }
         let managedMCP = FileManager.default.fileExists(atPath: managedMCPConfig.path)
         let command = try context.command(for: folder, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
-        let usage = try await CLIProcess.withTimeout(context.timeout) {
-            for try await line in CLIProcess.lines(of: command) {
-                if let usage = try answer(in: line) { return usage }
-            }
-            throw CLIError.noAnswer
-        }
+        let usage = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Reply())
+        // The CLI loads its login after the app read the account: a switch in between gives another account's limits.
+        guard folder.claudeAccount(home: context.home)?.id == account.id else { throw ProbeError.accountChanged }
         return try accountUsage(usage, account: account, folder: folder, checkedAt: .now)
     }
 
-    /// The usage in the answer to the `usage` request, nil for any other line.
-    static func answer(in line: Data) throws -> Usage? {
-        guard let message = try? decoder.decode(ControlResponse.self, from: line),
-            message.type == "control_response", message.response.requestId == "usage"
-        else { return nil }
-        guard message.response.subtype == "success", let usage = message.response.response else { throw ProbeError.noLimits }
-        return usage
+    /// The usage in the answer to the `usage` request.
+    struct Reply: AnswerParser {
+        func take(_ line: Data) throws -> Usage? {
+            guard let message = try? JSONDecoder.snakeCase.decode(ControlResponse.self, from: line),
+                message.type == "control_response", message.response.requestId == "usage"
+            else { return nil }
+            guard message.response.subtype == "success", let usage = message.response.response else { throw ProbeError.noLimits }
+            return usage
+        }
     }
 
     static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
@@ -52,7 +55,7 @@ enum ClaudeProbe {
         return AccountUsage(
             provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.displayName, folderName: folder.displayName,
             plan: account.plan ?? usage.subscriptionType?.capitalized, windows: windows,
-            freeResets: FreeResets(grants.filter { $0.paused != true }.map { ($0.resetsLeft ?? 0, $0.endsAt?.date) }, at: checkedAt),
+            freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: $0.resetsLeft ?? 0, endsAt: $0.endsAt?.date) }, at: checkedAt),
             checkedAt: checkedAt)
     }
 
@@ -63,12 +66,6 @@ enum ClaudeProbe {
             id: [limit.kind, model].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: percent,
             resetsAt: limit.resetsAt?.date)
     }
-
-    private static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return decoder
-    }()
 
     struct ControlResponse: Decodable {
         struct Body: Decodable {
@@ -86,13 +83,13 @@ enum ClaudeProbe {
     static func extraUsage(_ limits: Usage.RateLimits) -> UsageWindow? {
         let fromSpend = limits.spend.flatMap { spend -> Double? in
             guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
-                used.exponent == limit.exponent, limit.amountMinor > 0
+                used.exponent == limit.exponent
             else { return nil }
-            return used.amountMinor / limit.amountMinor * 100
+            return percent(used.amountMinor, of: limit.amountMinor)
         }
         let fromCredits = limits.extraUsage.flatMap { extra -> Double? in
             guard extra.isEnabled == true else { return nil }
-            return both(extra.usedCredits, extra.monthlyLimit).flatMap { $1 > 0 ? $0 / $1 * 100 : nil } ?? extra.utilization
+            return percent(extra.usedCredits, of: extra.monthlyLimit) ?? extra.utilization
         }
         return (fromSpend ?? fromCredits).map {
             UsageWindow(id: "extra_usage", kind: .monthly, model: "Extra usage", usedPercent: $0, resetsAt: nil)
@@ -107,7 +104,6 @@ enum ClaudeProbe {
             let spend: Spend?
             let extraUsage: ExtraUsage?
 
-            /// Extra usage is optional: a change to its shape leaves the limits readable.
             init(from decoder: any Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 limits = try container.decodeIfPresent([Limit].self, forKey: .limits)

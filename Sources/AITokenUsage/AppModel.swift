@@ -15,6 +15,8 @@ final class AppModel {
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
+    /// The chosen shortcut, when another app holds it.
+    var unavailableShortcut: GlobalShortcut?
     let preferences: Preferences
 
     @ObservationIgnored private let reader: UsageReader
@@ -33,6 +35,14 @@ final class AppModel {
         return URLSession(configuration: configuration)
     }()
 
+    /// How long after a wake the network gets to come back before a refresh.
+    private static let wakeDelay: TimeInterval = 10
+    /// How old a reading must be for the popover to refresh it on opening.
+    private static let popoverRefreshAge: TimeInterval = 60
+    /// How long after a reset to refresh, so the CLI reports the new window.
+    private static let resetDelay: TimeInterval = 15
+    private static let statusPollInterval = Duration.seconds(5 * 60)
+
     init(reader: UsageReader, preferences: Preferences) {
         self.reader = reader
         self.preferences = preferences
@@ -41,20 +51,15 @@ final class AppModel {
     func start() {
         activity = ActivityMonitor { [weak self] in self?.activityDetected() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            // Give the network a moment to come back.
-            MainActor.assumeIsolated { self?.schedule(at: .now.addingTimeInterval(10)) }
+            MainActor.assumeIsolated { self?.schedule(at: .now.addingTimeInterval(Self.wakeDelay)) }
         }
         refreshNow()
         followOutageBadge()
     }
 
-    /// The accounts' fullest windows in menu bar order: the pinned account
-    /// first, then the fullest. A pinned account that is not read yet, or
-    /// signed out, leaves the fullest first.
+    /// The accounts' fullest windows in menu bar order.
     var menuBarGauges: [AccountGauge] {
-        let gauges = accounts.gauges(at: .now)
-        guard let pinned = gauges.firstIndex(where: { $0.account.id == preferences.pinnedAccountID }) else { return gauges }
-        return [gauges[pinned]] + gauges.enumerated().filter { $0.offset != pinned }.map(\.element)
+        accounts.gauges(at: .now, pinned: preferences.pinnedAccountID)
     }
 
     /// The tools that need a step from the person, such as signing in.
@@ -72,19 +77,26 @@ final class AppModel {
         isRefreshing = true
         nextRefresh = .distantFuture
         timer?.cancel()
-        // Not tied to the timer, so a reschedule never cancels the probes under way.
         Task { await refresh() }
     }
 
     /// Refreshes when the popover opens on a reading over a minute old.
     func refreshIfOld() {
-        if let lastRefresh, lastRefresh.timeIntervalSinceNow > -60 { return }
+        if let lastRefresh, lastRefresh.timeIntervalSinceNow > -Self.popoverRefreshAge { return }
         refreshNow()
     }
 
+    /// Reads every tool not turned off. A tool switched during the read
+    /// reads again, so its accounts and alerts never show from the old set.
     private func refresh() async {
-        let snapshot = await reader.read(off: preferences.offTools)
+        var off: Set<Provider>
+        var snapshot: UsageSnapshot
+        repeat {
+            off = preferences.offTools
+            snapshot = await reader.read(off: off)
+        } while off != preferences.offTools
         let previous = accounts
+        let since = lastRefresh
         accounts = snapshot.accounts
         stale = snapshot.stale
         tools = snapshot.tools
@@ -95,16 +107,9 @@ final class AppModel {
         isRefreshing = false
         activity?.watch(snapshot.folders)
         var next = now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
-        // Refresh right after a nearly used limit resets, to tell at once.
-        if preferences.resetAlerts, let reset = soonestNearLimitReset(after: now) { next = min(next, reset.addingTimeInterval(15)) }
+        if let reset = accounts.nextReset(after: now) { next = min(next, reset.addingTimeInterval(Self.resetDelay)) }
         schedule(at: next)
-        await sendAlerts(previous: previous)
-    }
-
-    private func soonestNearLimitReset(after now: Date) -> Date? {
-        accounts.flatMap(\.windows)
-            .filter { $0.usedPercent >= Double(preferences.nearLimitPercent) }
-            .compactMap(\.resetsAt).filter { $0 > now }.min()
+        await sendAlerts(previous: previous, since: since)
     }
 
     private func schedule(at date: Date) {
@@ -125,29 +130,29 @@ final class AppModel {
     }
 
     /// Posts the alerts the person wants, each once. `previous` is the
-    /// reading before this refresh, which still shows a window that reset.
-    private func sendAlerts(previous: [AccountUsage]) async {
+    /// reading of the refresh at `since`, which still shows a window that reset.
+    private func sendAlerts(previous: [AccountUsage], since: Date?) async {
         let now = Date.now
-        // A stale reading may belong to an account the folder no longer uses.
-        let current = accounts.filter { !stale.contains($0.id) }
+        let freshAccounts = accounts.filter { !stale.contains($0.id) }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
-        if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: current, at: now, percent: threshold) }
-        if preferences.resetAlerts { due += UsageAlert.reset(for: previous, at: now, percent: threshold) }
+        if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }
+        if preferences.resetAlerts, let since {
+            due += UsageAlert.reset(previous: previous, fresh: freshAccounts, since: since, at: now, percent: threshold)
+        }
         if preferences.unusedQuotaAlerts {
             due += UsageAlert.unused(
-                for: current, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),
+                for: freshAccounts, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),
                 maxUsedPercent: Double(preferences.alertMaxUsedPercent))
         }
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
-        // Marked before posting, so a refresh during a permission prompt cannot post it again.
         for alert in due where preferences.sentAlerts[alert.id] == nil {
             preferences.sentAlerts[alert.id] = alert.expiresAt
             if await !Notifier.post(alert) { preferences.sentAlerts[alert.id] = nil }
         }
     }
 
-    /// Polls the status pages every 5 minutes while the badge is on.
+    /// Polls the status pages while the badge is on.
     private func followOutageBadge() {
         withObservationTracking {
             _ = preferences.outageBadge
@@ -161,22 +166,23 @@ final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.fetchStatuses()
-                try? await Task.sleep(for: .seconds(5 * 60))
+                try? await Task.sleep(for: Self.statusPollInterval)
             }
         }
     }
 
     private func fetchStatuses() async {
         let session = statusSession
+        let providers = Provider.allCases.filter { !preferences.offTools.contains($0) }
         let statuses = await withTaskGroup(of: ServiceStatus?.self) { group in
-            for provider in Provider.allCases {
+            for provider in providers {
                 group.addTask { (try? await ServiceStatus.fetch(provider, session: session)) ?? nil }
             }
-            var statuses: [ServiceStatus] = []
-            for await status in group { if let status { statuses.append(status) } }
+            var statuses: [Provider: ServiceStatus] = [:]
+            for await status in group { if let status { statuses[status.provider] = status } }
             return statuses
         }
         guard !Task.isCancelled else { return }
-        outages = statuses.filter { $0.severity != .operational }.sorted { $0.provider.rawValue < $1.provider.rawValue }
+        outages = providers.compactMap { statuses[$0] }.filter { $0.severity != .operational }
     }
 }

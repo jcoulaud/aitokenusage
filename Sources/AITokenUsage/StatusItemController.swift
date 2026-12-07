@@ -22,13 +22,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         popover.behavior = .transient
 
         menu.delegate = self
+        let refreshItem = NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r")
+        refreshItem.target = self
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
         menu.items = [
-            NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"),
-            NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","),
-            .separator(),
-            NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+            refreshItem, settingsItem, .separator(), NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
         ]
-        menu.items.dropLast().forEach { $0.target = self }
 
         // The person may drag the item out of the menu bar; opening the app again brings it back.
         statusItem.behavior = .removalAllowed
@@ -46,7 +46,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Registers the global shortcut, and again whenever the person changes it.
     private func followShortcut() {
         withObservationTracking {
-            hotKey.register(model.preferences.shortcut)
+            let shortcut = model.preferences.shortcut
+            model.unavailableShortcut = hotKey.register(shortcut) ? nil : shortcut
         } onChange: { [weak self] in
             Task { @MainActor in self?.followShortcut() }
         }
@@ -63,24 +64,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         guard let button = statusItem.button else { return }
         let gauges = model.menuBarGauges
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
-        let outages = model.visibleOutages
-        let attention = model.toolsNeedingAttention.map(\.provider.displayName)
-        let showsRemaining = model.preferences.showsRemaining
-        // What the percents show: used, or left with "Left" in the settings.
-        let shownPercent = { (gauge: AccountGauge) in Int((showsRemaining ? 100 - gauge.percent : gauge.percent).rounded()) }
+        let percentShown = model.preferences.percentShown
         button.image = MenuBarIcon.image(
-            lines: shown.map { "\(shownPercent($0))%" },
-            rings: gauges.first.map { rings(of: $0.account, showsRemaining: showsRemaining) } ?? (0, 0), hasOutage: !outages.isEmpty,
-            needsAttention: !attention.isEmpty)
-        // The marks are gone from the menu bar, so the tooltip names each account shown.
-        let limits = (shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)).map {
-            "\($0.account.name) on \($0.account.provider.displayName), \($0.window.label.lowercased()) \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
-        }
-        let outage = outages.map { "\($0.provider.displayName): \($0.summary)" }
-        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
-        let summary = (limits + outage + [step].compactMap(\.self)).joined(separator: ". ")
+            lines: shown.map { "\(Int(percentShown.value($0.percent).rounded()))%" },
+            rings: gauges.first?.account.rings(at: .now, shown: percentShown) ?? (0, 0), hasOutage: !model.visibleOutages.isEmpty,
+            needsAttention: !model.toolsNeedingAttention.isEmpty)
+        let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)
         button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
         button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
+    }
+
+    /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
+    private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
+        let limits = gauges.map {
+            let percent = Int(percentShown.value($0.percent).rounded())
+            return "\($0.account.name) on \($0.account.provider.displayName), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
+        }
+        let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
+        let attention = model.toolsNeedingAttention.map(\.provider.displayName)
+        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
+        return (limits + outages + [step].compactMap(\.self)).joined(separator: ". ")
     }
 
     /// A left click opens the popover; a right click or Control-click, the menu.
@@ -119,16 +122,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// The account's fullest session limit and fullest longer limit, used or
-    /// left as the percents show.
-    private func rings(of account: AccountUsage, showsRemaining: Bool) -> MenuBarIcon.Rings {
-        let fullest = { (isSession: Bool) in
-            let used = account.windows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: .now) }.max() ?? 0
-            return (showsRemaining ? 100 - used : used) / 100
-        }
-        return (outer: fullest(false), inner: fullest(true))
-    }
-
     @objc private func refresh() { model.refreshNow() }
 
     @objc private func openSettings() { showSettings() }
@@ -153,128 +146,5 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             }()
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-    }
-}
-
-/// The menu bar image: the app icon's two nested rings, up to two percents
-/// beside them, stacked when there are two, a warning sign during an outage
-/// and a dot when a tool needs a step. It is a template image, so the menu
-/// bar colors it for any wallpaper, appearance and selection.
-@MainActor
-enum MenuBarIcon {
-    typealias Rings = (outer: Double, inner: Double)
-
-    private static let markSize: CGFloat = 16
-    private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
-
-    /// `rings` fill from 0 to 1: the outer ring for the week or month, the
-    /// inner one for the session.
-    static func image(lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
-        let stacked = lines.count > 1
-        let font = NSFont.monospacedDigitSystemFont(ofSize: stacked ? 9 : NSFont.systemFontSize, weight: stacked ? .semibold : .medium)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-        let textWidth = lines.map { ceil(($0 as NSString).size(withAttributes: attributes).width) }.max() ?? 0
-        let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
-        let height: CGFloat = 18
-        let width = lead + markSize + (lines.isEmpty ? 0 : 3 + textWidth)
-
-        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            if hasOutage, let warning {
-                warning.draw(in: NSRect(origin: NSPoint(x: 0, y: (height - warning.size.height) / 2), size: warning.size))
-            }
-            let markY = (height - markSize) / 2
-            drawRings(rings, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
-            // `draw(at:)` places the bottom of the line, below the baseline by the descender.
-            // One line centers its digits' cap height on the rings; two lines share the height.
-            let lineHeight = stacked ? height / 2 : height
-            for (index, line) in lines.enumerated() {
-                let baseline = height - lineHeight * CGFloat(index + 1) + (lineHeight - font.capHeight) / 2
-                (line as NSString).draw(at: NSPoint(x: lead + markSize + 3, y: baseline + font.descender), withAttributes: attributes)
-            }
-            if needsAttention {
-                // On the rings' top right corner, with a gap cut around it so it reads in one color.
-                let center = CGPoint(x: lead + markSize - 2, y: markY + markSize - 2)
-                context.setBlendMode(.clear)
-                context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -4.25, dy: -4.25))
-                context.setBlendMode(.normal)
-                context.setFillColor(NSColor.black.cgColor)
-                context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -2.75, dy: -2.75))
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    /// One-color marks in a 16pt square, as Accordic draws them.
-    private static func mark(_ provider: Provider, context: CGContext) {
-        context.setStrokeColor(NSColor.black.cgColor)
-        context.setLineCap(.round)
-        switch provider {
-        case .claude:
-            // A burst of rays.
-            let center = CGPoint(x: markSize / 2, y: markSize / 2)
-            context.setLineWidth(1.9)
-            for ray in 0..<10 {
-                let angle = CGFloat(ray) * .pi / 5 + .pi / 2
-                context.move(to: CGPoint(x: center.x + 2 * cos(angle), y: center.y + 2 * sin(angle)))
-                context.addLine(to: CGPoint(x: center.x + 7 * cos(angle), y: center.y + 7 * sin(angle)))
-            }
-        case .codex:
-            // A prompt, ">_", in a rounded square.
-            context.setLineWidth(1.6)
-            context.setLineJoin(.round)
-            let square = CGRect(x: 0, y: 0, width: markSize, height: markSize).insetBy(dx: 1, dy: 1.5)
-            context.addPath(CGPath(roundedRect: square, cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
-            context.move(to: CGPoint(x: 4.5, y: 10.5))
-            context.addLine(to: CGPoint(x: 7, y: 8))
-            context.addLine(to: CGPoint(x: 4.5, y: 5.5))
-            context.move(to: CGPoint(x: 8.5, y: 5.5))
-            context.addLine(to: CGPoint(x: 11.5, y: 5.5))
-        case .grok:
-            // A ring crossed by a slash.
-            context.setLineWidth(1.7)
-            context.addEllipse(in: CGRect(x: 2.5, y: 2.5, width: 11, height: 11))
-            context.move(to: CGPoint(x: 1.5, y: 1.5))
-            context.addLine(to: CGPoint(x: 14.5, y: 14.5))
-        case .antigravity:
-            // An arch rising off the ground.
-            context.setLineWidth(1.9)
-            context.setLineJoin(.round)
-            context.move(to: CGPoint(x: 2.5, y: 2.5))
-            context.addCurve(to: CGPoint(x: 13.5, y: 2.5), control1: CGPoint(x: 4, y: 17), control2: CGPoint(x: 12, y: 17))
-        }
-        context.strokePath()
-    }
-
-    /// The provider's one-color mark alone, for a provider without a logo.
-    static func markImage(_ provider: Provider) -> NSImage {
-        let image = NSImage(size: NSSize(width: markSize, height: markSize), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            mark(provider, context: context)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    /// The app icon's two nested rings, each filled clockwise from the top
-    /// over a faint track.
-    private static func drawRings(_ rings: Rings, in rect: CGRect, context: CGContext) {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        context.setLineWidth(2)
-        context.setLineCap(.round)
-        for (radius, fraction) in [(6.5, rings.outer), (3, rings.inner)] {
-            context.setStrokeColor(NSColor.black.withAlphaComponent(0.3).cgColor)
-            context.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
-            context.strokePath()
-            let filled = CGFloat(min(max(fraction, 0), 1))
-            guard filled > 0 else { continue }
-            context.setStrokeColor(NSColor.black.cgColor)
-            context.addArc(center: center, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * filled, clockwise: true)
-            context.strokePath()
-        }
     }
 }

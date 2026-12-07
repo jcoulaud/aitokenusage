@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        CLIProcess.stopAll()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         statusItem?.reopen()
         return false

@@ -3,13 +3,13 @@ import Foundation
 /// A config folder of a provider's CLI: the default `~/.claude` or
 /// `~/.codex`, or another account's folder beside it, such as
 /// `~/.claude-work` or `~/.codex_personal`.
-public struct ConfigFolder: Hashable, Sendable {
-    public let provider: Provider
-    public let url: URL
-    public let isDefault: Bool
+package struct ConfigFolder: Hashable, Sendable {
+    let provider: Provider
+    package let url: URL
+    let isDefault: Bool
 
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
-    public var displayName: String {
+    var displayName: String {
         guard !isDefault else { return provider.displayName }
         let suffix = url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
         return "\(provider.displayName) · \(suffix)"
@@ -17,7 +17,7 @@ public struct ConfigFolder: Hashable, Sendable {
 
     /// The folder the CLI writes session logs to while it works, which the
     /// app watches to refresh more often during use; nil when unknown.
-    public var activityURL: URL? {
+    package var activityURL: URL? {
         switch provider {
         case .claude: url.appending(path: "projects", directoryHint: .isDirectory)
         case .codex, .grok: url.appending(path: "sessions", directoryHint: .isDirectory)
@@ -29,7 +29,7 @@ public struct ConfigFolder: Hashable, Sendable {
     /// first, each real folder once.
     /// A provider with no config folder of its own, such as Antigravity, has
     /// one account, read through the home folder whenever its CLI is installed.
-    public static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
+    static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
         guard let prefix = provider.folderPrefix else { return [ConfigFolder(provider: provider, url: home, isDefault: true)] }
         let names = (try? fileManager.contentsOfDirectory(atPath: home.path)) ?? []
         var seen = Set<String>()
@@ -75,7 +75,7 @@ public struct ConfigFolder: Hashable, Sendable {
     /// the CLI, so a failed read never shows the previous account's limits.
     func accountID(home: URL) -> AccountUsage.ID? {
         guard provider == .claude else { return nil }
-        return claudeAccount(home: home).map { "\(Provider.claude.rawValue):\($0.id)" }
+        return claudeAccount(home: home).map { AccountUsage.id(provider: .claude, accountID: $0.id) }
     }
 
     /// The account Claude Code is signed in to in this folder, from its
@@ -83,8 +83,23 @@ public struct ConfigFolder: Hashable, Sendable {
     /// such as MCP server settings, is never kept.
     func claudeAccount(home: URL) -> ClaudeConfig.Account? {
         let file = isDefault ? home.appending(path: ".claude.json") : url.appending(path: ".claude.json")
-        guard let data = try? Data(contentsOf: file) else { return nil }
+        guard let data = Self.readRegularFile(file) else { return nil }
         return (try? JSONDecoder().decode(ClaudeConfig.self, from: data))?.oauthAccount
+    }
+
+    /// The largest `.claude.json` read; its project history makes it grow.
+    static let maxConfigBytes = 32 << 20
+
+    /// The contents of `file`, or of the file a link such as a dotfiles
+    /// one points at, when it is a regular file of at most `maxConfigBytes`.
+    /// A pipe or a device is never read, so nothing can block the read.
+    static func readRegularFile(_ file: URL) -> Data? {
+        let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= off_t(maxConfigBytes) else { return nil }
+        return try? handle.read(upToCount: maxConfigBytes)
     }
 }
 
@@ -112,27 +127,4 @@ struct ClaudeConfig: Decodable {
     }
 
     let oauthAccount: Account?
-}
-
-extension Provider {
-    /// The name of the default config folder in the home folder, and the
-    /// start of other accounts' folders; nil for a CLI without one.
-    var folderPrefix: String? {
-        switch self {
-        case .claude: ".claude"
-        case .codex: ".codex"
-        case .grok: ".grok"
-        case .antigravity: nil
-        }
-    }
-
-    /// The variable that points the CLI at a config folder other than the default.
-    var folderVariable: String? {
-        switch self {
-        case .claude: "CLAUDE_CONFIG_DIR"
-        case .codex: "CODEX_HOME"
-        case .grok: "GROK_HOME"
-        case .antigravity: nil
-        }
-    }
 }

@@ -19,5 +19,7 @@ xcrun actool Resources/AppIcon.icon --compile "$app/Contents/Resources" --platfo
   --minimum-deployment-target 14.0 --app-icon AppIcon --target-device mac \
   --output-partial-info-plist /dev/null >/dev/null
 cp "$binary" "$app/Contents/MacOS/AITokenUsage"
-codesign --force --options runtime --timestamp=none --sign "${SIGN_IDENTITY:--}" "$app"
+# Notarization needs a secure timestamp; an ad hoc signature cannot have one.
+if [ -n "${SIGN_IDENTITY:-}" ]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi
+codesign --force --options runtime "$timestamp" --sign "${SIGN_IDENTITY:--}" "$app"
 echo "$app"

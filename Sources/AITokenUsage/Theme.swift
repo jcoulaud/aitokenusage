@@ -10,8 +10,8 @@ enum Theme {
     static let track = dynamic(light: 0xDCDFE4, dark: 0x3D3F46)
     static let line = dynamic(light: 0xE3E5EA, dark: 0x383A40)
     static let ink = dynamic(light: 0x0F1012, dark: 0xF2F2F4)
-    static let ink2 = dynamic(light: 0x5A5D66, dark: 0xB4B6BD)
-    static let ink3 = dynamic(light: 0x676A73, dark: 0x9A9DA6)
+    static let secondaryInk = dynamic(light: 0x5A5D66, dark: 0xB4B6BD)
+    static let tertiaryInk = dynamic(light: 0x676A73, dark: 0x9A9DA6)
     static let warn = dynamic(light: 0xB25000, dark: 0xF0A35A)
 
     static func brand(_ provider: Provider) -> Color {
@@ -44,31 +44,5 @@ enum Theme {
     private static func rgb(_ hex: UInt32, alpha: CGFloat) -> NSColor {
         NSColor(
             srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-    }
-}
-
-/// The words for times, as the popover shows them.
-enum TimeText {
-    /// "23:59" within a day, "Thu 08:38" within 6 days, "Jan 5" later.
-    static func reset(_ date: Date, now: Date) -> String {
-        let left = date.timeIntervalSince(now)
-        if left < 86_400 { return date.formatted(.dateTime.hour().minute()) }
-        if left <= 6 * 86_400 { return date.formatted(.dateTime.weekday(.abbreviated).hour().minute()) }
-        return date.formatted(.dateTime.month(.abbreviated).day())
-    }
-
-    /// "just now", "4 min ago", "2 h ago".
-    static func ago(_ date: Date, now: Date) -> String {
-        let minutes = Int(now.timeIntervalSince(date) / 60)
-        if minutes < 1 { return "just now" }
-        return minutes < 60 ? "\(minutes) min ago" : "\(minutes / 60) h ago"
-    }
-
-    /// "2 free resets, first ends Dec 12".
-    static func freeResets(_ resets: FreeResets, now: Date) -> String? {
-        guard let left = resets.left(at: now) else { return nil }
-        let count = "\(left.count) free \(left.count == 1 ? "reset" : "resets")"
-        guard let ends = left.firstEndsAt else { return count }
-        return "\(count), \(left.count == 1 ? "ends" : "first ends") \(reset(ends, now: now))"
     }
 }

@@ -51,13 +51,14 @@ final class HotKey {
             }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), nil)
     }
 
-    /// Replaces the shortcut; `.off` removes it.
-    func register(_ shortcut: GlobalShortcut) {
+    /// Replaces the shortcut; `.off` removes it. False when another app
+    /// holds the shortcut.
+    func register(_ shortcut: GlobalShortcut) -> Bool {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         hotKey = nil
-        guard let keys = shortcut.keys else { return }
+        guard let keys = shortcut.keys else { return true }
         // "AITU", the app's hot key signature.
         let id = EventHotKeyID(signature: 0x4149_5455, id: 1)
-        RegisterEventHotKey(keys.code, keys.modifiers, id, GetApplicationEventTarget(), 0, &hotKey)
+        return RegisterEventHotKey(keys.code, keys.modifiers, id, GetApplicationEventTarget(), 0, &hotKey) == noErr
     }
 }

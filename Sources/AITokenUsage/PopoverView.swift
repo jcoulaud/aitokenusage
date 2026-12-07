@@ -6,13 +6,18 @@ struct PopoverView: View {
     let model: AppModel
     let openSettings: () -> Void
 
+    /// How often the times and percents catch up with the clock.
+    private static let tick: TimeInterval = 30
+    /// The screen height the popover leaves for the menu bar and its own edges.
+    private static let screenMargin: CGFloat = 160
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+        TimelineView(.periodic(from: .now, by: Self.tick)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
                 header
                 ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
                 accounts(now: timeline.date)
-                if !model.toolsNeedingAttention.isEmpty {
+                if needsAttention {
                     Tile(vertical: 10) {
                         VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, tools: model.toolsNeedingAttention, showsSwitches: false) }
                     }
@@ -59,16 +64,15 @@ struct PopoverView: View {
                     }
                 }
                 .font(.system(size: 13))
-                .foregroundStyle(Theme.ink2)
+                .foregroundStyle(Theme.secondaryInk)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            // Scrolls only when the accounts would not fit on the screen.
             ViewThatFits(in: .vertical) {
                 accountList(now: now)
                 ScrollView { accountList(now: now) }.scrollIndicators(.automatic)
             }
-            .frame(maxHeight: (NSScreen.main?.visibleFrame.height ?? 800) - 160)
+            .frame(maxHeight: (NSScreen.main?.visibleFrame.height ?? 800) - Self.screenMargin)
         }
     }
 
@@ -77,7 +81,7 @@ struct PopoverView: View {
             ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
-                    account: account, isStale: model.stale.contains(account.id), showsRemaining: model.preferences.showsRemaining, now: now)
+                    account: account, isStale: model.stale.contains(account.id), percentShown: model.preferences.percentShown, now: now)
             }
         }
     }
@@ -85,7 +89,8 @@ struct PopoverView: View {
     private var emptyText: String {
         if model.lastRefresh == nil { return "Reading your accounts…" }
         if needsAttention { return "No limits to show yet. Each tool below needs a step first." }
-        return "No AI tool found. AI Token Usage shows the limits of Claude Code, Codex, Grok and Antigravity once one is installed."
+        let names = Provider.allCases.map(\.displayName).formatted(.list(type: .and))
+        return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
     }
 
     /// The time of the last reading, which reads again when clicked, and Quit.
@@ -130,7 +135,7 @@ private struct OutageTile: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(status.severity == .major ? .red : .orange)
                 Text("\(status.provider.displayName): \(status.summary)")
-                    .foregroundStyle(Theme.ink2)
+                    .foregroundStyle(Theme.secondaryInk)
                 Spacer()
                 Link("Status ↗", destination: status.page)
                     .foregroundStyle(Theme.ink)
@@ -144,10 +149,11 @@ private struct OutageTile: View {
 private struct AccountSection: View {
     let account: AccountUsage
     let isStale: Bool
-    let showsRemaining: Bool
+    let percentShown: PercentShown
     let now: Date
 
     var body: some View {
+        let groups = account.windowGroups
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 ProviderMark(provider: account.provider)
@@ -161,40 +167,35 @@ private struct AccountSection: View {
             }
             .frame(minHeight: 22)
             .padding(.bottom, 4)
-            // A model with one limit of its own shows as "Fable week"; one
-            // with several gets its name above rows named by their period.
-            ForEach(account.windows.filter { !grouped.contains($0.model ?? "") }) { limit($0, label: $0.label) }
-            ForEach(grouped, id: \.self) { model in
-                Quiet(text: model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
-                ForEach(account.windows.filter { $0.model == model }) { limit($0, label: $0.period) }
+            ForEach(groups.ungrouped) { limit($0, label: $0.label) }
+            ForEach(groups.groups, id: \.model) { group in
+                Caption(text: group.model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
+                ForEach(group.windows) { limit($0, label: $0.period) }
             }
-            ForEach(account.windows.filter { $0.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt != nil }) { window in
-                if let runsOutAt = window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt {
-                    Text("At this pace, the \(window.label.lowercased()) runs out \(TimeText.reset(runsOutAt, now: now))")
-                        .font(.system(size: 12)).foregroundStyle(Theme.warn).padding(.top, 4)
-                }
+            ForEach(forecasts, id: \.window.id) { forecast in
+                Text("At this pace, the \(forecast.window.phrase) runs out \(TimeText.reset(forecast.runsOutAt, now: now))")
+                    .font(.system(size: 12)).foregroundStyle(Theme.warn).padding(.top, 4)
             }
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
-                Quiet(text: resets).padding(.top, 4)
+                Caption(text: resets).padding(.top, 4)
             }
             if isStale {
-                Quiet(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
+                Caption(text: "Not refreshed since \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
             }
         }
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 
-    /// The models with more than one limit of their own, in order.
-    private var grouped: [String] {
-        let models = account.windows.compactMap(\.model)
-        return models.reduce(into: []) { grouped, model in
-            if !grouped.contains(model), models.count(where: { $0 == model }) > 1 { grouped.append(model) }
+    /// The windows that run out before they reset at the pace so far.
+    private var forecasts: [(window: UsageWindow, runsOutAt: Date)] {
+        account.windows.compactMap { window in
+            window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt.map { (window, $0) }
         }
     }
 
     private func limit(_ window: UsageWindow, label: String) -> some View {
-        LimitRow(window: window, label: label, color: Theme.brand(account.provider), showsRemaining: showsRemaining, now: now)
+        LimitRow(window: window, label: label, color: Theme.brand(account.provider), percentShown: percentShown, now: now)
     }
 }
 
@@ -202,29 +203,34 @@ private struct LimitRow: View {
     let window: UsageWindow
     let label: String
     let color: Color
-    let showsRemaining: Bool
+    let percentShown: PercentShown
     let now: Date
+
+    private static let labelWidth: CGFloat = 70
+    private static let percentWidth: CGFloat = 52
+    private static let percentLeftWidth: CGFloat = 66
+    /// Wide enough for a 12-hour time such as "Thu 12:38 PM".
+    private static let resetWidth: CGFloat = 80
 
     var body: some View {
         let percent = window.percent(at: now)
         let isFull = percent >= 100
-        let shown = showsRemaining ? 100 - percent : percent
         let elapsed = window.pace(at: now)?.elapsed
         HStack(spacing: 8) {
             Text(label)
                 .truncationMode(.middle)
-                .foregroundStyle(Theme.ink2)
-                .frame(width: 70, alignment: .leading)
-            // The tick is where an even pace would be, so a fill past it runs ahead.
-            Bar(fraction: shown / 100, tick: elapsed.map { showsRemaining ? 1 - $0 : $0 }, color: isFull ? Theme.warn : color)
-            Text(isFull ? "At limit" : "\(Int(shown.rounded()))%\(showsRemaining ? " left" : "")")
+                .foregroundStyle(Theme.secondaryInk)
+                .frame(width: Self.labelWidth, alignment: .leading)
+            Bar(
+                fraction: percentShown.fraction(percent), tick: elapsed.map { percentShown.fraction($0 * 100) },
+                color: isFull ? Theme.warn : color)
+            Text(isFull ? "At limit" : "\(Int(percentShown.value(percent).rounded()))%\(percentShown == .left ? " left" : "")")
                 .fontWeight(.semibold)
                 .foregroundStyle(isFull ? Theme.warn : Theme.ink)
-                .frame(width: showsRemaining ? 66 : 52, alignment: .trailing)
+                .frame(width: percentShown == .left ? Self.percentLeftWidth : Self.percentWidth, alignment: .trailing)
             Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
-                .foregroundStyle(Theme.ink3)
-                // Wide enough for a 12-hour time such as "Thu 12:38 PM".
-                .frame(width: 80, alignment: .trailing)
+                .foregroundStyle(Theme.tertiaryInk)
+                .frame(width: Self.resetWidth, alignment: .trailing)
         }
         .font(.system(size: 12).monospacedDigit())
         .lineLimit(1)
@@ -232,8 +238,8 @@ private struct LimitRow: View {
     }
 }
 
-/// A thin bar with an optional tick. An empty one keeps a sliver, so it
-/// still reads as a bar.
+/// A thin bar with an optional tick where an even pace would be, so a fill
+/// past it runs ahead. An empty one keeps a sliver, so it still reads as a bar.
 private struct Bar: View {
     let fraction: Double
     let tick: Double?
@@ -248,40 +254,11 @@ private struct Bar: View {
                 .background(Theme.track, in: .capsule)
                 .overlay(alignment: .leading) {
                     if let tick {
-                        Capsule().fill(Theme.ink3).frame(width: 1.5, height: 9).offset(x: geometry.size.width * tick - 0.75)
+                        Capsule().fill(Theme.tertiaryInk).frame(width: 1.5, height: 9).offset(x: geometry.size.width * tick - 0.75)
                     }
                 }
         }
         .frame(height: 5)
-    }
-}
-
-/// A provider's logo on its tinted tile.
-struct ProviderMark: View {
-    let provider: Provider
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Group {
-            if let image = logoName.flatMap(NSImage.init(named:)) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-            } else {
-                Image(nsImage: MenuBarIcon.markImage(provider)).resizable().scaledToFit().foregroundStyle(Theme.brand(provider))
-            }
-        }
-        .frame(width: 13, height: 13)
-        .frame(width: 22, height: 22)
-        .background(Theme.markTile(provider), in: .rect(cornerRadius: 7))
-        .accessibilityHidden(true)
-    }
-
-    /// The bundled logo, nil for a provider drawn with its menu bar mark.
-    private var logoName: String? {
-        switch provider {
-        case .claude: "claude"
-        case .codex: colorScheme == .dark ? "codex-dark" : "codex-light"
-        case .grok, .antigravity: nil
-        }
     }
 }
 
@@ -291,7 +268,7 @@ private struct Tag: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Theme.ink2)
+            .foregroundStyle(Theme.secondaryInk)
             .padding(.horizontal, 8)
             .frame(height: 20)
             .background(Theme.sunken, in: .capsule)
@@ -299,11 +276,11 @@ private struct Tag: View {
     }
 }
 
-private struct Quiet: View {
+private struct Caption: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.tertiaryInk)
     }
 }
 
@@ -320,7 +297,7 @@ private struct QuietButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isHovered || configuration.isPressed ? Theme.ink : Theme.ink3)
+                .foregroundStyle(isHovered || configuration.isPressed ? Theme.ink : Theme.tertiaryInk)
                 .frame(minHeight: 20)
                 .contentShape(.rect)
                 .onHover { isHovered = $0 }

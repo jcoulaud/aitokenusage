@@ -3,9 +3,9 @@ import Testing
 
 @testable import AITokenUsageCore
 
-/// The reader against a fake `claude` that answers, or fails while its
+/// The reader against fake CLIs: a `claude` that answers, or fails while its
 /// config folder holds a `fail` file.
-@Suite struct UsageReaderTests {
+@Suite final class UsageReaderTests {
     let home: URL
     let bin: URL
 
@@ -22,35 +22,55 @@ import Testing
         try account.write(to: home.appending(path: ".claude-copy/.claude.json"))
     }
 
+    deinit {
+        try? FileManager.default.removeItem(at: home)
+    }
+
+    private func installScript(_ name: String, _ body: String) throws {
+        let file = bin.appending(path: name)
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+    }
+
     private func installClaude() throws {
-        let script = """
-            #!/bin/sh
+        try installScript(
+            "claude",
+            """
             dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
             [ -e "$dir/fail" ] && exit 1
             read init; read usage
             echo '\(ClaudeProbeTests.usageLine)'
+            """)
+    }
+
+    /// A fake `agy` that prints `version`, and writes the arguments it was asked its report with.
+    private func installAgy(version: String) throws {
+        let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
+        try installScript(
+            "agy",
             """
-        let file = bin.appending(path: "claude")
-        try Data(script.utf8).write(to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+            [ "$1" = "--version" ] && { echo "agy \(version)"; exit 0; }
+            echo "$*" > "$HOME/asked"
+            printf '%s' '\(report)'
+            """)
     }
 
     private func reader() -> UsageReader {
-        UsageReader(context: ProbeContext(home: home, searchPath: [bin, URL(filePath: "/bin")], workingDirectory: home, userName: "me", appVersion: "test"))
+        UsageReader(
+            context: ProbeContext(
+                home: home, searchPath: [bin, URL(filePath: "/bin")], workingDirectory: home.appending(path: "work"), userName: "me", appVersion: "test"))
     }
 
     @Test func dropsASignedOutCodexFolder() async throws {
         let codex = home.appending(path: ".codex")
         try FileManager.default.createDirectory(at: codex, withIntermediateDirectories: true)
         try Data().write(to: codex.appending(path: "config.toml"))
-        let script = """
-            #!/bin/sh
+        try installScript(
+            "codex",
+            """
             echo '{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}'
             echo '{"id":3,"error":{"code":-32600,"message":"not signed in"}}'
-            """
-        let file = bin.appending(path: "codex")
-        try Data(script.utf8).write(to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+            """)
         try installClaude()
 
         let snapshot = await reader().read()
@@ -66,34 +86,20 @@ import Testing
         #expect(snapshot.tools.first?.state == .off)
     }
 
-    /// A fake `agy` that prints `version`, and writes the arguments it was asked its report with.
-    private func installAgy(version: String) throws {
-        let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
-        let script = """
-            #!/bin/sh
-            [ "$1" = "--version" ] && { echo "agy \(version)"; exit 0; }
-            echo "$*" > "$HOME/asked"
-            printf '%s' '\(report)'
-            """
-        let file = bin.appending(path: "agy")
-        try Data(script.utf8).write(to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-    }
-
-    @Test func neverAsksAnOldAntigravityForItsReport() async throws {
-        try installAgy(version: "1.1.9")
+    @Test(arguments: ["1.1.11", "1.5.21"])
+    func neverAsksAnOldAntigravityForItsReport(version: String) async throws {
+        try installAgy(version: version)
         let snapshot = await reader().read()
-        #expect(snapshot.tools.last?.state == .tooOld(version: "1.1.9"))
+        #expect(snapshot.tools.last?.state == .tooOld(version: version))
         #expect(!FileManager.default.fileExists(atPath: home.appending(path: "asked").path))
     }
 
-    @Test(arguments: [("1.2.0", "-p /usage --output-format json"), ("1.5.22", "usage --json")])
-    func readsAntigravityFromItsReport(version: String, arguments: String) async throws {
-        try installAgy(version: version)
+    @Test func readsAntigravityFromItsReport() async throws {
+        try installAgy(version: "1.5.22")
         let snapshot = await reader().read()
         #expect(snapshot.tools.last?.state == .ready(accounts: 1, problem: nil))
         #expect(snapshot.accounts.first?.windows.map(\.usedPercent) == [50])
-        #expect(try String(contentsOf: home.appending(path: "asked"), encoding: .utf8) == arguments + "\n")
+        #expect(try String(contentsOf: home.appending(path: "asked"), encoding: .utf8) == "usage --json\n")
     }
 
     @Test func reportsAMissingCLI() async {
@@ -146,5 +152,54 @@ import Testing
         try FileManager.default.createDirectory(at: home.appending(path: ".gemini/antigravity"), withIntermediateDirectories: true)
         let snapshot = await reader().read()
         #expect(snapshot.tools.last?.state == .missingCLI)
+    }
+}
+
+/// How a refresh merges its results with the last readings.
+@Suite struct MergeTests {
+    static let work = ConfigFolder(provider: .claude, url: URL(filePath: "/Users/me/.claude-work"), isDefault: false)
+    static let copy = ConfigFolder(provider: .claude, url: URL(filePath: "/Users/me/.claude-copy"), isDefault: false)
+
+    private func reading(_ accountID: String) -> AccountUsage {
+        AccountUsage(
+            provider: .claude, accountID: accountID, name: accountID, folderName: accountID, plan: nil,
+            windows: [UsageWindow(id: "w", kind: .session, usedPercent: 10, resetsAt: nil)], checkedAt: .now)
+    }
+
+    private func merge(
+        _ results: UsageReader.Results, last: [URL: AccountUsage] = [:], folders: [ConfigFolder] = [work], accountID: String? = nil
+    ) -> UsageReader.Merged {
+        UsageReader.merge(folders: folders, results: results, last: last) { _ in accountID.map { AccountUsage.id(provider: .claude, accountID: $0) } }
+    }
+
+    @Test func keepsTheLastReadingOfAFailedProbe() {
+        let merged = merge([Self.work.url: .failure(CLIError.timedOut)], last: [Self.work.url: reading("a")], accountID: "a")
+        #expect(merged.accounts.map(\.id) == ["claude:a"])
+        #expect(merged.stale == ["claude:a"])
+        #expect(merged.passing == [Self.work.url])
+    }
+
+    @Test func dropsTheReadingOfAnotherAccount() {
+        let merged = merge([Self.work.url: .failure(CLIError.timedOut)], last: [Self.work.url: reading("a")], accountID: "b")
+        #expect(merged.accounts.isEmpty)
+        #expect(merged.passing.isEmpty)
+    }
+
+    @Test func dropsTheReadingOfASignedOutFolder() {
+        let merged = merge([Self.work.url: .failure(ProbeError.notSignedIn)], last: [Self.work.url: reading("a")])
+        #expect(merged.accounts.isEmpty)
+        #expect(merged.readings.isEmpty)
+    }
+
+    @Test func forgetsAFolderThatIsGone() {
+        #expect(merge([:], last: [Self.copy.url: reading("a")], folders: []).readings.isEmpty)
+    }
+
+    @Test func showsAnAccountOnceFreshOverStale() {
+        let merged = merge(
+            [Self.work.url: .failure(CLIError.timedOut), Self.copy.url: .success(reading("a"))], last: [Self.work.url: reading("a")],
+            folders: [Self.work, Self.copy], accountID: "a")
+        #expect(merged.accounts.map(\.id) == ["claude:a"])
+        #expect(merged.stale.isEmpty)
     }
 }

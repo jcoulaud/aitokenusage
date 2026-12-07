@@ -1,23 +1,21 @@
 import Foundation
 
 /// A provider's service status, from its public status page.
-public struct ServiceStatus: Hashable, Sendable {
-    public enum Severity: Int, Comparable, Sendable {
+package struct ServiceStatus: Hashable, Sendable {
+    package enum Severity: Sendable {
         case operational, maintenance, minor, major
-
-        public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
-    public let provider: Provider
-    public let severity: Severity
+    package let provider: Provider
+    package let severity: Severity
     /// Such as "Partial System Outage".
-    public let summary: String
+    package let summary: String
 
-    public let page: URL
+    package let page: URL
 
     /// Reads the status page's summary. It sends no cookie and no credential.
     /// Nil for a provider without a Statuspage page.
-    public static func fetch(_ provider: Provider, session: URLSession) async throws -> ServiceStatus? {
+    package static func fetch(_ provider: Provider, session: URLSession) async throws -> ServiceStatus? {
         guard let page = provider.statusPage else { return nil }
         let (data, response) = try await session.data(from: page.appending(path: "api/v2/status.json"))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
@@ -43,16 +41,5 @@ public struct ServiceStatus: Hashable, Sendable {
             default: .minor
             }
         return ServiceStatus(provider: provider, severity: severity, summary: status.description, page: page)
-    }
-}
-
-extension Provider {
-    /// The provider's Statuspage page, nil for those without one.
-    public var statusPage: URL? {
-        switch self {
-        case .claude: URL(string: "https://status.claude.com")
-        case .codex: URL(string: "https://status.openai.com")
-        case .grok, .antigravity: nil
-        }
     }
 }

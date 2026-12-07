@@ -37,54 +37,6 @@ struct ToolsView: View {
     }
 }
 
-/// What the person can do about a tool's state.
-enum ToolAction: Equatable {
-    case copy(String)
-    case open(URL)
-    case retry
-
-    var title: String {
-        switch self {
-        case .copy: "Copy"
-        case .open: "Install"
-        case .retry: "Retry"
-        }
-    }
-}
-
-extension ToolStatus {
-    /// Its state in a sentence, with commands in backticks.
-    var summary: String {
-        switch state {
-        case .off: "Off: its limits are not read."
-        case .notInstalled: "Not installed."
-        case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal."
-        case .missingCLI: "Found on this Mac, but not its `\(provider.executableName)` command."
-        case .tooOld(let version): "Version \(version) is too old to report its usage."
-        case .ready(let accounts, let problem):
-            (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Another couldn't be read: \($0)." } ?? "")
-        case .failing(let reason): "Couldn't read its limits: \(reason)."
-        }
-    }
-
-    var action: ToolAction? {
-        switch state {
-        case .notInstalled, .missingCLI, .tooOld: .open(provider.installPage)
-        case .signedOut: .copy(provider.signInCommand)
-        case .failing, .ready(_, .some): .retry
-        case .off, .ready(_, .none): nil
-        }
-    }
-
-    /// Installed, or expected to be: worth a line where the limits show.
-    var needsAttention: Bool {
-        switch state {
-        case .signedOut, .missingCLI, .tooOld, .failing: true
-        case .off, .notInstalled, .ready: false
-        }
-    }
-}
-
 private struct ActionButton: View {
     let action: ToolAction
     let model: AppModel
@@ -103,15 +55,5 @@ private struct ActionButton: View {
         }
         .controlSize(.small)
         .help(action.help)
-    }
-}
-
-extension ToolAction {
-    fileprivate var help: String {
-        switch self {
-        case .copy(let command): "Copy “\(command)” to paste in Terminal"
-        case .open(let url): "Open \(url.host() ?? "the install page")"
-        case .retry: "Read the limits again"
-        }
     }
 }

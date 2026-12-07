@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+
+@testable import AITokenUsageCore
+
+@Suite struct ClaudeProbeTests {
+    static let usageLine = """
+        {"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"subscription_type":"max",\
+        "rate_limits_available":true,"rate_limits":{"limits":[\
+        {"kind":"session","group":"session","percent":24,"percent_precise":23.8,"resets_at":"2026-12-06T22:59:59.844851+00:00","scope":null},\
+        {"kind":"weekly_all","group":"weekly","percent":86,"resets_at":"2026-12-07T08:59:59.844873+00:00","scope":null},\
+        {"kind":"weekly_scoped","group":"weekly","percent":7,"resets_at":"2026-12-07T08:59:59.845018+00:00","scope":{"model":{"display_name":"Fable","id":null}}},\
+        {"kind":"spend","group":"extra","percent":0,"resets_at":null,"scope":null}],\
+        "cedar_ember":{"eligible":true,"grants":[{"resets_left":2,"ends_at":"2026-12-12T00:00:00Z"},{"resets_left":1,"paused":true}]}}}}}
+        """
+    static let account = ClaudeConfig.Account(
+        accountUuid: "user", organizationUuid: "org", emailAddress: "me@example.com", organizationRateLimitTier: "default_claude_max_20x")
+    static let folder = ConfigFolder(provider: .claude, url: URL(filePath: "/Users/me/.claude"), isDefault: true)
+    static let checkedAt = Date(timeIntervalSince1970: 1_796_500_000)
+
+    private func answer(_ line: String) throws -> ClaudeProbe.Usage? {
+        try ClaudeProbe.Reply().take(Data(line.utf8))
+    }
+
+    @Test func readsEveryWindowOfTheUsageAnswer() throws {
+        let usage = try #require(try answer(Self.usageLine))
+        let account = try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
+
+        #expect(account.id == "claude:user:org")
+        #expect(account.name == "me@example.com")
+        #expect(account.plan == "Max 20x")
+        #expect(account.windows.map(\.label) == ["Session", "Week", "Fable week"])
+        #expect(account.windows.map(\.id) == ["session", "weekly_all", "weekly_scoped:Fable"])
+        #expect(account.windows[0].usedPercent == 23.8)
+        #expect(account.windows[0].resetsAt == Date(timeIntervalSince1970: 1_796_597_999))
+        #expect(account.freeResets?.left(at: Self.checkedAt)?.count == 2)
+        #expect(account.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_797_033_600))
+    }
+
+    private func windows(extra: String) throws -> [String] {
+        let line =
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"#
+            + #"{"limits":[{"kind":"weekly_all","group":"weekly","percent":100}],"# + extra + "}}}}"
+        let usage = try #require(try answer(line))
+        return try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt).windows.map {
+            "\($0.label) \(Int($0.usedPercent))"
+        }
+    }
+
+    @Test func readsExtraUsageWhileItIsOn() throws {
+        let money = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"EUR","exponent":2}"# }
+        #expect(try windows(extra: #""spend":{"enabled":true,"used":\#(money(1000)),"limit":\#(money(4000))}"#) == ["Week 100", "Extra usage month 25"])
+        #expect(try windows(extra: #""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#) == ["Week 100", "Extra usage month 75"])
+        #expect(try windows(extra: #""spend":{"enabled":false,"used":\#(money(0)),"limit":\#(money(4250))}"#) == ["Week 100"])
+    }
+
+    @Test func keepsTheLimitsWhenExtraUsageChangesShape() throws {
+        #expect(try windows(extra: #""spend":{"enabled":"yes"}"#) == ["Week 100"])
+    }
+
+    @Test func skipsOtherLines() throws {
+        #expect(try answer(#"{"type":"system","subtype":"init"}"#) == nil)
+        #expect(try answer(#"{"type":"control_response","response":{"subtype":"success","request_id":"init","response":{}}}"#) == nil)
+        #expect(try answer("not json") == nil)
+    }
+
+    @Test func failsOnARefusedRequest() {
+        #expect(throws: ProbeError.noLimits) {
+            try answer(#"{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"nope"}}"#)
+        }
+    }
+
+    @Test func failsWithoutLimits() throws {
+        let usage = try #require(
+            try answer(#"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":false}}}"#))
+        #expect(throws: ProbeError.noLimits) { try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: .now) }
+    }
+
+    @Test func sendsOnlyControlRequests() throws {
+        for line in ClaudeProbe.input {
+            let object = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            #expect(object["type"] as? String == "control_request")
+        }
+    }
+
+    @Test func runsNoHookAndWritesNoSession() {
+        let arguments = ClaudeProbe.arguments(managedMCP: false)
+        #expect(arguments.contains(#"{"disableAllHooks":true}"#))
+        #expect(arguments.contains("--no-session-persistence"))
+    }
+
+    @Test func turnsOffTelemetryAndErrorReporting() {
+        #expect(ClaudeProbe.environment["DISABLE_TELEMETRY"] == "1")
+        #expect(ClaudeProbe.environment["DISABLE_ERROR_REPORTING"] == "1")
+    }
+
+    @Test func leavesOutStrictMCPUnderAManagedConfig() {
+        #expect(ClaudeProbe.arguments(managedMCP: false).contains("--strict-mcp-config"))
+        #expect(!ClaudeProbe.arguments(managedMCP: true).contains("--strict-mcp-config"))
+    }
+
+    @Test(arguments: [
+        ("default_claude_max_20x", "Max 20x"), ("default_claude_max_5x", "Max 5x"), ("default_claude_pro", "Pro"), ("enterprise_custom", nil),
+    ])
+    func namesThePlanByItsTier(tier: String, plan: String?) {
+        #expect(ClaudeConfig.Account(accountUuid: "u", organizationUuid: nil, emailAddress: nil, organizationRateLimitTier: tier).plan == plan)
+    }
+}

@@ -14,8 +14,7 @@ struct LiveTests {
             print("\(account.provider.displayName) · \(account.plan ?? "?") · \(account.name): \(windows)")
         }
         for tool in snapshot.tools { print("\(tool.provider.displayName): \(tool.state)") }
-        let problems = snapshot.tools.filter { $0.hasFailure || $0.state == .missingCLI }
-        #expect(problems.isEmpty)
+        #expect(snapshot.tools.filter(\.hasFailure).isEmpty)
         #expect(!snapshot.accounts.isEmpty)
     }
 }

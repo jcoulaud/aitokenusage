@@ -1,27 +1,26 @@
 import Foundation
 
 /// Reads a Grok account's limits from `grok agent stdio`, the Agent Client
-/// Protocol server of xAI's Grok CLI. It signs in with the CLI's cached
-/// login, then asks `_x.ai/account/usage`, or `_x.ai/billing` on builds
-/// without it. Neither runs a model.
+/// Protocol server of xAI's Grok CLI, with the login the CLI already holds:
+/// it asks `_x.ai/account/usage`, or `_x.ai/billing` on builds without it.
+/// Neither runs a model, and the probe never asks the CLI to sign in.
 enum GrokProbe {
     static let arguments = ["agent", "stdio"]
+
+    /// The ids of the requests, which their answers carry.
+    enum Request: Int {
+        case initialize = 1, usage, billing
+    }
+
     static let input = [
-        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}"#,
-        #"{"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"cached_token"}}"#,
-        #"{"jsonrpc":"2.0","id":3,"method":"_x.ai/account/usage","params":{}}"#,
-        #"{"jsonrpc":"2.0","id":4,"method":"_x.ai/billing","params":{}}"#,
+        #"{"jsonrpc":"2.0","id":\#(Request.initialize.rawValue),"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}"#,
+        #"{"jsonrpc":"2.0","id":\#(Request.usage.rawValue),"method":"_x.ai/account/usage","params":{}}"#,
+        #"{"jsonrpc":"2.0","id":\#(Request.billing.rawValue),"method":"_x.ai/billing","params":{}}"#,
     ]
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         let command = try context.command(for: folder, arguments: arguments, input: input)
-        let reading = try await CLIProcess.withTimeout(context.timeout) {
-            var exchange = Exchange()
-            for try await line in CLIProcess.lines(of: command) {
-                if let reading = try exchange.take(line) { return reading }
-            }
-            throw CLIError.noAnswer
-        }
+        let reading = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Exchange())
         return try accountUsage(reading, folder: folder, checkedAt: .now)
     }
 
@@ -30,40 +29,44 @@ enum GrokProbe {
         case billing(Billing)
     }
 
-    /// The CLI's answers, line by line, until one holds the reading.
-    struct Exchange {
-        /// JSON-RPC's "method not found": a build older than `_x.ai/account/usage`.
-        static let methodNotFound = -32601
+    /// The answers to the usage and billing requests, in either order. The
+    /// billing answer counts only on a build without account usage.
+    struct Exchange: AnswerParser {
+        /// The Agent Client Protocol's "authentication required" error code.
+        static let authenticationRequired = -32000
+        private let decoder = JSONDecoder()
+        private var usage: Result<Reading, ProbeError>?
+        private var billing: Result<Reading, ProbeError>?
         private var isLegacy = false
 
         mutating func take(_ line: Data) throws -> Reading? {
-            let decoder = JSONDecoder()
-            guard let response = try? decoder.decode(Envelope.self, from: line), let id = response.id else { return nil }
-            switch id {
-            case 2:
-                // A failed sign-in other than a missing login leaves the usage request to tell.
-                if let error = response.error, Self.failure(error) == .notSignedIn { throw ProbeError.notSignedIn }
-            case 3:
-                if let error = response.error {
-                    guard error.code == Self.methodNotFound else { throw Self.failure(error) }
+            guard let response = try? decoder.decode(JSONRPCEnvelope.self, from: line) else { return nil }
+            switch response.id.flatMap(Request.init) {
+            case .usage:
+                if let error = response.error, error.code == JSONRPCEnvelope.methodNotFound {
                     isLegacy = true
                 } else {
-                    guard let usage = try? decoder.decode(Response<PlanUsage>.self, from: line).result else { throw ProbeError.noLimits }
-                    return .usage(usage)
+                    usage = reply(response, line: line, Reading.usage)
                 }
-            case 4 where isLegacy:
-                if let error = response.error { throw Self.failure(error) }
-                guard let billing = try? decoder.decode(Response<Billing>.self, from: line).result else { throw ProbeError.noLimits }
-                return .billing(billing)
-            default: break
+            case .billing:
+                billing = reply(response, line: line, Reading.billing)
+            case .initialize, nil:
+                break
             }
-            return nil
+            guard let result = isLegacy ? billing : usage else { return nil }
+            return try result.get()
         }
 
-        /// -32000 is the protocol's "authentication required".
-        static func failure(_ error: Failure) -> ProbeError {
+        /// The reading in `line`, or why it holds none.
+        private func reply<Value: Decodable>(_ response: JSONRPCEnvelope, line: Data, _ reading: (Value) -> Reading) -> Result<Reading, ProbeError> {
+            if let error = response.error { return .failure(Self.failure(error)) }
+            guard let value = (try? decoder.decode(JSONRPCResponse<Value>.self, from: line))?.result else { return .failure(.noLimits) }
+            return .success(reading(value))
+        }
+
+        static func failure(_ error: JSONRPCEnvelope.Failure) -> ProbeError {
             let message = error.message.lowercased()
-            return error.code == -32000 || message.contains("authentication required") || message.contains("grok login")
+            return error.code == authenticationRequired || message.contains("authentication required") || message.contains("grok login")
                 ? .notSignedIn : .noLimits
         }
     }
@@ -81,33 +84,32 @@ enum GrokProbe {
 
     /// The plan's window. An API-key login has no plan limits, so it counts
     /// as signed out of a plan.
-    static func window(of reading: PlanUsage) throws -> UsageWindow {
-        if reading.kind == "apiKey" { throw ProbeError.notSignedIn }
-        guard reading.kind == "planUsage" || reading.kind == "ok", let usage = reading.usage else { throw ProbeError.noLimits }
+    static func window(of plan: PlanUsage) throws -> UsageWindow {
+        if plan.kind == "apiKey" { throw ProbeError.notSignedIn }
+        guard plan.kind == "planUsage" || plan.kind == "ok", let usage = plan.usage else { throw ProbeError.noLimits }
         let onDemand = usage.onDemand ?? usage.payAsYouGo
-        let onDemandPercent = both(onDemand?.usedCents, onDemand?.limitCents).flatMap { $1 > 0 ? $0 / $1 * 100 : nil }
-        guard let percent = usage.usedPercent ?? onDemandPercent else { throw ProbeError.noLimits }
+        guard let used = usage.usedPercent ?? percent(onDemand?.usedCents, of: onDemand?.limitCents) else { throw ProbeError.noLimits }
         let kind: UsageWindow.Kind =
             switch usage.period?.lowercased() {
             case "weekly": .weekly
             case "daily": .session
             default: .monthly
             }
-        let resetsAt = usage.resetsAtMs.map { Date(timeIntervalSince1970: $0 / 1000) } ?? usage.resetsAt?.date
-        return UsageWindow(id: "credits", kind: kind, usedPercent: percent, resetsAt: resetsAt, duration: kind == .session ? 24 * 3600 : nil)
+        let resetsAt = usage.resetsAtMs.flatMap { Timestamp.date(seconds: $0 / 1000) } ?? usage.resetsAt?.date
+        return UsageWindow(id: "credits", kind: kind, usedPercent: used, resetsAt: resetsAt, duration: kind == .session ? 24 * 3600 : nil)
     }
 
-    /// The credits of the current period. A period without a percent is
-    /// unused so far, as grok.com reads it.
+    /// The credits of the current period, from the share grok.com shows or
+    /// the on-demand spend against its cap.
     static func window(of billing: Billing) throws -> UsageWindow {
-        guard let config = billing.config, let period = config.currentPeriod else { throw ProbeError.noLimits }
-        let start = period.start?.date
+        guard let config = billing.config, let period = config.currentPeriod,
+            let used = config.creditUsagePercent ?? percent(config.onDemandUsed?.val, of: config.onDemandCap?.val)
+        else { throw ProbeError.noLimits }
         let end = period.end?.date ?? config.billingPeriodEnd?.date
-        let duration = both(start, end).map { $1.timeIntervalSince($0) }
-        let kind: UsageWindow.Kind =
-            period.type?.contains("MONTH") == true || duration.map { $0 > 8 * 24 * 3600 } == true ? .monthly : .weekly
-        let onDemand = both(config.onDemandUsed?.val, config.onDemandCap?.val).flatMap { $1 > 0 ? $0 / $1 * 100 : nil }
-        return UsageWindow(id: "credits", kind: kind, usedPercent: config.creditUsagePercent ?? onDemand ?? 0, resetsAt: end, duration: duration)
+        var duration: TimeInterval?
+        if let start = period.start?.date, let end { duration = end.timeIntervalSince(start) }
+        let kind: UsageWindow.Kind = period.type?.contains("MONTH") == true || duration.map { $0 > 8 * 24 * 3600 } == true ? .monthly : .weekly
+        return UsageWindow(id: "credits", kind: kind, usedPercent: used, resetsAt: end, duration: duration)
     }
 
     /// "SuperGrok Heavy" from a tier such as `SUBSCRIPTION_TIER_SUPER_GROK_HEAVY`, or the tier as sent.
@@ -115,21 +117,6 @@ enum GrokProbe {
         guard tier.uppercased() == tier else { return tier }
         let words = tier.replacing("SUBSCRIPTION_TIER_", with: "").split(separator: "_").map { $0.capitalized }
         return words.joined(separator: " ").replacing("Super Grok", with: "SuperGrok")
-    }
-
-    struct Failure: Decodable {
-        let code: Int?
-        let message: String
-    }
-
-    struct Response<Result: Decodable>: Decodable {
-        let result: Result?
-    }
-
-    /// A response's id and error, whatever its result.
-    struct Envelope: Decodable {
-        let id: Int?
-        let error: Failure?
     }
 
     /// The answer to `_x.ai/account/usage`; older builds put the usage
@@ -188,10 +175,4 @@ enum GrokProbe {
             case subscriptionTier = "subscription_tier"
         }
     }
-}
-
-/// Both values, or nil when either is missing.
-func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
-    guard let a, let b else { return nil }
-    return (a, b)
 }
