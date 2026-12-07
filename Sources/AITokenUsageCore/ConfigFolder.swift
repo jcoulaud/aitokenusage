@@ -74,7 +74,8 @@ public struct ConfigFolder: Hashable, Sendable {
     /// The id of the account signed in to this folder, when known without
     /// the CLI, so a failed read never shows the previous account's limits.
     func accountID(home: URL) -> AccountUsage.ID? {
-        claudeAccount(home: home).map { "\(Provider.claude.rawValue):\($0.id)" }
+        guard provider == .claude else { return nil }
+        return claudeAccount(home: home).map { "\(Provider.claude.rawValue):\($0.id)" }
     }
 
     /// The account Claude Code is signed in to in this folder, from its

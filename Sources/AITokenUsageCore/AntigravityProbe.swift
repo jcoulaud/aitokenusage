@@ -36,11 +36,16 @@ enum AntigravityProbe {
         let windows = (report.command?.data?.groups ?? []).flatMap { group in
             (group.buckets ?? []).compactMap { bucket -> UsageWindow? in
                 guard bucket.disabled != true, let remaining = bucket.remainingFraction else { return nil }
-                let kind: UsageWindow.Kind = bucket.window == "weekly" ? .weekly : bucket.window == "monthly" ? .monthly : .session
+                let (kind, duration): (UsageWindow.Kind, TimeInterval?) =
+                    switch bucket.window {
+                    case "weekly": (.weekly, nil)
+                    case "monthly": (.monthly, nil)
+                    case "daily": (.session, 24 * 3600)
+                    default: (.session, bucket.window == "5h" ? 5 * 3600 : nil)
+                    }
                 return UsageWindow(
-                    id: bucket.id ?? "\(group.name ?? ""):\(bucket.window ?? "")", kind: kind, model: group.name,
-                    usedPercent: (1 - remaining) * 100, resetsAt: bucket.resetTime?.date,
-                    duration: bucket.window == "5h" ? 5 * 3600 : nil)
+                    id: "\(group.name ?? ""):\(bucket.id ?? bucket.window ?? "")", kind: kind, model: group.name,
+                    usedPercent: (1 - remaining) * 100, resetsAt: bucket.resetTime?.date, duration: duration)
             }
         }
         guard !windows.isEmpty else { throw ProbeError.noLimits }

@@ -78,7 +78,7 @@ final class AppModel {
 
     private func refresh() async {
         let snapshot = await reader.read()
-        let previous = accounts.filter { !stale.contains($0.id) }
+        let previous = accounts
         accounts = snapshot.accounts
         stale = snapshot.stale
         missingCLIs = snapshot.missingCLIs
@@ -134,8 +134,10 @@ final class AppModel {
                 maxUsedPercent: Double(preferences.alertMaxUsedPercent))
         }
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
+        // Marked before posting, so a refresh during a permission prompt cannot post it again.
         for alert in due where preferences.sentAlerts[alert.id] == nil {
-            if await Notifier.post(alert) { preferences.sentAlerts[alert.id] = alert.expiresAt }
+            preferences.sentAlerts[alert.id] = alert.expiresAt
+            if await !Notifier.post(alert) { preferences.sentAlerts[alert.id] = nil }
         }
     }
 

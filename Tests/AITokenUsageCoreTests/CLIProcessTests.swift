@@ -20,6 +20,16 @@ import Testing
         #expect(try await collect(shell("printf 'one\\ntwo\\n'")) == ["one", "two"])
     }
 
+    @Test func keepsALastLineWithoutNewline() async throws {
+        #expect(try await collect(shell("printf 'one\\ntwo'")) == ["one", "two"])
+    }
+
+    @Test func closesTheInputWhenAsked() async throws {
+        var command = shell("cat; echo done")
+        command.closesInput = true
+        #expect(try await collect(command) == ["done"])
+    }
+
     @Test func sendsTheInputLines() async throws {
         #expect(try await collect(shell("read a; read b; echo \"$b $a\"", input: ["first", "second"])) == ["second first"])
     }

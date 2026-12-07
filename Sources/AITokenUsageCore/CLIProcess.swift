@@ -54,6 +54,8 @@ public enum CLIProcess {
                             line.append(byte)
                         }
                     }
+                    // The last line may have no newline after it.
+                    if !line.isEmpty { continuation.yield(line) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

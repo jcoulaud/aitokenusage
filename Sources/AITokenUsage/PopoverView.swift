@@ -161,8 +161,8 @@ private struct AccountSection: View {
                 Quiet(text: model).lineLimit(1).truncationMode(.middle).padding(.top, 8)
                 ForEach(account.windows.filter { $0.model == model }) { limit($0, label: $0.period) }
             }
-            ForEach(account.windows.filter { $0.pace(at: now)?.runsOutAt != nil }) { window in
-                if let runsOutAt = window.pace(at: now)?.runsOutAt {
+            ForEach(account.windows.filter { $0.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt != nil }) { window in
+                if let runsOutAt = window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt {
                     Text("At this pace, the \(window.label.lowercased()) runs out \(TimeText.reset(runsOutAt, now: now))")
                         .font(.system(size: 12)).foregroundStyle(Theme.warn).padding(.top, 4)
                 }

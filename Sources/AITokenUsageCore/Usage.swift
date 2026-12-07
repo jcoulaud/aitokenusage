@@ -67,14 +67,15 @@ public struct UsageWindow: Hashable, Codable, Sendable, Identifiable {
     }
 
     /// How far into the window `date` is, and when the limit runs out if use
-    /// goes on at the same pace. Nil without a reset time and length.
-    public func pace(at date: Date) -> Pace? {
+    /// goes on at the pace it had at `measuredAt`, when the percent was read.
+    /// Nil without a reset time and length.
+    public func pace(at date: Date, measuredAt: Date? = nil) -> Pace? {
         guard let resetsAt, let duration, duration > 0, resetsAt > date else { return nil }
         let start = resetsAt.addingTimeInterval(-duration)
         let elapsed = min(max(date.timeIntervalSince(start) / duration, 0), 1)
         // Too early in the window, a forecast is noise.
         guard elapsed >= 0.1, usedPercent > 0, usedPercent < 100 else { return Pace(elapsed: elapsed, runsOutAt: nil) }
-        let runsOutAt = start.addingTimeInterval(date.timeIntervalSince(start) * 100 / usedPercent)
+        let runsOutAt = start.addingTimeInterval((measuredAt ?? date).timeIntervalSince(start) * 100 / usedPercent)
         return Pace(elapsed: elapsed, runsOutAt: runsOutAt < resetsAt ? runsOutAt : nil)
     }
 
