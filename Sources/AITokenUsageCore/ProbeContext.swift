@@ -66,7 +66,7 @@ public struct ProbeContext: Sendable {
             "USER": userName,
         ].merging(extraEnvironment) { $1 }
         // The default folder gets no variable: with one set, Claude Code reads another Keychain item.
-        if !folder.isDefault { environment[folder.provider.folderVariable] = folder.url.path }
+        if !folder.isDefault, let variable = folder.provider.folderVariable { environment[variable] = folder.url.path }
         return CLICommand(executable: executable, arguments: arguments, environment: environment, workingDirectory: workingDirectory, input: input)
     }
 }

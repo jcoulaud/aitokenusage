@@ -207,8 +207,31 @@ enum MenuBarIcon {
             context.addLine(to: CGPoint(x: 4.5, y: 5.5))
             context.move(to: CGPoint(x: 8.5, y: 5.5))
             context.addLine(to: CGPoint(x: 11.5, y: 5.5))
+        case .grok:
+            // A ring crossed by a slash.
+            context.setLineWidth(1.7)
+            context.addEllipse(in: CGRect(x: 2.5, y: 2.5, width: 11, height: 11))
+            context.move(to: CGPoint(x: 1.5, y: 1.5))
+            context.addLine(to: CGPoint(x: 14.5, y: 14.5))
+        case .antigravity:
+            // An arch rising off the ground.
+            context.setLineWidth(1.9)
+            context.setLineJoin(.round)
+            context.move(to: CGPoint(x: 2.5, y: 2.5))
+            context.addCurve(to: CGPoint(x: 13.5, y: 2.5), control1: CGPoint(x: 4, y: 17), control2: CGPoint(x: 12, y: 17))
         }
         context.strokePath()
+    }
+
+    /// The provider's one-color mark alone, for a provider without a logo.
+    static func markImage(_ provider: Provider) -> NSImage {
+        let image = NSImage(size: NSSize(width: markSize, height: markSize), flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            mark(provider, context: context)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     /// A ring filled clockwise from the top to `fraction`, over a faint track.

@@ -43,6 +43,20 @@ import Testing
         #expect(ConfigFolder.all(.codex, in: home).map(\.url.lastPathComponent) == [".codex", ".codex_personal"])
     }
 
+    @Test func findsGrokHomesByTheirLogin() throws {
+        try Data().write(to: try folder(".grok").appending(path: "auth.json"))
+        _ = try folder(".grok-old")
+
+        let folders = ConfigFolder.all(.grok, in: home)
+        #expect(folders.map(\.url.lastPathComponent) == [".grok"])
+        #expect(folders.first?.activityURL?.lastPathComponent == "sessions")
+    }
+
+    @Test func readsAntigravityThroughTheHomeFolder() {
+        #expect(ConfigFolder.all(.antigravity, in: home).map(\.url) == [home])
+        #expect(ConfigFolder.all(.antigravity, in: home).first?.activityURL == nil)
+    }
+
     @Test func countsALinkedFolderOnce() throws {
         let real = try folder(".codex")
         try Data("{}".utf8).write(to: real.appending(path: "auth.json"))

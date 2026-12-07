@@ -78,7 +78,7 @@ struct PopoverView: View {
         if model.lastRefresh == nil { return "Reading your accounts…" }
         if model.hasFailures { return "Couldn't read your limits. The app tries again in a few minutes." }
         if !model.missingCLIs.isEmpty { return "No limits to show until the command is installed." }
-        return "No signed-in Claude Code or Codex account on this Mac yet."
+        return "No signed-in Claude Code, Codex, Grok or Antigravity account on this Mac yet."
     }
 
     /// The time of the last reading, which reads again when clicked, and Quit.
@@ -255,8 +255,10 @@ private struct ProviderMark: View {
 
     var body: some View {
         Group {
-            if let image = NSImage(named: logoName) {
+            if let image = logoName.flatMap(NSImage.init(named:)) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+            } else {
+                Image(nsImage: MenuBarIcon.markImage(provider)).resizable().scaledToFit().foregroundStyle(Theme.brand(provider))
             }
         }
         .frame(width: 13, height: 13)
@@ -265,10 +267,12 @@ private struct ProviderMark: View {
         .accessibilityHidden(true)
     }
 
-    private var logoName: String {
+    /// The bundled logo, nil for a provider drawn with its menu bar mark.
+    private var logoName: String? {
         switch provider {
         case .claude: "claude"
         case .codex: colorScheme == .dark ? "codex-dark" : "codex-light"
+        case .grok, .antigravity: nil
         }
     }
 }

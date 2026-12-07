@@ -162,7 +162,7 @@ final class AppModel {
         let session = statusSession
         let statuses = await withTaskGroup(of: ServiceStatus?.self) { group in
             for provider in Provider.allCases {
-                group.addTask { try? await ServiceStatus.fetch(provider, session: session) }
+                group.addTask { (try? await ServiceStatus.fetch(provider, session: session)) ?? nil }
             }
             var statuses: [ServiceStatus] = []
             for await status in group { if let status { statuses.append(status) } }

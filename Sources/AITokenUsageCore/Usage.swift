@@ -4,16 +4,20 @@ import Foundation
 public enum Provider: String, CaseIterable, Codable, Sendable {
     case claude
     case codex
+    case grok
+    case antigravity
 
     public var displayName: String {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .grok: "Grok"
+        case .antigravity: "Antigravity"
         }
     }
 
     /// The command that runs the provider's CLI.
-    public var executableName: String { rawValue }
+    public var executableName: String { self == .antigravity ? "agy" : rawValue }
 }
 
 /// One limit of a plan, such as the 5-hour session or the weekly cap.

@@ -11,20 +11,26 @@ public struct ConfigFolder: Hashable, Sendable {
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
     public var displayName: String {
         guard !isDefault else { return provider.displayName }
-        let suffix = url.lastPathComponent.dropFirst(provider.folderPrefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        let suffix = url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
         return "\(provider.displayName) · \(suffix)"
     }
 
-    /// The folder the CLI writes session logs to while it works. The app
-    /// watches it to refresh more often during use.
-    public var activityURL: URL {
-        url.appending(path: provider == .claude ? "projects" : "sessions", directoryHint: .isDirectory)
+    /// The folder the CLI writes session logs to while it works, which the
+    /// app watches to refresh more often during use; nil when unknown.
+    public var activityURL: URL? {
+        switch provider {
+        case .claude: url.appending(path: "projects", directoryHint: .isDirectory)
+        case .codex, .grok: url.appending(path: "sessions", directoryHint: .isDirectory)
+        case .antigravity: nil
+        }
     }
 
     /// Every signed-in config folder of the provider in `home`, the default
     /// first, each real folder once.
+    /// A provider with no config folder of its own, such as Antigravity, has
+    /// one account, read through the home folder whenever its CLI is installed.
     public static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
-        let prefix = provider.folderPrefix
+        guard let prefix = provider.folderPrefix else { return [ConfigFolder(provider: provider, url: home, isDefault: true)] }
         let names = (try? fileManager.contentsOfDirectory(atPath: home.path)) ?? []
         var seen = Set<String>()
         return
@@ -51,13 +57,17 @@ public struct ConfigFolder: Hashable, Sendable {
 
     /// Claude Code names its account in `.claude.json`. Codex can keep its
     /// login in the Keychain, so a Codex folder only needs its `auth.json` or
-    /// `config.toml`, and the CLI tells whether it is signed in. Only the
-    /// file's presence is checked, so a folder that merely starts with
-    /// `.codex` never gets a CLI writing its state into it.
+    /// `config.toml`, and the CLI tells whether it is signed in; Grok keeps
+    /// its login in `auth.json`. Only the files' presence is checked, so a
+    /// folder that merely starts with `.codex` never gets a CLI writing its
+    /// state into it.
     private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
-        switch provider {
+        let present = { (names: [String]) in names.contains { fileManager.fileExists(atPath: url.appending(path: $0).path) } }
+        return switch provider {
         case .claude: claudeAccount(home: home) != nil
-        case .codex: ["auth.json", "config.toml"].contains { fileManager.fileExists(atPath: url.appending(path: $0).path) }
+        case .codex: present(["auth.json", "config.toml"])
+        case .grok: present(["auth.json"])
+        case .antigravity: true
         }
     }
 
@@ -104,18 +114,24 @@ struct ClaudeConfig: Decodable {
 }
 
 extension Provider {
-    var folderPrefix: String {
+    /// The name of the default config folder in the home folder, and the
+    /// start of other accounts' folders; nil for a CLI without one.
+    var folderPrefix: String? {
         switch self {
         case .claude: ".claude"
         case .codex: ".codex"
+        case .grok: ".grok"
+        case .antigravity: nil
         }
     }
 
     /// The variable that points the CLI at a config folder other than the default.
-    var folderVariable: String {
+    var folderVariable: String? {
         switch self {
         case .claude: "CLAUDE_CONFIG_DIR"
         case .codex: "CODEX_HOME"
+        case .grok: "GROK_HOME"
+        case .antigravity: nil
         }
     }
 }

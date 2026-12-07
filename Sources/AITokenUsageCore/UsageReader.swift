@@ -55,6 +55,9 @@ public actor UsageReader {
             case .failure(ProbeError.notSignedIn):
                 lastReading[folder.url] = nil
                 continue
+            case .failure(ProbeError.cliNotFound(let provider)) where provider.folderPrefix == nil:
+                // No folder says the tool is used, so a missing CLI only means it is not installed.
+                continue
             case .failure(ProbeError.cliNotFound(let provider)):
                 missingCLIs.insert(provider)
                 isStale = true
@@ -81,6 +84,8 @@ public actor UsageReader {
         switch folder.provider {
         case .claude: try await ClaudeProbe.read(folder, in: context)
         case .codex: try await CodexProbe.read(folder, in: context)
+        case .grok: try await GrokProbe.read(folder, in: context)
+        case .antigravity: try await AntigravityProbe.read(folder, in: context)
         }
     }
 }

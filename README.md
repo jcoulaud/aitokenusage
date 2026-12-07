@@ -1,11 +1,12 @@
 # AI Token Usage
 
-Your Claude Code and Codex plan limits in the macOS menu bar. No sign-in, no
+Your Claude Code, Codex, Grok and Antigravity plan limits in the macOS menu bar. No sign-in, no
 tokens to paste, no telemetry.
 
-It asks the `claude` and `codex` CLIs you already use for their limits, the
-way `/usage` and `/status` show them. Every account you run from its own config
-folder shows too, such as `~/.claude-work` or `~/.codex_personal`.
+It asks the `claude`, `codex`, `grok` and `agy` CLIs you already use for their
+limits, the way their `/usage` and `/status` show them. Every account you run
+from its own config folder shows too, such as `~/.claude-work`,
+`~/.codex_personal` or `~/.grok-work`.
 
 ## Features
 
@@ -30,7 +31,8 @@ folder shows too, such as `~/.claude-work` or `~/.codex_personal`.
 ## Requirements
 
 - macOS 14 or later.
-- Claude Code or Codex, installed and signed in. The app finds them in the
+- Claude Code, Codex, the Grok CLI or the Antigravity CLI (`agy` 1.1.11 or
+  later), installed and signed in. The app finds them in the
   usual install folders: Homebrew, npm, Bun, Volta, mise, asdf, fnm and nvm.
 
 ## Build and run
@@ -52,7 +54,9 @@ identity; by default the bundle is signed ad hoc.
   `get_usage` control request with hooks, MCP servers and session files off
   (under an administrator's `managed-mcp.json`, only the managed servers).
   The Codex probe calls `account/read` and `account/rateLimits/read` on
-  `codex app-server`. Neither runs a model.
+  `codex app-server`. The Grok probe calls `_x.ai/billing` on
+  `grok agent stdio`, and the Antigravity probe runs `agy -p /usage`, its
+  usage report, with sign-in in a browser blocked. None runs a model.
 - **Contained probes.** Each CLI starts with no shell, in an empty folder, with
   only `HOME`, `PATH`, `USER` and its config folder variable, in a process
   group of its own that stops after 20 seconds at most.

@@ -24,8 +24,9 @@ final class ActivityMonitor {
         guard folders != self.folders else { return }
         stop()
         self.folders = folders
-        logPrefixes = folders.map { $0.activityURL.resolvingSymlinksInPath().path + "/" }
-        let paths = folders.map { $0.url.resolvingSymlinksInPath().path }
+        let watched = folders.filter { $0.activityURL != nil }
+        logPrefixes = watched.compactMap { $0.activityURL?.resolvingSymlinksInPath().path }.map { $0 + "/" }
+        let paths = watched.map { $0.url.resolvingSymlinksInPath().path }
         guard !paths.isEmpty else { return }
 
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)

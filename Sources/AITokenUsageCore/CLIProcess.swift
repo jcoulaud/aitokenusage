@@ -9,6 +9,9 @@ public struct CLICommand: Sendable {
     public var environment: [String: String]
     public var workingDirectory: URL
     public var input: [String]
+    /// Closes stdin after the input, for a CLI that reads it to the end
+    /// before it answers.
+    public var closesInput = false
 }
 
 public enum CLIError: Error, Equatable {
@@ -128,6 +131,7 @@ private final class SpawnedProcess: Sendable {
         self.input = FileHandle(fileDescriptor: stdin[1], closeOnDealloc: true)
         self.output = FileHandle(fileDescriptor: stdout[0], closeOnDealloc: true)
         try? input.write(contentsOf: Data(command.input.map { $0 + "\n" }.joined().utf8))
+        if command.closesInput { try? input.close() }
     }
 
     /// Asks the group to stop, kills what is left after 2 seconds, and reaps the child.

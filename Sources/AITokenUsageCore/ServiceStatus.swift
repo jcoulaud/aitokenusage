@@ -13,17 +13,19 @@ public struct ServiceStatus: Hashable, Sendable {
     /// Such as "Partial System Outage".
     public let summary: String
 
-    public var page: URL { provider.statusPage }
+    public let page: URL
 
     /// Reads the status page's summary. It sends no cookie and no credential.
-    public static func fetch(_ provider: Provider, session: URLSession) async throws -> ServiceStatus {
-        let (data, response) = try await session.data(from: provider.statusPage.appending(path: "api/v2/status.json"))
+    /// Nil for a provider without a Statuspage page.
+    public static func fetch(_ provider: Provider, session: URLSession) async throws -> ServiceStatus? {
+        guard let page = provider.statusPage else { return nil }
+        let (data, response) = try await session.data(from: page.appending(path: "api/v2/status.json"))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return try parse(data, provider: provider)
+        return try parse(data, provider: provider, page: page)
     }
 
     /// A Statuspage `status.json` answer.
-    static func parse(_ data: Data, provider: Provider) throws -> ServiceStatus {
+    static func parse(_ data: Data, provider: Provider, page: URL) throws -> ServiceStatus {
         struct Answer: Decodable {
             struct Status: Decodable {
                 let indicator: String
@@ -40,15 +42,17 @@ public struct ServiceStatus: Hashable, Sendable {
             case "major", "critical": .major
             default: .minor
             }
-        return ServiceStatus(provider: provider, severity: severity, summary: status.description)
+        return ServiceStatus(provider: provider, severity: severity, summary: status.description, page: page)
     }
 }
 
 extension Provider {
-    public var statusPage: URL {
+    /// The provider's Statuspage page, nil for those without one.
+    public var statusPage: URL? {
         switch self {
-        case .claude: URL(string: "https://status.claude.com")!
-        case .codex: URL(string: "https://status.openai.com")!
+        case .claude: URL(string: "https://status.claude.com")
+        case .codex: URL(string: "https://status.openai.com")
+        case .grok, .antigravity: nil
         }
     }
 }

@@ -114,7 +114,7 @@ private func account(_ id: String, _ windows: [(UsageWindow.Kind, Double, TimeIn
     @Test(arguments: [("none", ServiceStatus.Severity.operational), ("minor", .minor), ("major", .major), ("critical", .major), ("maintenance", .maintenance)])
     func readsTheIndicator(indicator: String, severity: ServiceStatus.Severity) throws {
         let data = Data(#"{"page":{"id":"x"},"status":{"indicator":"\#(indicator)","description":"Something"}}"#.utf8)
-        let status = try ServiceStatus.parse(data, provider: .claude)
+        let status = try ServiceStatus.parse(data, provider: .claude, page: URL(string: "https://status.claude.com")!)
         #expect(status.severity == severity)
         #expect(status.summary == "Something")
     }
