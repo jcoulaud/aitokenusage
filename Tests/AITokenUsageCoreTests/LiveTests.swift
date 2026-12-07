@@ -13,8 +13,9 @@ struct LiveTests {
             let windows = account.windows.map { "\($0.label) \(Int($0.usedPercent))%" }.joined(separator: ", ")
             print("\(account.provider.displayName) · \(account.plan ?? "?") · \(account.name): \(windows)")
         }
-        #expect(snapshot.failures == 0)
-        #expect(snapshot.missingCLIs.isEmpty)
+        for tool in snapshot.tools { print("\(tool.provider.displayName): \(tool.state)") }
+        let problems = snapshot.tools.filter { $0.hasFailure || $0.state == .missingCLI }
+        #expect(problems.isEmpty)
         #expect(!snapshot.accounts.isEmpty)
     }
 }

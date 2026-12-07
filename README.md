@@ -25,6 +25,10 @@ from its own config folder shows too, such as `~/.claude-work`,
   resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
   popover. Open the popover from any app with a shortcut such as ⌥⌘U.
+- **Tools at a glance.** Settings lists each supported tool: ready, signed
+  out (with the command to sign in), not installed or too old (with its
+  install page), or failing (with the reason). Turn a tool off and its CLI
+  never starts. The popover shows the tools that need a step from you.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
   incident, with a link to the status page.
 

@@ -75,4 +75,6 @@ public enum ProbeError: Error, Equatable {
     case cliNotFound(Provider)
     case notSignedIn
     case noLimits
+    /// The installed version, too old to read usage safely.
+    case tooOld(String)
 }

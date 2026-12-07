@@ -30,6 +30,19 @@ struct SettingsView: View {
                     ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
                 }
             }
+            Section {
+                ToolsView(model: model)
+            } header: {
+                Text("Tools")
+            } footer: {
+                if !model.otherTools.isEmpty {
+                    Text(
+                        "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
+                            + "The app can't show their limits without reading your login, which it never does."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             Section("Notifications") {
                 Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
                 Picker("At", selection: $preferences.nearLimitPercent) {

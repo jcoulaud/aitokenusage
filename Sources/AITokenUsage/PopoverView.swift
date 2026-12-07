@@ -11,14 +11,13 @@ struct PopoverView: View {
             VStack(alignment: .leading, spacing: 8) {
                 header
                 ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
-                ForEach(model.missingCLIs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { provider in
-                    Tile {
-                        Text("Found a \(provider.displayName) folder, but not the `\(provider.executableName)` command.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.ink2)
+                accounts(now: timeline.date)
+                // Tools that need a step from the person, such as signing in.
+                if model.tools.contains(where: \.needsAttention) {
+                    Tile(vertical: 10) {
+                        VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, showsSwitches: false, include: \.needsAttention) }
                     }
                 }
-                accounts(now: timeline.date)
                 footer(now: timeline.date)
             }
             .padding(16)
@@ -49,10 +48,15 @@ struct PopoverView: View {
     @ViewBuilder private func accounts(now: Date) -> some View {
         if model.accounts.isEmpty {
             Tile {
-                Text(emptyText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.ink2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(emptyText)
+                    if model.lastRefresh != nil, !model.tools.contains(where: \.needsAttention) {
+                        Button("Open Settings", action: openSettings).buttonStyle(.link)
+                    }
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.ink2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             // Scrolls only when the accounts would not fit on the screen.
@@ -76,9 +80,8 @@ struct PopoverView: View {
 
     private var emptyText: String {
         if model.lastRefresh == nil { return "Reading your accounts…" }
-        if model.hasFailures { return "Couldn't read your limits. The app tries again in a few minutes." }
-        if !model.missingCLIs.isEmpty { return "No limits to show until the command is installed." }
-        return "No signed-in Claude Code, Codex, Grok or Antigravity account on this Mac yet."
+        if model.tools.contains(where: \.needsAttention) { return "No limits to show yet. Each tool below needs a step first." }
+        return "No AI tool found. AI Token Usage shows the limits of Claude Code, Codex, Grok and Antigravity once one is installed."
     }
 
     /// The time of the last reading, which reads again when clicked, and Quit.
@@ -249,7 +252,8 @@ private struct Bar: View {
     }
 }
 
-private struct ProviderMark: View {
+/// A provider's logo on its tinted tile.
+struct ProviderMark: View {
     let provider: Provider
     @Environment(\.colorScheme) private var colorScheme
 

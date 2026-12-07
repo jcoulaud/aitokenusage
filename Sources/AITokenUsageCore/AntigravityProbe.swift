@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Reads Google Antigravity's limits with `agy -p /usage --output-format
 /// json`, the usage report of its CLI, which runs no model.
@@ -6,6 +7,11 @@ enum AntigravityProbe {
     static let arguments = ["-p", "/usage", "--output-format", "json"]
     /// It starts a language server first, so it answers slower than the others.
     static let timeout = Duration.seconds(60)
+    /// The first version with a usage report. An older `agy` could take
+    /// `/usage` for a prompt and run a model, so it is never asked.
+    static let minimumVersion = [1, 1, 11]
+    /// The versions already read, by executable path and modification time.
+    private static let versions = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         // An expired login makes `agy` open a browser to sign in. Launchers
@@ -19,6 +25,7 @@ enum AntigravityProbe {
                 "PATH": ([launchers] + context.searchPath).map(\.path).joined(separator: ":"),
             ], input: [])
         command.closesInput = true
+        try await checkVersion(command)
         let report = command
         let output = try await CLIProcess.withTimeout(max(context.timeout, timeout)) {
             var output = Data()
@@ -26,6 +33,34 @@ enum AntigravityProbe {
             return output
         }
         return try accountUsage(output, folder: folder, checkedAt: .now)
+    }
+
+    /// Throws `ProbeError.tooOld` unless the CLI reports a version with the usage report.
+    private static func checkVersion(_ command: CLICommand) async throws {
+        let modified = (try? FileManager.default.attributesOfItem(atPath: command.executable.path)[.modificationDate] as? Date) ?? .distantPast
+        let key = "\(command.executable.path)|\(modified.timeIntervalSince1970)"
+        var text = versions.withLock { $0[key] }
+        if text == nil {
+            var asked = command
+            asked.arguments = ["--version"]
+            let versionCommand = asked
+            let output = try await CLIProcess.withTimeout(.seconds(10)) {
+                var output = ""
+                for try await line in CLIProcess.lines(of: versionCommand) { output += String(decoding: line, as: UTF8.self) + "\n" }
+                return output
+            }
+            text = output
+            versions.withLock { $0[key] = output }
+        }
+        guard let version = version(in: text ?? ""), !version.lexicographicallyPrecedes(minimumVersion) else {
+            throw ProbeError.tooOld(version(in: text ?? "").map { $0.map(String.init).joined(separator: ".") } ?? "unknown")
+        }
+    }
+
+    /// The first `major.minor.patch` in `text`.
+    static func version(in text: String) -> [Int]? {
+        guard let match = text.firstMatch(of: /(\d+)\.(\d+)\.(\d+)/) else { return nil }
+        return [match.1, match.2, match.3].compactMap { Int($0) }
     }
 
     /// The report's buckets, each a window named after its group of models,

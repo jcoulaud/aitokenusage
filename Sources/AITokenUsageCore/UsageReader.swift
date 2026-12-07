@@ -5,10 +5,10 @@ public struct UsageSnapshot: Sendable {
     public let accounts: [AccountUsage]
     /// The accounts whose probe failed this time and show their last reading.
     public let stale: Set<AccountUsage.ID>
-    /// The providers with a signed-in folder but no CLI on the search path.
-    public let missingCLIs: Set<Provider>
-    /// The signed-in folders whose probe failed this time.
-    public let failures: Int
+    /// Every supported tool's status, in `Provider` order.
+    public let tools: [ToolStatus]
+    /// The AI tools on this Mac whose limits the app cannot show.
+    public let otherTools: [OtherTool]
     /// The folders read, whose session logs show when a CLI is in use.
     public let folders: [ConfigFolder]
 }
@@ -22,11 +22,13 @@ public actor UsageReader {
         self.context = context
     }
 
-    /// Probes every config folder at once. A folder whose probe fails keeps
-    /// its last reading, and one found signed out loses it. Two folders
-    /// signed in to one account show it once, a fresh reading over a stale one.
-    public func read() async -> UsageSnapshot {
-        let folders = Provider.allCases.flatMap { ConfigFolder.all($0, in: context.home) }
+    /// Probes every config folder of the providers that are not `off` at
+    /// once. A folder whose probe fails keeps its last reading, and one found
+    /// signed out loses it. Two folders signed in to one account show it
+    /// once, a fresh reading over a stale one.
+    public func read(off: Set<Provider> = []) async -> UsageSnapshot {
+        let providers = Provider.allCases.filter { !off.contains($0) }
+        let folders = providers.flatMap { ConfigFolder.all($0, in: context.home) }
         let context = context
         let results = await withTaskGroup(of: (URL, Result<AccountUsage, any Error>).self) { group in
             for folder in folders {
@@ -44,8 +46,6 @@ public actor UsageReader {
         lastReading = lastReading.filter { url, _ in folders.contains { $0.url == url } }
         var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
         var order: [AccountUsage.ID] = []
-        var missingCLIs = Set<Provider>()
-        var failures = 0
         for folder in folders {
             let isStale: Bool
             switch results[folder.url] {
@@ -55,14 +55,11 @@ public actor UsageReader {
             case .failure(ProbeError.notSignedIn):
                 lastReading[folder.url] = nil
                 continue
-            case .failure(ProbeError.cliNotFound(let provider)) where provider.folderPrefix == nil:
-                // No folder says the tool is used, so a missing CLI only means it is not installed.
+            case .failure(ProbeError.cliNotFound) where folder.provider.folderPrefix == nil:
                 continue
-            case .failure(ProbeError.cliNotFound(let provider)):
-                missingCLIs.insert(provider)
+            case .failure(ProbeError.cliNotFound):
                 isStale = true
             default:
-                failures += 1
                 isStale = true
                 // The folder signed in to another account since its last reading.
                 if let current = folder.accountID(home: context.home), lastReading[folder.url]?.id != current { lastReading[folder.url] = nil }
@@ -75,9 +72,18 @@ public actor UsageReader {
                 order.append(usage.id)
             }
         }
+        let accounts = order.compactMap { shown[$0]?.usage }
+        let tools = Provider.allCases.map { provider in
+            off.contains(provider)
+                ? ToolStatus(provider: provider, state: .off)
+                : ToolStatus.from(
+                    provider, folders: folders.filter { $0.provider == provider }, results: results,
+                    accounts: accounts.count { $0.provider == provider },
+                    isInstalled: context.executable(provider.executableName) != nil)
+        }
         return UsageSnapshot(
-            accounts: order.compactMap { shown[$0]?.usage }, stale: Set(order.filter { shown[$0]?.isStale == true }),
-            missingCLIs: missingCLIs, failures: failures, folders: folders)
+            accounts: accounts, stale: Set(order.filter { shown[$0]?.isStale == true }), tools: tools,
+            otherTools: OtherTool.installed(in: context), folders: folders)
     }
 
     private static func probe(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {

@@ -55,14 +55,49 @@ import Testing
 
         let snapshot = await reader().read()
         #expect(snapshot.accounts.map(\.provider) == [.claude])
-        #expect(snapshot.failures == 0)
+        #expect(snapshot.tools.map(\.state) == [.ready(accounts: 1, problem: nil), .signedOut, .notInstalled, .notInstalled])
         #expect(snapshot.stale.isEmpty)
+    }
+
+    @Test func startsNoCLIOfAToolTurnedOff() async throws {
+        try installClaude()
+        let snapshot = await reader().read(off: [.claude])
+        #expect(snapshot.accounts.isEmpty)
+        #expect(snapshot.tools.first?.state == .off)
+    }
+
+    /// A fake `agy` that prints `version`, and leaves a mark when asked for its report.
+    private func installAgy(version: String) throws {
+        let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
+        let script = """
+            #!/bin/sh
+            [ "$1" = "--version" ] && { echo "agy \(version)"; exit 0; }
+            touch "$HOME/asked"
+            printf '%s' '\(report)'
+            """
+        let file = bin.appending(path: "agy")
+        try Data(script.utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+    }
+
+    @Test func neverAsksAnOldAntigravityForItsReport() async throws {
+        try installAgy(version: "1.1.9")
+        let snapshot = await reader().read()
+        #expect(snapshot.tools.last?.state == .tooOld(version: "1.1.9"))
+        #expect(!FileManager.default.fileExists(atPath: home.appending(path: "asked").path))
+    }
+
+    @Test func readsAntigravityFromItsReport() async throws {
+        try installAgy(version: "1.2.0")
+        let snapshot = await reader().read()
+        #expect(snapshot.tools.last?.state == .ready(accounts: 1, problem: nil))
+        #expect(snapshot.accounts.first?.windows.map(\.usedPercent) == [50])
     }
 
     @Test func reportsAMissingCLI() async {
         let snapshot = await reader().read()
         #expect(snapshot.accounts.isEmpty)
-        #expect(snapshot.missingCLIs == [.claude])
+        #expect(snapshot.tools.first?.state == .missingCLI)
     }
 
     @Test func showsOneAccountForTwoFolders() async throws {
@@ -93,6 +128,6 @@ import Testing
         let snapshot = await reader.read()
         #expect(snapshot.accounts.count == 1)
         #expect(snapshot.stale == ["claude:user:org"])
-        #expect(snapshot.failures == 2)
+        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: "it ended without an answer"))
     }
 }

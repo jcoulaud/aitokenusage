@@ -8,9 +8,10 @@ import Observation
 final class AppModel {
     private(set) var accounts: [AccountUsage] = []
     private(set) var stale: Set<AccountUsage.ID> = []
-    private(set) var missingCLIs: Set<Provider> = []
-    /// True when a signed-in folder could not be read this time.
-    private(set) var hasFailures = false
+    /// Every supported tool's status, from the last refresh.
+    private(set) var tools: [ToolStatus] = []
+    /// The AI tools on this Mac whose limits the app cannot show.
+    private(set) var otherTools: [OtherTool] = []
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
@@ -77,13 +78,13 @@ final class AppModel {
     }
 
     private func refresh() async {
-        let snapshot = await reader.read()
+        let snapshot = await reader.read(off: preferences.offTools)
         let previous = accounts
         accounts = snapshot.accounts
         stale = snapshot.stale
-        missingCLIs = snapshot.missingCLIs
-        hasFailures = snapshot.failures > 0
-        failedRefreshes = hasFailures ? failedRefreshes + 1 : 0
+        tools = snapshot.tools
+        otherTools = snapshot.otherTools
+        failedRefreshes = tools.contains(where: \.hasFailure) ? failedRefreshes + 1 : 0
         let now = Date.now
         lastRefresh = now
         isRefreshing = false

@@ -1,3 +1,4 @@
+import AITokenUsageCore
 import Foundation
 import Observation
 
@@ -41,6 +42,8 @@ final class Preferences {
     /// The percent used that counts as near the limit, for its alert and the reset alert.
     var nearLimitPercent: Int { didSet { defaults.set(nearLimitPercent, forKey: Key.nearLimitPercent) } }
     var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
+    /// The tools turned off, whose CLIs never start.
+    var offTools: Set<Provider> { didSet { defaults.set(offTools.map(\.rawValue).sorted(), forKey: Key.offTools) } }
     var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
     var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
     var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
@@ -69,6 +72,7 @@ final class Preferences {
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
         resetAlerts = defaults.bool(forKey: Key.resetAlerts)
+        offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
         alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
         alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
@@ -84,6 +88,7 @@ final class Preferences {
         static let nearLimitAlerts = "nearLimitAlerts"
         static let nearLimitPercent = "nearLimitPercent"
         static let resetAlerts = "resetAlerts"
+        static let offTools = "offTools"
         static let unusedQuotaAlerts = "unusedQuotaAlerts"
         static let alertHoursBeforeReset = "alertHoursBeforeReset"
         static let alertMaxUsedPercent = "alertMaxUsedPercent"

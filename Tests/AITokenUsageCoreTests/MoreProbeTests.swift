@@ -62,6 +62,11 @@ import Testing
         #expect(usage.windows[1].duration == 18_000)
     }
 
+    @Test func readsTheVersion() {
+        #expect(AntigravityProbe.version(in: "agy version 1.2.3 (abc)\n") == [1, 2, 3])
+        #expect(AntigravityProbe.version(in: "unknown") == nil)
+    }
+
     @Test func tellsASignedOutCLI() {
         let failed = Data(#"{"status":"ERROR","response":"Sign in to continue"}"#.utf8)
         #expect(throws: ProbeError.notSignedIn) { try AntigravityProbe.accountUsage(failed, folder: Self.folder, checkedAt: .now) }

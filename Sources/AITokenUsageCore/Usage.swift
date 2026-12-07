@@ -187,3 +187,25 @@ struct Timestamp: Decodable {
         }
     }
 }
+
+extension Provider {
+    /// The command that signs in to the CLI, run in Terminal.
+    public var signInCommand: String {
+        switch self {
+        case .claude: "claude /login"
+        case .codex: "codex login"
+        case .grok: "grok login"
+        case .antigravity: "agy"
+        }
+    }
+
+    /// The official page that tells how to install or update the CLI.
+    public var installPage: URL {
+        switch self {
+        case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
+        case .codex: URL(string: "https://developers.openai.com/codex/cli")!
+        case .grok: URL(string: "https://grok.com/build")!
+        case .antigravity: URL(string: "https://antigravity.google/docs/cli")!
+        }
+    }
+}
