@@ -17,10 +17,11 @@ plist SUPublicEDKey >/dev/null || {
   echo "Resources/Info.plist has no SUPublicEDKey. See \"Releasing\" in README.md." >&2
   exit 1
 }
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   echo "Commit your changes first: the release tags the commit it was built from." >&2
   exit 1
 fi
+commit="$(git rev-parse HEAD)"
 version="$(plist CFBundleShortVersionString)"
 tag="v$version"
 if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
@@ -59,6 +60,11 @@ grep "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature='
   exit 1
 }
 
+if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+  echo "The checkout changed during the release. Run it again." >&2
+  exit 1
+fi
+
 echo
 echo "Ready in $assets. To publish $tag:"
-echo "  gh release create $tag $dmg $assets/appcast.xml --target $(git rev-parse HEAD) --title \"$version\" --generate-notes"
+echo "  gh release create $tag $dmg $assets/appcast.xml --target $commit --title \"$version\" --generate-notes"
