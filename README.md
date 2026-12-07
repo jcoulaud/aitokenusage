@@ -17,7 +17,7 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
   while it is on. Right-click the item for
-  Refresh, Settings and Quit.
+  Refresh, Settings, Check for Updates and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
   after a limit in use resets.

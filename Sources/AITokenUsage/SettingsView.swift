@@ -219,10 +219,13 @@ private struct NotificationsPane: View {
 private struct AboutPane: View {
     let updater: SPUUpdater
     @State private var checksAutomatically: Bool
+    /// Off while a check runs, and when the updater could not start.
+    @State private var canCheck: Bool
 
     init(updater: SPUUpdater) {
         self.updater = updater
         checksAutomatically = updater.automaticallyChecksForUpdates
+        canCheck = updater.canCheckForUpdates
     }
 
     var body: some View {
@@ -234,6 +237,8 @@ private struct AboutPane: View {
             Toggle("Check for updates automatically", isOn: $checksAutomatically)
                 .onChange(of: checksAutomatically) { updater.automaticallyChecksForUpdates = checksAutomatically }
             Button("Check for Updates…") { updater.checkForUpdates() }
+                .disabled(!canCheck)
+                .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
         } header: {
             Text("Updates")
         } footer: {

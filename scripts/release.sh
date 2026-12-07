@@ -13,10 +13,12 @@ profile="${NOTARY_PROFILE:-aitokenusage}"
 repo="https://github.com/jcoulaud/aitokenusage"
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" Resources/Info.plist 2>/dev/null; }
 
-plist SUPublicEDKey >/dev/null || {
+tools=.build/artifacts/sparkle/Sparkle/bin
+public_key="$(plist SUPublicEDKey || true)"
+if [ -z "$public_key" ]; then
   echo "Resources/Info.plist has no SUPublicEDKey. See \"Releasing\" in README.md." >&2
   exit 1
-}
+fi
 if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   echo "Commit your changes first: the release tags the commit it was built from." >&2
   exit 1
@@ -24,12 +26,18 @@ fi
 commit="$(git rev-parse HEAD)"
 version="$(plist CFBundleShortVersionString)"
 tag="v$version"
-if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
+if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
   echo "$tag already exists. Raise CFBundleShortVersionString and CFBundleVersion first." >&2
   exit 1
 fi
 
 scripts/bundle.sh release
+# The Sparkle tools exist once the package is resolved. Installed copies refuse
+# an update signed with any key but SUPublicEDKey.
+if [ "$("$tools/generate_keys" -p 2>/dev/null)" != "$public_key" ]; then
+  echo "The Sparkle key in this Mac's login keychain does not match SUPublicEDKey." >&2
+  exit 1
+fi
 app=".build/AI Token Usage.app"
 
 assets=.build/release-assets
@@ -49,14 +57,19 @@ spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 
 # Keeps the earlier releases in the appcast. generate_appcast signs the DMG
 # with the EdDSA key in the login keychain.
-curl --fail --silent --location --output "$assets/appcast.xml" "$repo/releases/latest/download/appcast.xml" ||
-  echo "No published appcast yet: starting a new one."
-.build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+# Only a 404 means a first release: any other failure would drop the earlier ones.
+status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
+  --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
+case "$status" in
+  200) mv "$assets/appcast.download" "$assets/appcast.xml" ;;
+  404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
+  *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
+esac
+"$tools/generate_appcast" \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
-# Without the key that matches SUPublicEDKey, generate_appcast only warns and
-# leaves the update unsigned, which every installed copy would refuse.
-grep "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {
-  echo "The appcast has no EdDSA signature for $(basename "$dmg"). Is the key that matches SUPublicEDKey in this Mac's login keychain?" >&2
+# Without a key, generate_appcast only warns and leaves the update unsigned.
+grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {
+  echo "The appcast has no EdDSA signature for $(basename "$dmg")." >&2
   exit 1
 }
 
