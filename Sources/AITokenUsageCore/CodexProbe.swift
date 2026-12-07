@@ -55,14 +55,14 @@ enum CodexProbe {
         let others = (result.rateLimitsByLimitId ?? [:])
             .filter { id, _ in id != (main?.limitId ?? "codex") }
             .sorted { $0.key < $1.key }
-        let windows = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
-        guard !windows.isEmpty else { throw failure(account) }
+        let limits = (main.map { windows($0, model: nil) } ?? []) + others.flatMap { id, snapshot in windows(snapshot, model: snapshot.limitName ?? id) }
+        guard !limits.isEmpty else { throw failure(account) }
         // The detail rows can be missing or capped; the count is the balance.
         let credits = (result.rateLimitResetCredits?.credits ?? []).filter { $0.status == "available" }
         let undetailed = max((result.rateLimitResetCredits?.availableCount ?? 0) - credits.count, 0)
         return AccountUsage(
             provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.accountName, folderName: folder.displayName,
-            plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: windows,
+            plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: limits,
             freeResets: FreeResets(credits.map { .init(count: 1, endsAt: $0.expiresAt?.date) } + [.init(count: undetailed, endsAt: nil)], at: checkedAt),
             checkedAt: checkedAt)
     }
