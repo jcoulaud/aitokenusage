@@ -89,7 +89,7 @@ final class AppModel {
         stale = snapshot.stale
         tools = snapshot.tools
         otherTools = snapshot.otherTools
-        failedRefreshes = tools.contains(where: \.hasFailure) ? failedRefreshes + 1 : 0
+        failedRefreshes = tools.contains(where: \.hasFailure) || !stale.isEmpty ? failedRefreshes + 1 : 0
         let now = Date.now
         lastRefresh = now
         isRefreshing = false

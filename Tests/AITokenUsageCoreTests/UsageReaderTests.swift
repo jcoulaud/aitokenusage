@@ -128,6 +128,21 @@ import Testing
         let snapshot = await reader.read()
         #expect(snapshot.accounts.count == 1)
         #expect(snapshot.stale == ["claude:user:org"])
-        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: "it ended without an answer"))
+        // The account's own line tells it is not fresh; the tool needs no step.
+        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
+    }
+
+    @Test func reportsAFailedReadWithNothingToShow() async throws {
+        try installClaude()
+        try Data().write(to: home.appending(path: ".claude/fail"))
+        try Data().write(to: home.appending(path: ".claude-copy/fail"))
+        let snapshot = await reader().read()
+        #expect(snapshot.tools.first?.state == .failing("it ended without an answer"))
+    }
+
+    @Test func reportsTheAntigravityAppWithoutItsCLI() async throws {
+        try FileManager.default.createDirectory(at: home.appending(path: ".gemini/antigravity"), withIntermediateDirectories: true)
+        let snapshot = await reader().read()
+        #expect(snapshot.tools.last?.state == .missingCLI)
     }
 }

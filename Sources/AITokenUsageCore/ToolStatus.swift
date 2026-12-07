@@ -9,7 +9,7 @@ public struct ToolStatus: Hashable, Sendable, Identifiable {
         case notInstalled
         /// Installed, with no signed-in account.
         case signedOut
-        /// Signed-in config folders, but no CLI on the search path.
+        /// Signed-in config folders or its desktop app, but no CLI on the search path.
         case missingCLI
         /// A CLI too old to report usage without running a model.
         case tooOld(version: String)
@@ -37,12 +37,14 @@ public struct ToolStatus: Hashable, Sendable, Identifiable {
 public enum OtherTool: String, CaseIterable, Sendable {
     case cursor = "cursor-agent"
     case gemini
+    case openclaw
     case opencode
 
     public var displayName: String {
         switch self {
         case .cursor: "Cursor"
         case .gemini: "Gemini CLI"
+        case .openclaw: "OpenClaw"
         case .opencode: "OpenCode"
         }
     }
@@ -56,7 +58,8 @@ public enum OtherTool: String, CaseIterable, Sendable {
 extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
-        _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, isInstalled: Bool
+        _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, isInstalled: Bool,
+        hasApp: Bool = false
     ) -> ToolStatus {
         let errors = folders.compactMap { folder -> (any Error)? in
             if case .failure(let error) = results[folder.url] { return error }
@@ -66,8 +69,8 @@ extension ToolStatus {
         if folders.isEmpty {
             state = isInstalled ? .signedOut : .notInstalled
         } else if errors.contains(where: { ($0 as? ProbeError) == .cliNotFound(provider) }) {
-            // Without a folder of its own, a missing CLI only means the tool is not installed.
-            state = provider.folderPrefix == nil ? .notInstalled : .missingCLI
+            // Without a folder of its own, only its desktop app shows the tool is here.
+            state = provider.folderPrefix == nil && !hasApp ? .notInstalled : .missingCLI
         } else if case .tooOld(let version) = errors.lazy.compactMap({ $0 as? ProbeError }).first(where: { if case .tooOld = $0 { true } else { false } }) {
             state = .tooOld(version: version)
         } else {

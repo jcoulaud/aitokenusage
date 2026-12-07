@@ -59,7 +59,7 @@ extension ToolStatus {
         case .off: "Off: its limits are not read."
         case .notInstalled: "Not installed."
         case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal."
-        case .missingCLI: "Found its settings folder, but not the `\(provider.executableName)` command."
+        case .missingCLI: "Found on this Mac, but not its `\(provider.executableName)` command."
         case .tooOld(let version): "Version \(version) is too old to report its usage."
         case .ready(let accounts, let problem):
             (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Another couldn't be read: \($0)." } ?? "")

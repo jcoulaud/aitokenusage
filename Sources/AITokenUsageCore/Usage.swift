@@ -18,6 +18,10 @@ public enum Provider: String, CaseIterable, Codable, Sendable {
 
     /// The command that runs the provider's CLI.
     public var executableName: String { self == .antigravity ? "agy" : rawValue }
+
+    /// The folder its desktop app keeps in the home folder, which shows the
+    /// tool is on this Mac even without its CLI.
+    var appFolder: String? { self == .antigravity ? ".gemini/antigravity" : nil }
 }
 
 /// One limit of a plan, such as the 5-hour session or the weekly cap.

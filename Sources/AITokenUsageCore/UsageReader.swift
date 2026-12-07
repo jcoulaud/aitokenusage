@@ -46,8 +46,12 @@ public actor UsageReader {
         lastReading = lastReading.filter { url, _ in folders.contains { $0.url == url } }
         var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
         var order: [AccountUsage.ID] = []
+        // Folders whose read failed but whose last reading still shows: a
+        // passing failure the account's "Not refreshed since" line already tells.
+        var covered: Set<URL> = []
         for folder in folders {
             let isStale: Bool
+            var isPassing = false
             switch results[folder.url] {
             case .success(let usage):
                 lastReading[folder.url] = usage
@@ -61,10 +65,12 @@ public actor UsageReader {
                 isStale = true
             default:
                 isStale = true
+                isPassing = true
                 // The folder signed in to another account since its last reading.
                 if let current = folder.accountID(home: context.home), lastReading[folder.url]?.id != current { lastReading[folder.url] = nil }
             }
             guard let usage = lastReading[folder.url] else { continue }
+            if isPassing { covered.insert(folder.url) }
             if let existing = shown[usage.id] {
                 if existing.isStale, !isStale { shown[usage.id] = (usage, false) }
             } else {
@@ -77,9 +83,10 @@ public actor UsageReader {
             off.contains(provider)
                 ? ToolStatus(provider: provider, state: .off)
                 : ToolStatus.from(
-                    provider, folders: folders.filter { $0.provider == provider }, results: results,
+                    provider, folders: folders.filter { $0.provider == provider }, results: results.filter { !covered.contains($0.key) },
                     accounts: accounts.count { $0.provider == provider },
-                    isInstalled: context.executable(provider.executableName) != nil)
+                    isInstalled: context.executable(provider.executableName) != nil,
+                    hasApp: provider.appFolder.map { FileManager.default.fileExists(atPath: context.home.appending(path: $0).path) } ?? false)
         }
         return UsageSnapshot(
             accounts: accounts, stale: Set(order.filter { shown[$0]?.isStale == true }), tools: tools,
