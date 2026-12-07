@@ -39,11 +39,11 @@ from its own config folder shows too, such as `~/.claude-work` or
   incident, with a link to the status page.
 - **Updates.** Check for Updates in Settings › About or the right-click
   menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
-  off until you allow them.
+  off until you turn them on there.
 
 ## Requirements
 
-- macOS 14 or later.
+- macOS 14 or later, on Apple silicon or Intel.
 - Claude Code, Codex or the Antigravity CLI (`agy` 1.5.22 or
   later), installed and signed in. The app finds them in the usual install
   folders: `~/.local/bin`, `~/.claude/local`, Bun, npm, Volta,
@@ -98,7 +98,7 @@ notarization. By default the bundle is signed ad hoc.
   status.claude.com and status.openai.com, without cookies, every 5 minutes
   while the outage sign is on and the tool is turned on; and the update
   check, which reads the appcast on GitHub releases when you ask, or once a
-  day if you allow automatic checks. Sparkle's system profiling is off, so
+  day if you turn on automatic checks. Sparkle's system profiling is off, so
   the check sends nothing about the Mac.
 - **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
   only your settings are saved.
@@ -175,9 +175,13 @@ Once per Mac:
 For each release:
 
 1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in
-   `Resources/Info.plist`. Sparkle compares `CFBundleVersion`.
-2. `SIGN_IDENTITY="Developer ID Application: …" make release`.
-3. Run the `gh release create` command it prints.
+   `Resources/Info.plist`, and merge that to `main`. Sparkle compares
+   `CFBundleVersion`.
+2. On a clean checkout of `main`:
+   `SIGN_IDENTITY="Developer ID Application: …" make release`. It builds
+   for Apple silicon and Intel.
+3. Run the `gh release create` command it prints. It tags the commit the
+   DMG was built from.
 
 ## License
 

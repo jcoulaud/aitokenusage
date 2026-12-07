@@ -17,6 +17,10 @@ plist SUPublicEDKey >/dev/null || {
   echo "Resources/Info.plist has no SUPublicEDKey. See \"Releasing\" in README.md." >&2
   exit 1
 }
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Commit your changes first: the release tags the commit it was built from." >&2
+  exit 1
+fi
 version="$(plist CFBundleShortVersionString)"
 tag="v$version"
 if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
@@ -48,7 +52,13 @@ curl --fail --silent --location --output "$assets/appcast.xml" "$repo/releases/l
   echo "No published appcast yet: starting a new one."
 .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
+# Without the key that matches SUPublicEDKey, generate_appcast only warns and
+# leaves the update unsigned, which every installed copy would refuse.
+grep "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {
+  echo "The appcast has no EdDSA signature for $(basename "$dmg"). Is the key that matches SUPublicEDKey in this Mac's login keychain?" >&2
+  exit 1
+}
 
 echo
 echo "Ready in $assets. To publish $tag:"
-echo "  gh release create $tag $dmg $assets/appcast.xml --title \"$version\" --generate-notes"
+echo "  gh release create $tag $dmg $assets/appcast.xml --target $(git rev-parse HEAD) --title \"$version\" --generate-notes"

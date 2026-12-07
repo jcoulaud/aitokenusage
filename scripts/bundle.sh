@@ -5,8 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 configuration="${1:-release}"
-swift build --configuration "$configuration" --product AITokenUsage
-bin="$(swift build --configuration "$configuration" --show-bin-path)"
+# The release runs on Apple silicon and Intel; a debug build only here.
+build=(swift build --configuration "$configuration")
+if [ "$configuration" = release ]; then build+=(--arch arm64 --arch x86_64); fi
+"${build[@]}" --product AITokenUsage
+bin="$("${build[@]}" --show-bin-path)"
 
 app=".build/AI Token Usage.app"
 rm -rf "$app"
