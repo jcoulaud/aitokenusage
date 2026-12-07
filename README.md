@@ -123,29 +123,6 @@ The code has two targets:
 | `AITokenUsageCore` | Finding config folders, running the CLIs, parsing their answers, the refresh policy, alerts, status pages and the words and numbers the UI shows. No UI, with tests. |
 | `AITokenUsage` | The AppKit menu bar item, the SwiftUI popover and settings, notifications, the global shortcut and the FSEvents activity monitor. |
 
-### Adding a provider
-
-A probe asks a CLI the person already uses for the limits it shows them.
-It must not run a model, open a browser or start a sign-in, and it must not
-read a credential.
-
-1. Add a case to `Provider` in `Sources/AITokenUsageCore/Provider.swift`.
-   The compiler then points at each `switch` to fill in: the name, the
-   command, the config folder and its variable, the desktop app's folder,
-   the sign-in command, the install page, the status page, how
-   `ConfigFolder` tells a signed-in folder and where the CLI writes its
-   session logs, the probe to call in `UsageReader`, and the logo in
-   `ProviderMark`.
-2. Write `<Name>Probe.swift` in `AITokenUsageCore`. Build the command with
-   `ProbeContext.command(for:arguments:extraEnvironment:input:)`, read the
-   answer with `CLIProcess.answer(of:timeout:parser:)` and an
-   `AnswerParser`, and return an `AccountUsage`. Throw
-   `ProbeError.notSignedIn` only when the answer says the CLI is signed out.
-3. Test the parser with recorded answers, and the reader with a fake CLI
-   script as in `UsageReaderTests`.
-4. Add the logo to `Resources/Logos` with its source, and the probe's row
-   to the table above.
-
 ## Releasing
 
 `make release` builds the release bundle, signs it with your Developer ID,
