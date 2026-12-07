@@ -37,14 +37,12 @@ public struct ToolStatus: Hashable, Sendable, Identifiable {
 public enum OtherTool: String, CaseIterable, Sendable {
     case cursor = "cursor-agent"
     case gemini
-    case openclaw
     case opencode
 
     public var displayName: String {
         switch self {
         case .cursor: "Cursor"
         case .gemini: "Gemini CLI"
-        case .openclaw: "OpenClaw"
         case .opencode: "OpenCode"
         }
     }
