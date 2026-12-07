@@ -5,7 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 configuration="${1:-release}"
-# The release runs on Apple silicon and Intel; a debug build only here.
 build=(swift build --configuration "$configuration")
 if [ "$configuration" = release ]; then build+=(--arch arm64 --arch x86_64); fi
 "${build[@]}" --product AITokenUsage

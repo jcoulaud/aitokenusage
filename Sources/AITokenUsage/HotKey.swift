@@ -36,29 +36,32 @@ enum GlobalShortcut: String, CaseIterable, Identifiable {
 final class HotKey {
     private let action: @MainActor () -> Void
     private var hotKey: EventHotKeyRef?
+    /// False when Carbon refused the handler, so no shortcut can work.
+    private var handlesKeys = false
 
     init(action: @escaping @MainActor () -> Void) {
         self.action = action
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(
-            GetApplicationEventTarget(),
-            { _, _, info in
-                guard let info else { return OSStatus(eventNotHandledErr) }
-                let hotKey = Unmanaged<HotKey>.fromOpaque(info).takeUnretainedValue()
-                // Carbon delivers hot keys on the main thread.
-                MainActor.assumeIsolated { hotKey.action() }
-                return noErr
-            }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), nil)
+        handlesKeys =
+            InstallEventHandler(
+                GetApplicationEventTarget(),
+                { _, _, info in
+                    guard let info else { return OSStatus(eventNotHandledErr) }
+                    let hotKey = Unmanaged<HotKey>.fromOpaque(info).takeUnretainedValue()
+                    // Carbon delivers hot keys on the main thread.
+                    MainActor.assumeIsolated { hotKey.action() }
+                    return noErr
+                }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), nil) == noErr
     }
 
     /// Replaces the shortcut; `.off` removes it. False when another app
-    /// holds the shortcut.
+    /// holds the shortcut or the app cannot receive hot keys.
     func register(_ shortcut: GlobalShortcut) -> Bool {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         hotKey = nil
         guard let keys = shortcut.keys else { return true }
-        // "AITU", the app's hot key signature.
-        let id = EventHotKeyID(signature: 0x4149_5455, id: 1)
+        guard handlesKeys else { return false }
+        let id = EventHotKeyID(signature: "AITU".utf8.reduce(0) { $0 << 8 | OSType($1) }, id: 1)
         return RegisterEventHotKey(keys.code, keys.modifiers, id, GetApplicationEventTarget(), 0, &hotKey) == noErr
     }
 }

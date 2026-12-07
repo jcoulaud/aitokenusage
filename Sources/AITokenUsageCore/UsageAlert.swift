@@ -25,7 +25,7 @@ package struct UsageAlert: Hashable, Sendable {
                 title: isFull
                     ? "\(account.folderName): the \(window.phrase) limit is used up"
                     : "\(account.folderName): \(Int(percent.rounded()))% of the \(window.phrase) is used",
-                body: "It resets \(relative(resetsAt))", expiresAt: resetsAt)
+                body: "It resets \(relative(resetsAt, to: now))", expiresAt: resetsAt)
         }
     }
 
@@ -57,7 +57,7 @@ package struct UsageAlert: Hashable, Sendable {
             return UsageAlert(
                 id: id(account, window, kind: "unused"),
                 title: "\(account.folderName)\(plan): \(100 - Int(window.usedPercent.rounded()))% of the \(window.phrase) is unused",
-                body: "It resets \(relative(resetsAt)). The rest is lost then.", expiresAt: resetsAt)
+                body: "It resets \(relative(resetsAt, to: now)). The rest is lost then.", expiresAt: resetsAt)
         }
     }
 
@@ -70,7 +70,10 @@ package struct UsageAlert: Hashable, Sendable {
     }
 
     /// Such as "in 3 hours" or "tomorrow".
-    private static func relative(_ date: Date) -> String {
-        date.formatted(.relative(presentation: .named, unitsStyle: .wide))
+    private static func relative(_ date: Date, to now: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: date, relativeTo: now)
     }
 }

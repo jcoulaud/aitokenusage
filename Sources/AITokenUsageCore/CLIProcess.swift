@@ -256,10 +256,9 @@ private final class SpawnedProcess: @unchecked Sendable {
             let deadline = Date.now.addingTimeInterval(Self.stopGrace)
             var reaped = false
             while Date.now < deadline {
-                if waitpid(pid, &status, WNOHANG) != 0 {
-                    reaped = true
-                    break
-                }
+                if !reaped, waitpid(pid, &status, WNOHANG) != 0 { reaped = true }
+                // The group outlives its leader while a child, such as a language server, runs.
+                if reaped, kill(-pid, 0) != 0 { break }
                 usleep(50_000)
             }
             kill(-pid, SIGKILL)

@@ -22,7 +22,7 @@ enum CodexProbe {
 
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         let command = try context.command(for: folder, arguments: arguments, input: input(appVersion: context.appVersion))
-        let (account, answer) = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Replies())
+        let (account, answer) = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Replies())
         guard let limits = answer else { throw failure(account) }
         return try accountUsage(limits, account: account, folder: folder, checkedAt: .now)
     }
@@ -74,10 +74,10 @@ enum CodexProbe {
         return account.account == nil || account.account?.type == "apiKey" ? .notSignedIn : .noLimits
     }
 
-    /// The longest window, in minutes, that counts as a session, and the
-    /// length from which a window counts as a month.
+    /// The longest window, in minutes, that counts as a session.
     static let longestSession: Double = 24 * 60
-    static let shortestMonth: Double = 40_000
+    /// The shortest window, in minutes, that counts as a month: February.
+    static let shortestMonth: Double = 28 * 24 * 60
 
     /// A snapshot's windows, named by their length. Without a length, the
     /// primary window is the session and the secondary the week.

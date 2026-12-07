@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds a Developer ID signed, notarized and stapled DMG of the release
-# bundle, and the Sparkle appcast that offers it, in .build/release-assets/.
+# Builds the release bundle and a DMG of it, each Developer ID signed,
+# notarized and stapled, and the Sparkle appcast that offers the DMG, in
+# .build/release-assets/.
 # It publishes nothing: it prints the command that does.
 #
 # SIGN_IDENTITY: the "Developer ID Application: …" identity.
@@ -45,12 +46,17 @@ staging=.build/dmg
 rm -rf "$assets" "$staging"
 mkdir -p "$assets" "$staging"
 dmg="$assets/AITokenUsage-$version.dmg"
+# https://developer.apple.com/documentation/security/customizing-the-notarization-workflow
+# The app gets its own ticket, so it opens offline once copied out of the DMG.
+ditto -c -k --keepParent "$app" "$staging.zip"
+xcrun notarytool submit "$staging.zip" --keychain-profile "$profile" --wait
+rm "$staging.zip"
+xcrun stapler staple "$app"
 ditto "$app" "$staging/$(basename "$app")"
 ln -s /Applications "$staging/Applications"
 hdiutil create -volname "AI Token Usage" -srcfolder "$staging" -format UDZO -ov "$dmg" >/dev/null
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
 
-# https://developer.apple.com/documentation/security/customizing-the-notarization-workflow
 xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"

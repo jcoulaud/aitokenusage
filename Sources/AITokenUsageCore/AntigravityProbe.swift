@@ -24,7 +24,7 @@ enum AntigravityProbe {
         command.executable = command.executable.resolvingSymlinksInPath()
         try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
         command.arguments = arguments
-        let output = try await CLIProcess.output(of: command, timeout: max(context.timeout, reportTimeout))
+        let output = try await CLIProcess.output(of: command, timeout: max(ProbeContext.timeout, reportTimeout))
         return try accountUsage(output, folder: folder, checkedAt: .now)
     }
 
@@ -42,10 +42,8 @@ enum AntigravityProbe {
         return [match.1, match.2, match.3].compactMap { Int($0) }
     }
 
-    /// The report's buckets, each a window named after its group of models
-    /// without the word "models", such as "Gemini" for "Gemini Models", since
-    /// every group has limits of its own. A
-    /// failed report counts as signed out only when it asks for a sign-in.
+    /// The report's buckets, each a window named after its group of models.
+    /// A failed report counts as signed out only when it asks for a sign-in.
     static func accountUsage(_ output: Data, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         guard let report = try? JSONDecoder.snakeCase.decode(Report.self, from: output) else { throw ProbeError.noLimits }
         guard report.status == "SUCCESS" else {

@@ -80,7 +80,7 @@ final class AppModel {
         Task { await refresh() }
     }
 
-    /// Refreshes when the popover opens on a reading over a minute old.
+    /// Refreshes when the popover opens on a reading older than `popoverRefreshAge`.
     func refreshIfOld() {
         if let lastRefresh, lastRefresh.timeIntervalSinceNow > -Self.popoverRefreshAge { return }
         refreshNow()

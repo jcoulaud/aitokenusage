@@ -11,16 +11,9 @@ package struct ProbeContext: Sendable {
     let workingDirectory: URL
     let userName: String
     let appVersion: String
-    let timeout: Duration
 
-    init(home: URL, searchPath: [URL], workingDirectory: URL, userName: String, appVersion: String, timeout: Duration = .seconds(20)) {
-        self.home = home
-        self.searchPath = searchPath
-        self.workingDirectory = workingDirectory
-        self.userName = userName
-        self.appVersion = appVersion
-        self.timeout = timeout
-    }
+    /// How long a CLI gets to answer.
+    static let timeout = Duration.seconds(20)
 
     /// The context of the person running the app.
     package static func current(appVersion: String) -> ProbeContext {
@@ -31,13 +24,12 @@ package struct ProbeContext: Sendable {
             userName: NSUserName(), appVersion: appVersion)
     }
 
-    /// The usual install folders of the CLIs, and of the `node` that npm
-    /// installs need: the official installers, npm, Bun, Volta and Homebrew
-    /// first, then the version managers mise, asdf, fnm and the newest Node
-    /// of nvm, whose shims fail without a global version.
-    static func defaultSearchPath(home: URL, fileManager: FileManager = .default) -> [URL] {
+    /// The usual install folders of the CLIs and of the `node` that npm
+    /// installs need, then the version managers' shims, which fail without a
+    /// global version.
+    static func defaultSearchPath(home: URL) -> [URL] {
         let nvm = home.appending(path: ".nvm/versions/node", directoryHint: .isDirectory)
-        let nvmVersions = ((try? fileManager.contentsOfDirectory(atPath: nvm.path)) ?? [])
+        let nvmVersions = ((try? FileManager.default.contentsOfDirectory(atPath: nvm.path)) ?? [])
             .sorted { $0.localizedStandardCompare($1) == .orderedDescending }
             .map { "\(nvm.path)/\($0)/bin" }
         let installs = [".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin"].map { home.appending(path: $0).path }

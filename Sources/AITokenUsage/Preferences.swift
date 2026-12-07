@@ -35,7 +35,7 @@ final class Preferences {
     /// The account the menu bar shows first; nil shows the fullest.
     var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
     var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
-    var percentShown: PercentShown { didSet { defaults.set(percentShown == .left, forKey: Key.showsRemaining) } }
+    var percentShown: PercentShown { didSet { defaults.set(percentShown.rawValue, forKey: Key.percentShown) } }
     var shortcut: GlobalShortcut { didSet { defaults.set(shortcut.rawValue, forKey: Key.shortcut) } }
     var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
     /// The percent used that counts as near the limit, for its alert and the reset alert.
@@ -66,7 +66,7 @@ final class Preferences {
         menuBarStyle = defaults.string(forKey: Key.menuBarStyle).flatMap(MenuBarStyle.init) ?? .fullest
         pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
         outageBadge = defaults.bool(forKey: Key.outageBadge)
-        percentShown = defaults.bool(forKey: Key.showsRemaining) ? .left : .used
+        percentShown = defaults.string(forKey: Key.percentShown).flatMap(PercentShown.init) ?? .used
         shortcut = defaults.string(forKey: Key.shortcut).flatMap(GlobalShortcut.init) ?? .off
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
@@ -82,7 +82,7 @@ final class Preferences {
         static let menuBarStyle = "menuBarStyle"
         static let pinnedAccountID = "pinnedAccountID"
         static let outageBadge = "outageBadge"
-        static let showsRemaining = "showsRemaining"
+        static let percentShown = "percentShown"
         static let shortcut = "shortcut"
         static let nearLimitAlerts = "nearLimitAlerts"
         static let nearLimitPercent = "nearLimitPercent"

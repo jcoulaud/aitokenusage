@@ -37,9 +37,9 @@ package struct ConfigFolder: Hashable, Sendable {
     /// first, each real folder once.
     /// A provider with no config folder of its own, such as Antigravity, has
     /// one account, read through the home folder whenever its CLI is installed.
-    static func all(_ provider: Provider, in home: URL, fileManager: FileManager = .default) -> [ConfigFolder] {
+    static func all(_ provider: Provider, in home: URL) -> [ConfigFolder] {
         guard let prefix = provider.folderPrefix else { return [ConfigFolder(provider: provider, url: home, isDefault: true)] }
-        let names = (try? fileManager.contentsOfDirectory(atPath: home.path)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
         var seen = Set<String>()
         return
             names
@@ -48,8 +48,8 @@ package struct ConfigFolder: Hashable, Sendable {
             .compactMap { name in
                 let folder = ConfigFolder(provider: provider, url: home.appending(path: name, directoryHint: .isDirectory), isDefault: name == prefix)
                 var isDirectory: ObjCBool = false
-                guard fileManager.fileExists(atPath: folder.url.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                    folder.isSignedIn(home: home, fileManager: fileManager)
+                guard FileManager.default.fileExists(atPath: folder.url.path, isDirectory: &isDirectory), isDirectory.boolValue,
+                    folder.isSignedIn(home: home)
                 else { return nil }
                 return seen.insert(folder.url.resolvingSymlinksInPath().path).inserted ? folder : nil
             }
@@ -68,8 +68,8 @@ package struct ConfigFolder: Hashable, Sendable {
     /// `config.toml`, and the CLI tells whether it is signed in. Only the
     /// files' presence is checked, so a folder that merely starts with
     /// `.codex` never gets a CLI writing its state into it.
-    private func isSignedIn(home: URL, fileManager: FileManager) -> Bool {
-        let present = { (names: [String]) in names.contains { fileManager.fileExists(atPath: url.appending(path: $0).path) } }
+    private func isSignedIn(home: URL) -> Bool {
+        let present = { (names: [String]) in names.contains { FileManager.default.fileExists(atPath: url.appending(path: $0).path) } }
         return switch provider {
         case .claude: claudeAccount(home: home) != nil
         case .codex: present(["auth.json", "config.toml"])

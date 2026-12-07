@@ -30,7 +30,7 @@ enum ClaudeProbe {
         guard let account = folder.claudeAccount(home: context.home) else { throw ProbeError.notSignedIn }
         let managedMCP = FileManager.default.fileExists(atPath: managedMCPConfig.path)
         let command = try context.command(for: folder, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
-        let usage = try await CLIProcess.answer(of: command, timeout: context.timeout, parser: Reply())
+        let usage = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Reply())
         // The CLI loads its login after the app read the account: a switch in between gives another account's limits.
         guard folder.claudeAccount(home: context.home)?.id == account.id else { throw ProbeError.accountChanged }
         return try accountUsage(usage, account: account, folder: folder, checkedAt: .now)
@@ -59,11 +59,20 @@ enum ClaudeProbe {
     }
 
     private static func window(_ limit: Usage.Limit) -> UsageWindow? {
-        guard let percent = limit.percentPrecise ?? limit.percent, let kind = UsageWindow.Kind(rawValue: limit.group) else { return nil }
+        guard let percent = limit.percentPrecise ?? limit.percent, let kind = kind(of: limit.group) else { return nil }
         let model = limit.scope?.model?.displayName
         return UsageWindow(
             id: [limit.kind, model].compactMap(\.self).joined(separator: ":"), kind: kind, model: model, usedPercent: percent,
             resetsAt: limit.resetsAt?.date)
+    }
+
+    private static func kind(of group: String) -> UsageWindow.Kind? {
+        switch group {
+        case "session": .session
+        case "weekly": .weekly
+        case "monthly": .monthly
+        default: nil
+        }
     }
 
     struct ControlResponse: Decodable {
