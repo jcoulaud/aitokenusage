@@ -70,7 +70,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let shownPercent = { (gauge: AccountGauge) in Int((showsRemaining ? 100 - gauge.percent : gauge.percent).rounded()) }
         button.image = MenuBarIcon.image(
             parts: shown.map { (provider: $0.account.provider, text: "\(shownPercent($0))%") },
-            fraction: gauges.first.map { Double(shownPercent($0)) / 100 }, hasOutage: !outages.isEmpty,
+            rings: gauges.first.map { rings(of: $0.account, showsRemaining: showsRemaining) } ?? (0, 0), hasOutage: !outages.isEmpty,
             needsAttention: !attention.isEmpty)
         let fullest = gauges.first.map {
             "\($0.account.provider.displayName) \($0.window.label.lowercased()), \(shownPercent($0)) percent \(showsRemaining ? "left" : "used")"
@@ -118,6 +118,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    /// The account's fullest session limit and fullest longer limit, used or
+    /// left as the percents show.
+    private func rings(of account: AccountUsage, showsRemaining: Bool) -> MenuBarIcon.Rings {
+        let fullest = { (isSession: Bool) in
+            let used = account.windows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: .now) }.max() ?? 0
+            return (showsRemaining ? 100 - used : used) / 100
+        }
+        return (outer: fullest(false), inner: fullest(true))
+    }
+
     @objc private func refresh() { model.refreshNow() }
 
     @objc private func openSettings() { showSettings() }
@@ -159,7 +169,9 @@ enum MenuBarIcon {
     private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
 
-    static func image(parts: [(provider: Provider, text: String)], fraction: Double?, hasOutage: Bool, needsAttention: Bool) -> NSImage {
+    /// `rings` fill the icon-only glyph, from 0 to 1: the outer ring for the
+    /// week or month, the inner one for the session, as in the app icon.
+    static func image(parts: [(provider: Provider, text: String)], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
         let widths = parts.map { markSize + 3 + ceil(($0.text as NSString).size(withAttributes: attributes).width) }
         let lead = hasOutage ? (warning?.size.width ?? 0) + 4 : 0
         let width = lead + (parts.isEmpty ? markSize : widths.reduce(0, +) + gap * CGFloat(parts.count - 1))
@@ -172,7 +184,7 @@ enum MenuBarIcon {
             }
             let markY = (height - markSize) / 2
             if parts.isEmpty {
-                ring(fraction: fraction ?? 0, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
+                drawRings(rings, in: CGRect(x: lead, y: markY, width: markSize, height: markSize), context: context)
             }
             var x = lead
             for (part, partWidth) in zip(parts, widths) {
@@ -253,20 +265,23 @@ enum MenuBarIcon {
         return image
     }
 
-    /// A ring filled clockwise from the top to `fraction`, over a faint track.
-    private static func ring(fraction: Double, in rect: CGRect, context: CGContext) {
-        let line: CGFloat = 2.2
+    typealias Rings = (outer: Double, inner: Double)
+
+    /// The app icon's two nested rings, each filled clockwise from the top
+    /// over a faint track.
+    private static func drawRings(_ rings: Rings, in rect: CGRect, context: CGContext) {
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = (rect.width - line) / 2 - 0.5
-        context.setLineWidth(line)
-        context.setStrokeColor(NSColor.black.withAlphaComponent(0.3).cgColor)
-        context.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
-        context.strokePath()
-        let filled = CGFloat(min(max(fraction, 0), 1))
-        guard filled > 0 else { return }
+        context.setLineWidth(2)
         context.setLineCap(.round)
-        context.setStrokeColor(NSColor.black.cgColor)
-        context.addArc(center: center, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * filled, clockwise: true)
-        context.strokePath()
+        for (radius, fraction) in [(6.5, rings.outer), (3, rings.inner)] {
+            context.setStrokeColor(NSColor.black.withAlphaComponent(0.3).cgColor)
+            context.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+            context.strokePath()
+            let filled = CGFloat(min(max(fraction, 0), 1))
+            guard filled > 0 else { continue }
+            context.setStrokeColor(NSColor.black.cgColor)
+            context.addArc(center: center, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * filled, clockwise: true)
+            context.strokePath()
+        }
     }
 }
