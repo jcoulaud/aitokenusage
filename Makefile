@@ -1,4 +1,4 @@
-.PHONY: build test live-test app run format lint clean
+.PHONY: build test live-test app release run format lint clean
 
 build:
 	swift build
@@ -11,6 +11,9 @@ live-test:
 
 app:
 	scripts/bundle.sh release
+
+release:
+	scripts/release.sh
 
 run:
 	scripts/bundle.sh debug

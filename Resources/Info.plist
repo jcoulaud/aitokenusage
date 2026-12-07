@@ -30,5 +30,13 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/jcoulaud/aitokenusage/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>iQwLRpwcjq0NhjWgveIlpuXjcCms1y7QUZcG/venaJ0=</string>
 </dict>
 </plist>

@@ -17,7 +17,7 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
   while it is on. Right-click the item for
-  Refresh, Settings and Quit.
+  Refresh, Settings, Check for Updates and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
   after a limit in use resets.
@@ -37,10 +37,13 @@ from its own config folder shows too, such as `~/.claude-work` or
   bar icon and the popover lists the step.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
   incident, with a link to the status page.
+- **Updates.** Check for Updates in Settings › About or the right-click
+  menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
+  off until you turn them on there.
 
 ## Requirements
 
-- macOS 14 or later.
+- macOS 14 or later, on Apple silicon or Intel.
 - Claude Code, Codex or the Antigravity CLI (`agy` 1.5.22 or
   later), installed and signed in. The app finds them in the usual install
   folders: `~/.local/bin`, `~/.claude/local`, Bun, npm, Volta,
@@ -58,8 +61,8 @@ bundle needs Xcode itself: its `actool` compiles the Icon Composer icon in
 `Resources/AppIcon.icon`.
 
 `SIGN_IDENTITY="Developer ID Application: …" make app` signs with your
-identity and a secure timestamp, ready for notarization. By default the
-bundle is signed ad hoc.
+identity, the hardened runtime and a secure timestamp, ready for
+notarization. By default the bundle is signed ad hoc.
 
 ## Privacy and security
 
@@ -91,9 +94,12 @@ bundle is signed ad hoc.
   - Antigravity: `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and a `BROWSER` and an
     `open` at the front of `PATH` that only fail, from a new private folder
     for each read, so an expired login cannot open a browser.
-- **One network request of its own:** the public status pages of
+- **Two network requests of its own:** the public status pages of
   status.claude.com and status.openai.com, without cookies, every 5 minutes
-  while the outage sign is on and the tool is turned on.
+  while the outage sign is on and the tool is turned on; and the update
+  check, which reads the appcast on GitHub releases when you ask, or once a
+  day if you turn on automatic checks. Sparkle's system profiling is off, so
+  the check sends nothing about the Mac.
 - **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
   only your settings are saved.
 
@@ -105,7 +111,10 @@ make test        # unit tests
 make live-test   # read this Mac's real accounts through the CLIs
 make lint        # swift format lint
 make format      # swift format in place
+make release     # signed, notarized DMG and appcast, see Releasing
 ```
+
+CI runs `make lint`, `swift build` and `swift test` on every pull request.
 
 The code has two targets:
 
@@ -135,6 +144,44 @@ read a credential.
 4. Test the parser with recorded answers, and the reader with a fake CLI
    script as in `UsageReaderTests`.
 5. Add its row to the probe table above.
+
+## Releasing
+
+`make release` builds the release bundle, signs it with your Developer ID,
+puts it in a DMG, signs, notarizes and staples the DMG, and writes the
+Sparkle appcast. Both land in `.build/release-assets/`. It publishes
+nothing: it ends with the `gh release create` command that does. The app
+reads its appcast from the latest GitHub release, so each release carries
+the DMG and `appcast.xml`.
+
+Once per Mac:
+
+1. A **Developer ID Application** certificate in the login keychain, from
+   the [Apple Developer Program](https://developer.apple.com/support/developer-id/).
+2. A notarytool keychain profile named `aitokenusage`, made with an
+   [app-specific password](https://support.apple.com/en-us/102654):
+   `xcrun notarytool store-credentials aitokenusage --apple-id <Apple ID> --team-id <Team ID>`.
+   It prompts for the password and keeps it in the keychain. See
+   [Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+   `NOTARY_PROFILE` picks another profile.
+3. Sparkle's EdDSA key, once for the app, not per Mac. After `swift build`,
+   `.build/artifacts/sparkle/Sparkle/bin/generate_keys` keeps the private
+   key in the login keychain and prints the public key. Add it to
+   `Resources/Info.plist` as `SUPublicEDKey`; `make release` refuses to run
+   without it. Back the private key up (`generate_keys -x <file>`) somewhere
+   safe such as a password manager, and never commit it: losing it means
+   no update can be signed. See [Sparkle's setup](https://sparkle-project.org/documentation/#3-segue-for-security-concerns).
+
+For each release:
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in
+   `Resources/Info.plist`, and merge that to `main`. Sparkle compares
+   `CFBundleVersion`.
+2. On a clean checkout of `main`:
+   `SIGN_IDENTITY="Developer ID Application: …" make release`. It builds
+   for Apple silicon and Intel.
+3. Run the `gh release create` command it prints. It tags the commit the
+   DMG was built from.
 
 ## License
 
