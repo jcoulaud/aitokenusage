@@ -29,7 +29,7 @@ from its own config folder shows too, such as `~/.claude-work` or
   it is used up; when a limit used that much resets; and when a weekly or
   monthly limit resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
-  popover, where a switch at the bottom flips them. Open the popover from any app with a shortcut such as ⌥⌘U.
+  popover. Open the popover from any app with a shortcut such as ⌥⌘U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
   install page), or failing (with the reason). Turn a tool off and its CLI

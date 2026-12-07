@@ -5,7 +5,6 @@ import SwiftUI
 enum Theme {
     static let background = dynamic(light: 0xEEF0F3, dark: 0x1C1D21, alpha: 0.96)
     static let card = dynamic(light: 0xFFFFFF, dark: 0x2A2C31)
-    static let sunken = dynamic(light: 0xE6E8EC, dark: 0x33353B)
     static let track = dynamic(light: 0xDCDFE4, dark: 0x3D3F46)
     static let line = dynamic(light: 0xE3E5EA, dark: 0x383A40)
     static let ink = dynamic(light: 0x0F1012, dark: 0xF2F2F4)

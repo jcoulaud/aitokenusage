@@ -73,8 +73,7 @@ struct PopoverView: View {
         return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
     }
 
-    /// The time of the last reading, which reads again when clicked; what
-    /// the percents show; Settings; and Quit.
+    /// The time of the last reading, which reads again when clicked; Settings; and Quit.
     private func footer(now: Date) -> some View {
         HStack(spacing: 14) {
             Button(action: model.refreshNow) {
@@ -88,7 +87,6 @@ struct PopoverView: View {
             .keyboardShortcut("r")
             .help("Refresh now")
             Spacer()
-            PercentSwitch(preferences: model.preferences)
             Button(action: openSettings) {
                 Image(systemName: "gearshape").font(.system(size: 12, weight: .medium))
                     .overlay(alignment: .topTrailing) {
@@ -105,31 +103,6 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 4)
         .padding(.top, 2)
-    }
-}
-
-/// Whether the percents show the share used or the share left.
-private struct PercentSwitch: View {
-    let preferences: Preferences
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(PercentShown.allCases, id: \.self) { option in
-                let isOn = option == preferences.percentShown
-                Button(option.rawValue.capitalized) { preferences.percentShown = option }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isOn ? Theme.ink : Theme.tertiaryInk)
-                    .padding(.horizontal, 7)
-                    .frame(height: 18)
-                    .background(isOn ? Theme.card : .clear, in: .capsule)
-                    .contentShape(.capsule)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(Theme.sunken, in: .capsule)
-        .help("Show the share of each limit used or left")
     }
 }
 
