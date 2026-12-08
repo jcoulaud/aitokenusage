@@ -207,9 +207,10 @@ private final class SpawnedProcess: @unchecked Sendable {
             exited.cancel()
             receive(nil)
         }
-        output.setEventHandler { if Self.drain(fd, into: receive) { end() } }
+        // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
+        output.setEventHandler { if Self.drain(fd, into: receive, once: true) { end() } }
         exited.setEventHandler {
-            _ = Self.drain(fd, into: receive)
+            _ = Self.drain(fd, into: receive, once: false)
             end()
         }
         output.setCancelHandler { close(fd) }
@@ -223,13 +224,15 @@ private final class SpawnedProcess: @unchecked Sendable {
         exited.resume()
     }
 
-    /// Reads what `fd` holds now into `receive`; true once it is closed or failed.
-    private static func drain(_ fd: Int32, into receive: (Data?) -> Void) -> Bool {
+    /// Reads what `fd` holds now into `receive`, or one chunk of it when
+    /// `once`; true once it is closed or failed.
+    private static func drain(_ fd: Int32, into receive: (Data?) -> Void, once: Bool) -> Bool {
         var buffer = [UInt8](repeating: 0, count: 1 << 16)
         while true {
             let count = read(fd, &buffer, buffer.count)
             if count > 0 {
                 receive(Data(buffer[..<count]))
+                if once { return false }
             } else if count < 0, errno == EINTR {
                 continue
             } else {

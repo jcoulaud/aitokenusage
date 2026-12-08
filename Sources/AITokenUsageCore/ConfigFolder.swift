@@ -28,8 +28,9 @@ package struct ConfigFolder: Hashable, Sendable {
     /// "personal" for `~/.codex_personal`; the whole name of an added folder without the prefix.
     private var suffix: Substring {
         let name = url.lastPathComponent
-        guard let prefix = provider.folderPrefix, name.hasPrefix(prefix), name != prefix else { return Substring(name) }
-        return name.dropFirst(prefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        guard let prefix = provider.folderPrefix, name.hasPrefix(prefix) else { return Substring(name) }
+        let rest = name.dropFirst(prefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        return rest.isEmpty ? Substring(name) : rest
     }
 
     /// The folder the CLI writes session logs to while it works, which the
@@ -79,10 +80,21 @@ package struct ConfigFolder: Hashable, Sendable {
     /// CLI signed in there: Claude Code's when it holds a signed-in
     /// `.claude.json`, else Codex's when it holds `auth.json` or
     /// `config.toml`. Nil for any other folder.
+    /// The home folder is never one: it holds the default `.claude.json`.
     package static func added(_ url: URL, home: URL) -> ConfigFolder? {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        guard url.resolvingSymlinksInPath().path != home.resolvingSymlinksInPath().path,
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else { return nil }
         return [Provider.claude, .codex].lazy.map { ConfigFolder(provider: $0, url: url, isDefault: false, isAdded: true) }.first { $0.isSignedIn(home: home) }
+    }
+
+    /// The config folder at `url` the person picked: one the app finds in
+    /// the home folder, whatever is turned off, else the folder as `added`.
+    package static func picked(_ url: URL, home: URL) -> ConfigFolder? {
+        let path = url.resolvingSymlinksInPath().path
+        let found = Provider.allCases.filter(\.hasConfigFolders).flatMap { all($0, in: home) }
+        return found.first { $0.url.resolvingSymlinksInPath().path == path } ?? added(url, home: home)
     }
 
     /// True for the name of another account's folder: the prefix and a suffix

@@ -109,6 +109,20 @@ import Testing
         #expect(ConfigFolder.all(in: home, off: [.claude], added: [claude]).map(\.provider) == [.codex, .antigravity])
     }
 
+    /// Picking a folder the app finds gives that folder, even with its tool
+    /// off; the home folder, though it holds `.claude.json`, is none.
+    @Test func picksTheFoldersTheAppFinds() throws {
+        try signInClaude(home.appending(path: ".claude.json"), uuid: "a")
+        let claude = try folder(".claude")
+
+        #expect(ConfigFolder.picked(claude, home: home).map { [$0.isDefault, $0.isAdded] } == [true, false])
+        #expect(ConfigFolder.picked(home, home: home) == nil)
+        #expect(ConfigFolder.added(home, home: home) == nil)
+        let outside = try folder("elsewhere/.claude-")
+        try signInClaude(outside.appending(path: ".claude.json"), uuid: "c")
+        #expect(ConfigFolder.picked(outside, home: home)?.displayName == "Claude Code · .claude-")
+    }
+
     @Test(arguments: [(".claude-work", true), (".claude2", true), (".claude_x.y", true), (".claude.json", false), (".claude-..x", false), (".claude", false)])
     func recognizesAccountFolderNames(name: String, isAccount: Bool) {
         #expect(ConfigFolder.isAccountFolderName(name, prefix: ".claude") == isAccount)

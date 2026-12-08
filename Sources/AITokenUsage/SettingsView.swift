@@ -201,7 +201,8 @@ private struct ToolsPane: View {
                 ToolsView(model: model, tools: model.tools)
                 HStack {
                     if let refusedFolder {
-                        Text("No Claude Code or Codex account is signed in to \(refusedFolder).").font(.footnote).foregroundStyle(.secondary)
+                        Text("No Claude Code or Codex account is signed in to \(refusedFolder).")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Button("Add Config Folder…", action: addFolder).controlSize(.small)
@@ -246,7 +247,7 @@ private struct ShortcutRecorder: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(model.recordsShortcut ? (needsModifier ? "Add ⌃ or ⌥" : "Type a shortcut") : model.preferences.shortcut?.title ?? "Record Shortcut") {
+            Button(model.recordsShortcut ? (needsModifier ? "Add ⌃, ⌥ or ⇧⌘" : "Type a shortcut") : model.preferences.shortcut?.title ?? "Record Shortcut") {
                 if model.recordsShortcut { stop() } else { start() }
             }
             .help(model.recordsShortcut ? "Press Escape to cancel" : "Click, then press the shortcut")
@@ -256,9 +257,13 @@ private struct ShortcutRecorder: View {
             }
         }
         .onDisappear(perform: stop)
+        // Closing Settings only hides its window, so the view stays: leaving it ends the recording.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stop() }
     }
 
     private func start() {
+        stop()
         needsModifier = false
         model.recordsShortcut = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in

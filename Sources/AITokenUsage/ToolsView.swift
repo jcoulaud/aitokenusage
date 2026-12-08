@@ -39,7 +39,7 @@ struct ToolsView: View {
                 }
                 Spacer(minLength: 8)
                 if folder.isAdded {
-                    Button("Remove", systemImage: "minus.circle") { model.remove(added: folder) }
+                    Button("Remove \(folder.shortPath)", systemImage: "minus.circle") { model.remove(added: folder) }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .help("Stop reading this folder")
                 }

@@ -115,14 +115,14 @@ final class AppModel {
         accounts.removeAll { $0.id == account.id }
     }
 
-    /// Adds the config folder at `url`; one the app lists already stays as
-    /// it is. False when no Claude Code or Codex account is signed in there.
+    /// Shows the config folder at `url`, its tool turned on: a folder the
+    /// app finds itself is shown again, another one is added. False when
+    /// no Claude Code or Codex account is signed in there.
     func add(folder url: URL) -> Bool {
-        let path = url.resolvingSymlinksInPath().path
-        if folders.contains(where: { $0.url.resolvingSymlinksInPath().path == path }) { return true }
-        guard ConfigFolder.added(url, home: FileManager.default.homeDirectoryForCurrentUser) != nil else { return false }
-        if !preferences.addedFolderPaths.contains(url.path) { preferences.addedFolderPaths.append(url.path) }
-        preferences.hiddenFolderPaths.remove(url.path)
+        guard let folder = ConfigFolder.picked(url, home: FileManager.default.homeDirectoryForCurrentUser) else { return false }
+        if folder.isAdded, !preferences.addedFolderPaths.contains(folder.url.path) { preferences.addedFolderPaths.append(folder.url.path) }
+        preferences.hiddenFolderPaths.remove(folder.url.path)
+        preferences.offTools.remove(folder.provider)
         return true
     }
 

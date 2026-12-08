@@ -58,8 +58,8 @@ line under Unreleased. -->
 - Settings › Notifications tells you when macOS has notifications turned off
   for the app, with a button to turn them on.
 - Clicking an alert opens the popover.
-- Record any shortcut to open the popover in Settings › General, in place
-  of the two choices. A shortcut you picked before stays.
+- Record a shortcut to open the popover in Settings › General, in place of
+  the two choices. A shortcut you picked before stays.
 - Settings › Tools can add a Claude Code or Codex config folder outside your
   home folder, such as one `CLAUDE_CONFIG_DIR` or `CODEX_HOME` names.
 - The menu bar item can turn orange near a limit and red once one is used
