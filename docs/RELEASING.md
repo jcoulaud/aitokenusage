@@ -204,7 +204,7 @@ Without `PUBLISH=1`, `scripts/release.sh` builds everything and prints the
 (`website/wrangler.jsonc`) at aitokenusage.app and www.aitokenusage.app.
 
 - **Automatic.** Cloudflare's Git integration builds every push to `main` that
-  changes `website/`: `bun run build`, then `bunx wrangler deploy`. Pull
+  changes `website/` or `CHANGELOG.md`: `bun run build`, then `bunx wrangler deploy`. Pull
   requests get a preview URL. Build logs are in the Cloudflare dashboard ›
   Workers & Pages › aitokenusage-website › Deployments.
 - **By hand**, if needed: `cd website && bun run deploy`, logged in with
@@ -216,4 +216,5 @@ The Git integration settings, if they ever need redoing: Workers & Pages ›
 aitokenusage-website › Settings › Build › Connect, repository
 `jcoulaud/aitokenusage`, branch `main`, root directory `website`, build command
 `bun run build`, deploy command `bunx wrangler deploy`, non-production branch
-deploy command `bunx wrangler versions upload`, build watch path `website/*`.
+deploy command `bunx wrangler versions upload`, build watch paths `website/*`
+and `CHANGELOG.md` (for both triggers).
