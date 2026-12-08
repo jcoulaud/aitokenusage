@@ -1,6 +1,8 @@
 // Serves the built site as static assets on Cloudflare, with no Worker code. bun run deploy builds and publishes it.
 {
   "name": "aitokenusage-website",
+  // The account that holds the aitokenusage.app zone.
+  "account_id": "afe412ef5813ee5de87db5167650f92d",
   "send_metrics": false,
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist" },
