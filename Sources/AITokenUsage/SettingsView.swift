@@ -1,4 +1,5 @@
 import AITokenUsageCore
+import Carbon.HIToolbox
 import ServiceManagement
 import Sparkle
 import SwiftUI
@@ -59,16 +60,12 @@ struct SettingsView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .padding(.leading, 20)
                     .padding(.top, 4)
-                Form {
-                    switch route.pane {
-                    case .general: GeneralPane(model: model)
-                    case .tools: ToolsPane(model: model)
-                    case .notifications: NotificationsPane(preferences: model.preferences)
-                    case .about: AboutPane(updater: updater)
-                    }
+                switch route.pane {
+                case .general: GeneralPane(model: model)
+                case .tools: ToolsPane(model: model)
+                case .notifications: NotificationsPane(preferences: model.preferences)
+                case .about: AboutPane(updater: updater)
                 }
-                .formStyle(.grouped)
-                .scrollBounceBehavior(.basedOnSize)
             }
         }
         // Taller for many tools and folders; the width fits every pane.
@@ -112,51 +109,64 @@ struct SettingsView: View {
     }
 }
 
+/// A pane's rows, grouped. A pane hangs its `.task` and `.onReceive` on
+/// the form: a section scrolled out of sight may not run them.
+private struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 private struct GeneralPane: View {
     let model: AppModel
     @State private var loginStatus = SMAppService.mainApp.status
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        Section("Menu bar") {
-            Picker("Show", selection: $preferences.menuBarStyle) {
-                ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("Account", selection: $preferences.pinnedAccountID) {
-                Text("The fullest").tag(String?.none)
-                ForEach(model.accounts) {
-                    Text("\($0.shownName(hidingEmail: preferences.hidesEmails)) · \($0.provider.displayName)").tag(Optional($0.id))
+        SettingsForm {
+            Section("Menu bar") {
+                Picker("Show", selection: $preferences.menuBarStyle) {
+                    ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
                 }
-                if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
-                    Text("An account not read now").tag(Optional(pinned))
+                Picker("Account", selection: $preferences.pinnedAccountID) {
+                    Text("The fullest").tag(String?.none)
+                    ForEach(model.accounts) {
+                        Text($0.nameWithTool(hidingEmail: preferences.hidesEmails)).tag(Optional($0.id))
+                    }
+                    if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
+                        Text("An account not read now").tag(Optional(pinned))
+                    }
                 }
+                Picker("Percents", selection: $preferences.percentShown) {
+                    ForEach(PercentShown.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
+                Toggle("Orange near a limit, red once one is used up", isOn: $preferences.tintsMenuBar)
             }
-            Picker("Percents", selection: $preferences.percentShown) {
-                ForEach(PercentShown.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            Section("Popover") {
+                Picker("Reset times", selection: $preferences.resetTimes) {
+                    ForEach(ResetTimes.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Hide email addresses", isOn: $preferences.hidesEmails)
             }
-            .pickerStyle(.segmented)
-            Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
-        }
-        Section("Popover") {
-            Picker("Reset times", selection: $preferences.resetTimes) {
-                ForEach(ResetTimes.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            Toggle("Hide email addresses", isOn: $preferences.hidesEmails)
-        }
-        Section {
-            Picker("Shortcut to open", selection: $preferences.shortcut) {
-                ForEach(GlobalShortcut.allCases) { Text($0.title).tag($0) }
-            }
-            if let taken = model.unavailableShortcut {
-                Text("\(taken.title) is not available.").font(.footnote).foregroundStyle(.red)
-            }
-            Toggle("Open at login", isOn: opensAtLogin)
-            if loginStatus == .requiresApproval {
-                HStack {
-                    Text("Allow AI Token Usage in Login Items to finish.").font(.footnote).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+            Section {
+                LabeledContent("Shortcut to open") { ShortcutRecorder(model: model) }
+                if let taken = model.unavailableShortcut {
+                    Text("\(taken.title) is not available.").font(.footnote).foregroundStyle(.red)
+                }
+                Toggle("Open at login", isOn: opensAtLogin)
+                if loginStatus == .requiresApproval {
+                    HStack {
+                        Text("Allow AI Token Usage in Login Items to finish.").font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+                    }
                 }
             }
         }
@@ -182,21 +192,94 @@ private struct GeneralPane: View {
 
 private struct ToolsPane: View {
     let model: AppModel
+    /// Shown after the person picked a folder no CLI is signed in to.
+    @State private var refusedFolder: String?
 
     var body: some View {
-        Section {
-            ToolsView(model: model, tools: model.tools)
-        } footer: {
-            if !model.otherTools.isEmpty {
-                Text(
-                    "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
-                        + "The app can't show their limits without reading your login, which it never does."
-                )
-                .font(.footnote).foregroundStyle(.secondary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        SettingsForm {
+            Section {
+                ToolsView(model: model, tools: model.tools)
+                HStack {
+                    if let refusedFolder {
+                        Text("No Claude Code or Codex account is signed in to \(refusedFolder).").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Add Config Folder…", action: addFolder).controlSize(.small)
+                        .help("Read a Claude Code or Codex folder outside your home folder, such as one CLAUDE_CONFIG_DIR or CODEX_HOME names")
+                }
+            } footer: {
+                if !model.otherTools.isEmpty {
+                    Text(
+                        "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
+                            + "The app can't show their limits without reading your login, which it never does."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
+    }
+
+    /// Asks for a folder, hidden ones shown, as config folders usually are.
+    private func addFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.showsHiddenFiles = true
+        panel.prompt = "Add"
+        panel.message = "Choose a Claude Code or Codex config folder."
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            refusedFolder = model.add(folder: url) ? nil : (url.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+}
+
+/// Records the shortcut that opens the popover: the next key pressed with
+/// ⌃ or ⌥, or with ⌘ and ⇧. Escape cancels.
+private struct ShortcutRecorder: View {
+    let model: AppModel
+    @State private var monitor: Any?
+    /// True after a key pressed without the modifiers a shortcut needs.
+    @State private var needsModifier = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(model.recordsShortcut ? (needsModifier ? "Add ⌃ or ⌥" : "Type a shortcut") : model.preferences.shortcut?.title ?? "Record Shortcut") {
+                if model.recordsShortcut { stop() } else { start() }
+            }
+            .help(model.recordsShortcut ? "Press Escape to cancel" : "Click, then press the shortcut")
+            if model.preferences.shortcut != nil, !model.recordsShortcut {
+                Button("Remove Shortcut", systemImage: "xmark.circle.fill") { model.preferences.shortcut = nil }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+            }
+        }
+        .onDisappear(perform: stop)
+    }
+
+    private func start() {
+        needsModifier = false
+        model.recordsShortcut = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                if event.keyCode == UInt16(kVK_Escape) {
+                    stop()
+                } else if let shortcut = GlobalShortcut(event) {
+                    model.preferences.shortcut = shortcut
+                    stop()
+                } else {
+                    needsModifier = true
+                }
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        model.recordsShortcut = false
     }
 }
 
@@ -206,43 +289,45 @@ private struct NotificationsPane: View {
     @State private var isDenied = false
 
     var body: some View {
-        if isDenied {
-            Section {
-                HStack {
-                    Text("Notifications are off for AI Token Usage in System Settings.").font(.footnote).foregroundStyle(.secondary)
-                    Spacer()
-                    if let settings = Self.notificationSettings {
-                        Button("Open Notifications") { NSWorkspace.shared.open(settings) }.controlSize(.small)
+        SettingsForm {
+            if isDenied {
+                Section {
+                    HStack {
+                        Text("Notifications are off for AI Token Usage in System Settings.").font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        if let settings = Self.notificationSettings {
+                            Button("Open Notifications") { NSWorkspace.shared.open(settings) }.controlSize(.small)
+                        }
                     }
                 }
             }
-        }
-        Section("Almost used up") {
-            Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
-            Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
-            Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
-                ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
-            }
-            .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
-        }
-        Section {
-            Toggle("Warn before a limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
-            Group {
-                Picker("When", selection: $preferences.alertHoursBeforeReset) {
-                    ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }
+            Section("Almost used up") {
+                Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
+                Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
+                Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
+                    ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
                 }
-                Picker("If less than", selection: $preferences.alertMaxUsedPercent) {
-                    ForEach([25, 50, 75], id: \.self) { Text("\($0)% is used").tag($0) }
-                }
+                .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
             }
-            .disabled(!preferences.unusedQuotaAlerts)
-        } header: {
-            Text("Unused limits")
-        } footer: {
-            Text("For weekly and monthly limits.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        Section("Pace") {
-            Toggle("Warn when a week is on pace to run out a day early", isOn: $preferences.paceAlerts)
+            Section {
+                Toggle("Warn before a limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
+                Group {
+                    Picker("When", selection: $preferences.alertHoursBeforeReset) {
+                        ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }
+                    }
+                    Picker("If less than", selection: $preferences.alertMaxUsedPercent) {
+                        ForEach([25, 50, 75], id: \.self) { Text("\($0)% is used").tag($0) }
+                    }
+                }
+                .disabled(!preferences.unusedQuotaAlerts)
+            } header: {
+                Text("Unused limits")
+            } footer: {
+                Text("For weekly and monthly limits.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section("Pace") {
+                Toggle("Warn when a week is on pace to run out a day early", isOn: $preferences.paceAlerts)
+            }
         }
         .task { await readAuthorization() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -273,27 +358,29 @@ private struct AboutPane: View {
     }
 
     var body: some View {
-        Section {
-            LabeledContent("AI Token Usage", value: "Version \(Bundle.main.appVersion)")
-            LabeledContent("Website") { Link("aitokenusage.app", destination: URL(string: "https://aitokenusage.app")!) }
-            LabeledContent("What's new") { Link("Changelog", destination: URL(string: "https://aitokenusage.app/changelog")!) }
-            LabeledContent("Feedback") { Link("Report an issue", destination: URL(string: "https://github.com/jcoulaud/aitokenusage/issues")!) }
-        }
-        Section {
-            Toggle("Check for updates automatically", isOn: $checksAutomatically)
-                .onChange(of: checksAutomatically) { updater.automaticallyChecksForUpdates = checksAutomatically }
-            Button("Check for Updates…") { updater.checkForUpdates() }
-                .disabled(!canCheck)
-                .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
-        } header: {
-            Text("Updates")
-        } footer: {
-            Text("A check reads the list of releases on GitHub and sends nothing about this Mac.")
-                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        Section("Privacy") {
-            Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")
-            Text("It never reads a password, a token or the Keychain, and sends no analytics.")
+        SettingsForm {
+            Section {
+                LabeledContent("AI Token Usage", value: "Version \(Bundle.main.appVersion)")
+                LabeledContent("Website") { Link("aitokenusage.app", destination: URL(string: "https://aitokenusage.app")!) }
+                LabeledContent("What's new") { Link("Changelog", destination: URL(string: "https://aitokenusage.app/changelog")!) }
+                LabeledContent("Feedback") { Link("Report an issue", destination: URL(string: "https://github.com/jcoulaud/aitokenusage/issues")!) }
+            }
+            Section {
+                Toggle("Check for updates automatically", isOn: $checksAutomatically)
+                    .onChange(of: checksAutomatically) { updater.automaticallyChecksForUpdates = checksAutomatically }
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!canCheck)
+                    .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("A check reads the list of releases on GitHub and sends nothing about this Mac.")
+                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section("Privacy") {
+                Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")
+                Text("It never reads a password, a token or the Keychain, and sends no analytics.")
+            }
         }
     }
 }

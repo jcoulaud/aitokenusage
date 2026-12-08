@@ -8,9 +8,6 @@ line under Unreleased. -->
 
 ## Unreleased
 
-- Hide an account you no longer use: right-click it in the popover and
-  choose Hide Account. The app stops reading it. Turn its folder back on in
-  Settings › Tools to show it again.
 - An account the app could not refresh tells why and how old its numbers
   are, such as "Last read 2 h ago: it did not answer in time".
 - ⌘W closes the Settings window, and ⌘Q quits the app from it.
@@ -51,7 +48,8 @@ line under Unreleased. -->
   copy.
 - Each account in the popover has a menu, under the pointer or on a right
   click: pin it to the menu bar, copy its limits as text, open its config
-  folder, or hide it.
+  folder, or hide it. A hidden account is no longer read; turn its folder
+  back on in Settings › Tools to show it again.
 - Settings › General can hide email addresses, for a shared screen, and can
   show reset times as a countdown, such as "2h 41m".
 - Hover a limit to see its reset as a time and as a countdown.
@@ -60,6 +58,13 @@ line under Unreleased. -->
 - Settings › Notifications tells you when macOS has notifications turned off
   for the app, with a button to turn them on.
 - Clicking an alert opens the popover.
+- Record any shortcut to open the popover in Settings › General, in place
+  of the two choices. A shortcut you picked before stays.
+- Settings › Tools can add a Claude Code or Codex config folder outside your
+  home folder, such as one `CLAUDE_CONFIG_DIR` or `CODEX_HOME` names.
+- The menu bar item can turn orange near a limit and red once one is used
+  up. Turn it on in Settings › General.
+- VoiceOver reads each account's menu commands as actions of the account.
 
 ## 0.1.2 - 2026-12-08
 

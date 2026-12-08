@@ -193,6 +193,15 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         hidingEmail && name.contains("@") ? folderName : name
     }
 
+    /// The shown name with its tool, as in a list of every tool's accounts:
+    /// "a@example.com · Claude Code", or "Claude Code · work" while emails
+    /// are hidden, as a folder's name already tells the tool.
+    package func nameWithTool(hidingEmail: Bool) -> String {
+        let shown = shownName(hidingEmail: hidingEmail)
+        let tool = provider.displayName
+        return shown == tool || shown.hasPrefix("\(tool) · ") ? shown : "\(shown) · \(tool)"
+    }
+
     /// The account's limits as text to paste: its folder, email and plan,
     /// then a line for each limit, then its extra usage.
     package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool) -> String {

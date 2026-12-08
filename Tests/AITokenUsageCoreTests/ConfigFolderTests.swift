@@ -90,6 +90,25 @@ import Testing
         #expect((other.displayName, other.accountName) == ("Codex · personal", "personal"))
     }
 
+    /// An added folder counts by what it holds, anywhere, and only once.
+    @Test func addsFoldersOutsideTheHomeFolder() throws {
+        try Data().write(to: try folder(".codex").appending(path: "auth.json"))
+        let codex = try folder("xdg/codex")
+        try Data().write(to: codex.appending(path: "config.toml"))
+        let claude = try folder("xdg/claude")
+        try signInClaude(claude.appending(path: ".claude.json"), uuid: "c")
+        let empty = try folder("xdg/empty")
+
+        #expect(ConfigFolder.added(empty, home: home) == nil)
+        #expect(ConfigFolder.added(home.appending(path: "missing"), home: home) == nil)
+        let folders = ConfigFolder.all(in: home, off: [], added: [codex, claude, empty, home.appending(path: ".codex")])
+        #expect(folders.map(\.provider) == [.codex, .antigravity, .codex, .claude])
+        #expect(folders.map(\.isAdded) == [false, false, true, true])
+        #expect(folders[3].displayName == "Claude Code · claude")
+        #expect(folders[3].claudeAccount(home: home)?.accountUuid == "c")
+        #expect(ConfigFolder.all(in: home, off: [.claude], added: [claude]).map(\.provider) == [.codex, .antigravity])
+    }
+
     @Test(arguments: [(".claude-work", true), (".claude2", true), (".claude_x.y", true), (".claude.json", false), (".claude-..x", false), (".claude", false)])
     func recognizesAccountFolderNames(name: String, isAccount: Bool) {
         #expect(ConfigFolder.isAccountFolderName(name, prefix: ".claude") == isAccount)

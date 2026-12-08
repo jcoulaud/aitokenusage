@@ -80,16 +80,16 @@ struct PopoverView: View {
         let preferences = model.preferences
         let isPinned = account.id == preferences.pinnedAccountID
         var actions = [
-            AccountAction(title: isPinned ? "Unpin from Menu Bar" : "Pin to Menu Bar") { preferences.pinnedAccountID = isPinned ? nil : account.id },
-            AccountAction(title: "Copy Limits") {
+            AccountAction(id: .pin, title: isPinned ? "Unpin from Menu Bar" : "Pin to Menu Bar") { preferences.pinnedAccountID = isPinned ? nil : account.id },
+            AccountAction(id: .copy, title: "Copy Limits") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(
                     account.summary(at: .now, shown: preferences.percentShown, hidingEmail: preferences.hidesEmails), forType: .string)
             },
         ]
         if account.provider.hasConfigFolders, let folder = model.folders(of: account).first {
-            actions.append(AccountAction(title: "Open Config Folder") { NSWorkspace.shared.open(folder.url) })
-            actions.append(AccountAction(title: "Hide Account") { model.hide(account) })
+            actions.append(AccountAction(id: .openFolder, title: "Open Config Folder") { NSWorkspace.shared.open(folder.url) })
+            actions.append(AccountAction(id: .hide, title: "Hide Account") { model.hide(account) })
         }
         return actions
     }
@@ -191,9 +191,11 @@ private struct OutageTile: View {
 
 /// A command of an account's menu.
 private struct AccountAction: Identifiable {
+    enum Kind { case pin, copy, openFolder, hide }
+
+    let id: Kind
     let title: String
     let perform: () -> Void
-    var id: String { title }
 }
 
 /// One account: its logo, name and plan, then a row for each limit.
@@ -245,7 +247,8 @@ private struct AccountSection: View {
                 .fixedSize()
                 .opacity(isHovered ? 1 : 0)
                 .help("Account actions")
-                .accessibilityLabel("Actions for \(name)")
+                // VoiceOver reaches the same commands as actions of the whole account.
+                .accessibilityHidden(true)
             }
             .frame(minHeight: 22)
             .padding(.bottom, 2)
@@ -275,6 +278,9 @@ private struct AccountSection: View {
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            ForEach(actions) { Button($0.title, action: $0.perform) }
+        }
     }
 
     private func limit(_ window: UsageWindow, label: String) -> some View {
@@ -356,7 +362,6 @@ private struct LimitRow: View {
         return percentShown == .used ? elapsed : 1 - elapsed
     }
 
-    /// "38% of the 5-hour session gone, 25% used".
     /// The use, then the reset both as a time and as a countdown: "38% of
     /// the 5-hour session gone, 25% used. Resets 23:59, in 2h 41m."
     private func help(_ percent: Double) -> String {

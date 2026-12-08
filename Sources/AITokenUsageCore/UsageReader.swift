@@ -31,31 +31,34 @@ package actor UsageReader {
         self.context = context
     }
 
-    /// Probes every config folder of the providers that are not `off`,
-    /// except the folders whose path is in `hidden`. With `only`, it probes
-    /// the folders of those providers and the folders never read, and the
-    /// others keep what their last probe returned. `progress` gets a
-    /// snapshot as each probe ends, with the folders still probing as their
-    /// last probe left them, so a fast CLI shows before a slow one answers.
+    /// Probes every config folder of the providers that are not `off`, the
+    /// `added` ones too, except the folders whose path is in `hidden`. With
+    /// `only`, it probes the folders of those providers and the folders
+    /// never read, and the others keep what their last probe returned.
+    /// `progress` gets a snapshot as each probe ends, with the folders still
+    /// probing as their last probe left them, so a fast CLI shows before a
+    /// slow one answers. Its tools are empty: a tool still probing would
+    /// show as signed out.
     package func read(
-        off: Set<Provider> = [], hidden: Set<String> = [], only: Set<Provider>? = nil, progress: (@Sendable (UsageSnapshot) async -> Void)? = nil
+        off: Set<Provider> = [], hidden: Set<String> = [], added: [URL] = [], only: Set<Provider>? = nil,
+        progress: (@Sendable (UsageSnapshot) async -> Void)? = nil
     ) async -> UsageSnapshot {
         context = context.rescanned()
-        let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
+        let folders = ConfigFolder.all(in: context.home, off: off, added: added)
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
         let previous = lastResults.filter { url, _ in readFolders.contains { $0.url == url } }
         let probed = readFolders.filter { only?.contains($0.provider) ?? true || previous[$0.url] == nil }
         let last = lastReading
-        let snapshot = { [context] (results: Results) in
-            Self.snapshot(results: results, last: last, folders: folders, readFolders: readFolders, off: off, context: context)
+        let snapshot = { [context] (results: Results, withTools: Bool) in
+            Self.snapshot(results: results, last: last, folders: folders, readFolders: readFolders, off: off, withTools: withTools, context: context)
         }
         try? context.prepare()
         let fresh = await probeAll(probed) { done in
             guard let progress, !Task.isCancelled else { return }
-            await progress(snapshot(previous.merging(done) { $1 }).snapshot)
+            await progress(snapshot(previous.merging(done) { $1 }, false).snapshot)
         }
         let results = previous.merging(fresh) { $1 }
-        let (final, readings) = snapshot(results)
+        let (final, readings) = snapshot(results, true)
         // A read stopped for a newer one keeps nothing of its own.
         if !Task.isCancelled {
             lastReading = readings
@@ -64,12 +67,15 @@ package actor UsageReader {
         return final
     }
 
-    /// What `results` show, over the `last` readings, and the reading each folder keeps.
+    /// What `results` show, over the `last` readings, and the reading each
+    /// folder keeps. Without `withTools`, the tools and other tools are
+    /// empty, which skips looking for the CLIs and apps.
     private static func snapshot(
-        results: Results, last: [URL: AccountUsage], folders: [ConfigFolder], readFolders: [ConfigFolder], off: Set<Provider>, context: ProbeContext
+        results: Results, last: [URL: AccountUsage], folders: [ConfigFolder], readFolders: [ConfigFolder], off: Set<Provider>, withTools: Bool,
+        context: ProbeContext
     ) -> (snapshot: UsageSnapshot, readings: [URL: AccountUsage]) {
         let merged = merge(folders: readFolders, results: results, last: last) { $0.accountID(home: context.home) }
-        let tools = Provider.allCases.map { provider in
+        let tools = Provider.allCases.filter { _ in withTools }.map { provider in
             let own = readFolders.filter { $0.provider == provider }
             return off.contains(provider)
                 ? ToolStatus(provider: provider, state: .off)
@@ -80,7 +86,7 @@ package actor UsageReader {
                     isInstalled: context.executable(provider.executableName) != nil, hasApp: context.hasApp(provider))
         }
         let snapshot = UsageSnapshot(
-            accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: OtherTool.installed(in: context), folders: folders,
+            accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: withTools ? OtherTool.installed(in: context) : [], folders: folders,
             readFolders: readFolders, accountByFolder: merged.readings)
         return (snapshot, merged.readings)
     }

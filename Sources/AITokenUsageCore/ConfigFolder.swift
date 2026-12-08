@@ -2,15 +2,17 @@ import Foundation
 import os
 
 /// A config folder of a provider's CLI: the default `~/.claude` or
-/// `~/.codex`, or another account's folder beside it, such as
-/// `~/.claude-work` or `~/.codex_personal`.
+/// `~/.codex`, another account's folder beside it, such as
+/// `~/.claude-work` or `~/.codex_personal`, or a folder the person added.
 package struct ConfigFolder: Hashable, Sendable {
     package let provider: Provider
     package let url: URL
     let isDefault: Bool
+    /// True for a folder the person added, which can be anywhere.
+    package var isAdded = false
 
-    /// "~/.codex_personal": every config folder is in the home folder.
-    package var shortPath: String { "~/\(url.lastPathComponent)" }
+    /// "~/.codex_personal", or "~/.config/codex" for a folder the person added.
+    package var shortPath: String { isAdded ? (url.path as NSString).abbreviatingWithTildeInPath : "~/\(url.lastPathComponent)" }
 
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
     package var displayName: String {
@@ -23,8 +25,11 @@ package struct ConfigFolder: Hashable, Sendable {
         isDefault ? provider.displayName : String(suffix)
     }
 
+    /// "personal" for `~/.codex_personal`; the whole name of an added folder without the prefix.
     private var suffix: Substring {
-        url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        let name = url.lastPathComponent
+        guard let prefix = provider.folderPrefix, name.hasPrefix(prefix), name != prefix else { return Substring(name) }
+        return name.dropFirst(prefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
     }
 
     /// The folder the CLI writes session logs to while it works, which the
@@ -57,6 +62,27 @@ package struct ConfigFolder: Hashable, Sendable {
                 else { return nil }
                 return seen.insert(folder.url.resolvingSymlinksInPath().path).inserted ? folder : nil
             }
+    }
+
+    /// The signed-in folders of the providers not `off`: the ones `all`
+    /// finds, then the `added` ones, each real folder once.
+    static func all(in home: URL, off: Set<Provider>, added: [URL]) -> [ConfigFolder] {
+        let found = Provider.allCases.filter { !off.contains($0) }.flatMap { all($0, in: home) }
+        var seen = Set(found.map { $0.url.resolvingSymlinksInPath().path })
+        let extra = added.compactMap { Self.added($0, home: home) }.filter {
+            !off.contains($0.provider) && seen.insert($0.url.resolvingSymlinksInPath().path).inserted
+        }
+        return found + extra
+    }
+
+    /// The folder at `url`, added by the person, as the config folder of the
+    /// CLI signed in there: Claude Code's when it holds a signed-in
+    /// `.claude.json`, else Codex's when it holds `auth.json` or
+    /// `config.toml`. Nil for any other folder.
+    package static func added(_ url: URL, home: URL) -> ConfigFolder? {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        return [Provider.claude, .codex].lazy.map { ConfigFolder(provider: $0, url: url, isDefault: false, isAdded: true) }.first { $0.isSignedIn(home: home) }
     }
 
     /// True for the name of another account's folder: the prefix and a suffix

@@ -323,6 +323,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         let account = account("a", [(.session, 24, 3600)])
         #expect(account.shownName(hidingEmail: false) == "a@example.com")
         #expect(account.shownName(hidingEmail: true) == "Claude Code · a")
+        #expect(account.nameWithTool(hidingEmail: false) == "a@example.com · Claude Code")
+        #expect(account.nameWithTool(hidingEmail: true) == "Claude Code · a")
         #expect(account.summary(at: now, shown: .left, hidingEmail: true).hasPrefix("Claude Code · a (Max 5x)\nSession: 76% left"))
     }
 }

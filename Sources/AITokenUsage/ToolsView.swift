@@ -38,17 +38,22 @@ struct ToolsView: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if folder.isAdded {
+                    Button("Remove", systemImage: "minus.circle") { model.remove(added: folder) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Stop reading this folder")
+                }
                 Toggle(folder.shortPath, isOn: isShown(folder)).labelsHidden().toggleStyle(.switch).controlSize(.mini)
             }
             .padding(.leading, 28)
         }
     }
 
-    /// The provider's folders when it has more than one or a hidden one, else none.
+    /// The provider's folders when it has more than one, a hidden one or an added one, else none.
     private func switchedFolders(_ provider: Provider) -> [ConfigFolder] {
         let folders = model.folders.filter { $0.provider == provider }
         let hidden = model.preferences.hiddenFolderPaths
-        return folders.count > 1 || folders.contains { hidden.contains($0.url.path) } ? folders : []
+        return folders.count > 1 || folders.contains { hidden.contains($0.url.path) || $0.isAdded } ? folders : []
     }
 
     private func isShown(_ folder: ConfigFolder) -> Binding<Bool> {

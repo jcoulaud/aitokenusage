@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var isRefreshing = false
     /// The chosen shortcut, when it could not be registered.
     var unavailableShortcut: GlobalShortcut?
+    /// True while Settings records a new shortcut, which turns the current one off.
+    var recordsShortcut = false
     let preferences: Preferences
 
     @ObservationIgnored private let reader: UsageReader
@@ -113,6 +115,22 @@ final class AppModel {
         accounts.removeAll { $0.id == account.id }
     }
 
+    /// Adds the config folder at `url`; one the app lists already stays as
+    /// it is. False when no Claude Code or Codex account is signed in there.
+    func add(folder url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().path
+        if folders.contains(where: { $0.url.resolvingSymlinksInPath().path == path }) { return true }
+        guard ConfigFolder.added(url, home: FileManager.default.homeDirectoryForCurrentUser) != nil else { return false }
+        if !preferences.addedFolderPaths.contains(url.path) { preferences.addedFolderPaths.append(url.path) }
+        preferences.hiddenFolderPaths.remove(url.path)
+        return true
+    }
+
+    func remove(added folder: ConfigFolder) {
+        preferences.addedFolderPaths.removeAll { $0 == folder.url.path }
+        preferences.hiddenFolderPaths.remove(folder.url.path)
+    }
+
     /// Reads every tool, as the Refresh button asks.
     func refreshNow() {
         read(only: nil)
@@ -138,7 +156,7 @@ final class AppModel {
     /// whose accounts and alerts must not show, and reads the new one.
     private func followReadSettings() {
         withObservationTracking {
-            _ = (preferences.offTools, preferences.hiddenFolderPaths)
+            _ = (preferences.offTools, preferences.hiddenFolderPaths, preferences.addedFolderPaths)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -154,7 +172,9 @@ final class AppModel {
     /// account as soon as its CLI answers.
     private func refresh(only providers: Set<Provider>?) async {
         let previous = accounts
-        let snapshot = await reader.read(off: preferences.offTools, hidden: preferences.hiddenFolderPaths, only: providers) {
+        let snapshot = await reader.read(
+            off: preferences.offTools, hidden: preferences.hiddenFolderPaths, added: preferences.addedFolderPaths.map { URL(filePath: $0) }, only: providers
+        ) {
             @MainActor [weak self] partial in
             // Checked on the main actor: a read stopped for a newer one shows nothing more.
             guard !Task.isCancelled else { return }
