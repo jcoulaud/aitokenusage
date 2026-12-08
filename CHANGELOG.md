@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-08
+
 - An account the app could not refresh tells why and how old its numbers
   are, such as "Last read 2 h ago: it did not answer in time".
 - ⌘W closes the Settings window, and ⌘Q quits the app from it.
