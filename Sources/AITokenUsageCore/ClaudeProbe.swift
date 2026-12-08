@@ -55,7 +55,7 @@ enum ClaudeProbe {
             provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.accountName, folderName: folder.displayName,
             plan: account.plan ?? usage.subscriptionType?.capitalized, windows: limits,
             freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: $0.resetsLeft ?? 0, endsAt: $0.endsAt?.date) }, at: checkedAt),
-            extraUsagePercent: usage.rateLimits.flatMap(extraUsagePercent), checkedAt: checkedAt)
+            extraUsage: usage.rateLimits.flatMap(extraUsage), checkedAt: checkedAt)
     }
 
     private static func window(_ limit: Usage.Limit) -> UsageWindow? {
@@ -86,18 +86,19 @@ enum ClaudeProbe {
         let response: Body
     }
 
-    /// The share of the month's extra usage budget spent, while it is on:
-    /// from `spend` in minor units, else from `extra_usage` in credits.
-    static func extraUsagePercent(_ limits: Usage.RateLimits) -> Double? {
-        let fromSpend = limits.spend.flatMap { spend -> Double? in
+    /// The month's extra usage, while it is on: from `spend` in minor units
+    /// of a currency, else as a share from `extra_usage` in credits.
+    static func extraUsage(_ limits: Usage.RateLimits) -> ExtraUsage? {
+        let fromSpend = limits.spend.flatMap { spend -> ExtraUsage? in
             guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
-                used.exponent == limit.exponent
+                used.exponent == limit.exponent, let share = percent(used.amountMinor, of: limit.amountMinor)
             else { return nil }
-            return percent(used.amountMinor, of: limit.amountMinor)
+            let amount = { (money: Usage.Spend.Money) in Decimal(money.amountMinor) / pow(10, money.exponent) }
+            return ExtraUsage(percent: share, spent: amount(used), budget: amount(limit), currency: used.currency)
         }
-        let fromCredits = limits.extraUsage.flatMap { extra -> Double? in
+        let fromCredits = limits.extraUsage.flatMap { extra -> ExtraUsage? in
             guard extra.isEnabled == true else { return nil }
-            return percent(extra.usedCredits, of: extra.monthlyLimit) ?? extra.utilization
+            return (percent(extra.usedCredits, of: extra.monthlyLimit) ?? extra.utilization).map { ExtraUsage(percent: $0) }
         }
         return fromSpend ?? fromCredits
     }

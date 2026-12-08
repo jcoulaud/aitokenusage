@@ -34,6 +34,21 @@ line under Unreleased. -->
 - The app waits while your Mac is offline or its displays sleep, and
   refreshes when the network or the displays come back.
 - Turning a tool or a folder off stops its refresh at once.
+- Claude extra usage shows what you spent and your budget, such as
+  "Extra usage: €10.00 of €40.00 this month".
+- The pace mark shows with Left percents too, where an even pace would leave
+  the bar.
+- Monthly limits get the pace mark and the warning when they run out before
+  the reset.
+- Bars get longer when your limits have short names, and long names such as
+  a model's week no longer get cut.
+- A bar with a sliver of use stays flat, and bars slide to their new value
+  unless Reduce Motion is on.
+- The pinned account shows a pin in the popover.
+- The Settings window can be made taller, and About links to the changelog
+  and to the issue tracker.
+- The Copy button in Settings › Tools reads Copy again two seconds after a
+  copy.
 
 ## 0.1.2 - 2026-12-08
 

@@ -171,7 +171,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                     contentViewController: NSHostingController(rootView: SettingsView(model: model, updater: updates.updater, route: settingsRoute)))
                 window.title = "AI Token Usage Settings"
                 // The sidebar runs to the top, and the pane shows its own title.
-                window.styleMask = [.titled, .closable, .fullSizeContentView]
+                window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.isReleasedWhenClosed = false

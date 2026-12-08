@@ -30,8 +30,8 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     /// From 0 to 100.
     let usedPercent: Double
     package let resetsAt: Date?
-    /// The window's length: 5 hours for a session and a week for a week,
-    /// unless the CLI says otherwise.
+    /// The window's length: 5 hours for a session, a week for a week, and
+    /// the calendar month before the reset for a month, unless the CLI says otherwise.
     let duration: TimeInterval?
 
     /// Such as "Session" or "Week".
@@ -52,7 +52,9 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
-        self.duration = duration ?? kind.usualDuration
+        self.duration =
+            duration ?? kind.usualDuration
+            ?? resetsAt.flatMap { reset in Calendar(identifier: .gregorian).date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) } }
     }
 
     /// The share of a window that must go by before a forecast means more than noise.
@@ -145,15 +147,13 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     package let plan: String?
     package let windows: [UsageWindow]
     package let freeResets: FreeResets?
-    /// The share of the month's extra usage budget spent, paid past the
-    /// plan's limits, while extra usage is on. It never stops the person,
-    /// so it is not a limit.
-    package let extraUsagePercent: Double?
+    /// The extra usage spent this month, while it is on.
+    package let extraUsage: ExtraUsage?
     package let checkedAt: Date
 
     init(
         provider: Provider, accountID: String, name: String, folderName: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil,
-        extraUsagePercent: Double? = nil, checkedAt: Date
+        extraUsage: ExtraUsage? = nil, checkedAt: Date
     ) {
         self.id = Self.id(provider: provider, accountID: accountID)
         self.provider = provider
@@ -164,7 +164,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
             .sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }
             .map(\.element)
         self.freeResets = freeResets
-        self.extraUsagePercent = extraUsagePercent
+        self.extraUsage = extraUsage
         self.checkedAt = checkedAt
     }
 
@@ -199,6 +199,32 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
             windows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: date) }.max().map(shown.fraction) ?? 0
         }
         return (fullest(false), fullest(true))
+    }
+}
+
+/// Usage paid past the plan's limits, from a monthly budget. It never stops
+/// the person, so it is not a limit.
+package struct ExtraUsage: Hashable, Sendable {
+    /// The share of the budget spent, from 0 to 100.
+    let percent: Double
+    /// What was spent and the budget, when the CLI tells them in money.
+    let spent: Decimal?
+    let budget: Decimal?
+    let currency: String?
+
+    init(percent: Double, spent: Decimal? = nil, budget: Decimal? = nil, currency: String? = nil) {
+        self.percent = percent
+        self.spent = spent
+        self.budget = budget
+        self.currency = currency
+    }
+
+    /// "Extra usage: €10.00 of €40.00 this month", or "Extra usage: 25% of
+    /// this month's budget spent" without amounts.
+    package func text(locale: Locale = .current) -> String {
+        guard let spent, let budget, let currency else { return "Extra usage: \(Int(percent.rounded()))% of this month's budget spent" }
+        let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+        return "Extra usage: \(spent.formatted(style)) of \(budget.formatted(style)) this month"
     }
 }
 

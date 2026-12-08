@@ -78,7 +78,7 @@ private struct ActionButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button(copied ? "Copied" : action.title) {
+        Button {
             switch action {
             case .copy(let text):
                 NSPasteboard.general.clearContents()
@@ -87,8 +87,16 @@ private struct ActionButton: View {
             case .open(let url): NSWorkspace.shared.open(url)
             case .retry: model.refreshNow()
             }
+        } label: {
+            if copied { Label("Copied", systemImage: "checkmark") } else { Text(action.title) }
         }
         .controlSize(.small)
         .help(action.help)
+        // The button reads Copy again, for the next time.
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }

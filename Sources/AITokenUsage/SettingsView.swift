@@ -70,7 +70,9 @@ struct SettingsView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        // Taller for many tools and folders; the width fits every pane.
+        .frame(width: Self.size.width)
+        .frame(minHeight: Self.size.height, maxHeight: .infinity)
     }
 
     private var sidebar: some View {
@@ -235,6 +237,8 @@ private struct AboutPane: View {
         Section {
             LabeledContent("AI Token Usage", value: "Version \(Bundle.main.appVersion)")
             LabeledContent("Website") { Link("aitokenusage.app", destination: URL(string: "https://aitokenusage.app")!) }
+            LabeledContent("What's new") { Link("Changelog", destination: URL(string: "https://aitokenusage.app/changelog")!) }
+            LabeledContent("Feedback") { Link("Report an issue", destination: URL(string: "https://github.com/jcoulaud/aitokenusage/issues")!) }
         }
         Section {
             Toggle("Check for updates automatically", isOn: $checksAutomatically)

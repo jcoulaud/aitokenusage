@@ -187,7 +187,9 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
     @Test func placesTheTickAtTheTimeGoneBy() throws {
         #expect(try #require(window(used: 10, hoursLeft: 4).pace(at: now)).elapsed == 0.2)
-        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600)).pace(at: now) == nil)
+        // A month an hour before its reset is almost gone; one with no reset time has no pace.
+        #expect(try #require(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600)).pace(at: now)).elapsed > 0.99)
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: nil).pace(at: now) == nil)
     }
 
     @Test func forecastsTheRunOutOnlyBeforeTheReset() {
@@ -198,6 +200,14 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(window(used: 30, hoursLeft: 4.2).pace(at: now)?.runsOutAt == nil)
         // 42% two hours in runs out at 4h46m, too close to the reset at 5h to warn.
         #expect(window(used: 42, hoursLeft: 3).pace(at: now)?.runsOutAt == nil)
+    }
+
+    /// A monthly limit lasts the calendar month before its reset.
+    @Test(arguments: [("2026-03-01T12:00:00Z", 28.0), ("2026-02-01T12:00:00Z", 31.0), ("2026-05-01T12:00:00Z", 30.0)])
+    func measuresAMonthByTheCalendar(reset: String, days: Double) throws {
+        let resetsAt = try #require(ISO8601DateFormatter().date(from: reset))
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: resetsAt).duration == days * 86_400)
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: nil).duration == nil)
     }
 
     @Test func needsCareWhenALimitIsUsedUpOrRunsOut() {

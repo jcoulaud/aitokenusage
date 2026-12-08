@@ -60,18 +60,31 @@ struct PopoverView: View {
         let nearLimit = Double(model.preferences.nearLimitPercent)
         let accounts =
             model.accounts.filter { $0.needsCare(at: now, nearLimit: nearLimit) } + model.accounts.filter { !$0.needsCare(at: now, nearLimit: nearLimit) }
+        let labelWidth = Self.labelWidth(model.accounts)
         return Tile(vertical: 2) {
             ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
-                    account: account, staleReason: model.stale[account.id], percentShown: model.preferences.percentShown,
-                    nearLimitPercent: nearLimit, now: now
+                    account: account, staleReason: model.stale[account.id], isPinned: account.id == model.preferences.pinnedAccountID,
+                    percentShown: model.preferences.percentShown, nearLimitPercent: nearLimit, labelWidth: labelWidth, now: now
                 )
                 .contextMenu {
                     if account.provider.hasConfigFolders { Button("Hide Account") { model.hide(account) } }
                 }
             }
         }
+    }
+
+    /// The width of the longest limit label, so every bar starts at one
+    /// place and is as long as the labels allow.
+    private static func labelWidth(_ accounts: [AccountUsage]) -> CGFloat {
+        let labels = accounts.flatMap { account in
+            let groups = account.windowGroups
+            return groups.ungrouped.map(\.label) + groups.groups.flatMap { $0.windows.map(\.period) }
+        }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: LimitRow.fontSize, weight: .regular)
+        let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return min(max(ceil(widest) + 2, 40), 110)
     }
 
     private var emptyText: String {
@@ -88,6 +101,7 @@ struct PopoverView: View {
             Button(action: model.refreshNow) {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                        .symbolEffect(.pulse, isActive: model.isRefreshing)
                     Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
                 }
             }
@@ -161,8 +175,11 @@ private struct AccountSection: View {
     let account: AccountUsage
     /// Why the last refresh failed, when the account shows an older reading.
     let staleReason: String?
+    /// True for the account the menu bar shows first.
+    let isPinned: Bool
     let percentShown: PercentShown
     let nearLimitPercent: Double
+    let labelWidth: CGFloat
     let now: Date
 
     var body: some View {
@@ -179,6 +196,13 @@ private struct AccountSection: View {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Theme.tertiaryInk).fixedSize()
                 }
                 Spacer(minLength: 0)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.tertiaryInk)
+                        .help("Shown first in the menu bar")
+                        .accessibilityLabel("Pinned to the menu bar")
+                }
             }
             .frame(minHeight: 22)
             .padding(.bottom, 2)
@@ -194,8 +218,8 @@ private struct AccountSection: View {
             if let resets = account.freeResets.flatMap({ TimeText.freeResets($0, now: now) }) {
                 Caption(text: resets).padding(.top, 4)
             }
-            if let extra = account.extraUsagePercent {
-                Caption(text: "Extra usage: \(Int(extra.rounded()))% of this month's budget spent").padding(.top, 4)
+            if let extra = account.extraUsage {
+                Caption(text: extra.text()).padding(.top, 4)
             }
             if let staleReason {
                 Caption(text: "Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
@@ -211,7 +235,7 @@ private struct AccountSection: View {
     private func limit(_ window: UsageWindow, label: String) -> some View {
         LimitRow(
             window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), measuredAt: account.checkedAt, percentShown: percentShown,
-            nearLimitPercent: nearLimitPercent, now: now)
+            nearLimitPercent: nearLimitPercent, labelWidth: labelWidth, now: now)
     }
 }
 
@@ -223,9 +247,10 @@ private struct LimitRow: View {
     let measuredAt: Date
     let percentShown: PercentShown
     let nearLimitPercent: Double
+    let labelWidth: CGFloat
     let now: Date
 
-    private static let labelWidth: CGFloat = 70
+    static let fontSize: CGFloat = 12
     /// Wide enough for "100%".
     private static let percentWidth: CGFloat = 38
     private static let spacing: CGFloat = 8
@@ -241,7 +266,7 @@ private struct LimitRow: View {
                 Text(label)
                     .truncationMode(.middle)
                     .foregroundStyle(Theme.secondaryInk)
-                    .frame(width: Self.labelWidth, alignment: .leading)
+                    .frame(width: labelWidth, alignment: .leading)
                 Bar(fraction: percentShown.fraction(percent), tick: tick(percent), color: color ?? Theme.fill)
                 Text(percentShown.text(percent))
                     .fontWeight(isUnused ? .regular : .semibold)
@@ -259,10 +284,10 @@ private struct LimitRow: View {
                 Text("Runs out \(TimeText.reset(runsOutAt, now: now))")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.warn)
-                    .padding(.leading, Self.labelWidth + Self.spacing)
+                    .padding(.leading, labelWidth + Self.spacing)
             }
         }
-        .font(.system(size: 12).monospacedDigit())
+        .font(.system(size: Self.fontSize).monospacedDigit())
         .lineLimit(1)
         .padding(.top, 5)
         .help(help(percent))
@@ -278,11 +303,11 @@ private struct LimitRow: View {
     }
 
     /// Where an even pace would put the fill, shown only with use and once
-    /// the window is under way. It means the opposite with the share left,
-    /// so it shows only with the share used.
+    /// the window is under way: the share gone by with the share used, the
+    /// share still to come with the share left.
     private func tick(_ percent: Double) -> Double? {
-        guard percentShown == .used, percent > 0, let elapsed = pace?.elapsed, elapsed >= Self.tickStart else { return nil }
-        return elapsed
+        guard percent > 0, let elapsed = pace?.elapsed, elapsed >= Self.tickStart, elapsed <= 1 - Self.tickStart else { return nil }
+        return percentShown == .used ? elapsed : 1 - elapsed
     }
 
     /// "38% of the 5-hour session gone, 25% used".
@@ -299,23 +324,26 @@ private struct Bar: View {
     let fraction: Double
     let tick: Double?
     let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
-            Capsule()
-                .fill(color)
-                .frame(width: geometry.size.width * min(max(fraction, 0), 1))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.track, in: .capsule)
-                .overlay(alignment: .leading) {
-                    if let tick {
-                        ZStack {
-                            Capsule().fill(Theme.card).frame(width: 3.5, height: 11)
-                            Capsule().fill(Theme.ink).frame(width: 1.5, height: 9)
-                        }
-                        .offset(x: geometry.size.width * tick - 1.75)
+            // The track clips the fill, so a sliver of use stays as thin as the bar.
+            ZStack(alignment: .leading) {
+                Theme.track
+                color.frame(width: geometry.size.width * min(max(fraction, 0), 1))
+            }
+            .clipShape(.capsule)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)
+            .overlay(alignment: .leading) {
+                if let tick {
+                    ZStack {
+                        Capsule().fill(Theme.card).frame(width: 3.5, height: 11)
+                        Capsule().fill(Theme.ink).frame(width: 1.5, height: 9)
                     }
+                    .offset(x: geometry.size.width * tick - 1.75)
                 }
+            }
         }
         .frame(height: 5)
     }
