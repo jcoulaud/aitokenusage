@@ -29,7 +29,7 @@ from its own config folder shows too, such as `~/.claude-work` or
   it is used up; when a limit used that much resets; and when a weekly or
   monthly limit resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
-  popover. Open the popover from any app with a shortcut such as ⌥⌘U.
+  popover. Open the popover from any app with a shortcut such as ⌃⌥U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
   install page), or failing (with the reason). Turn a tool off and its CLI
@@ -160,6 +160,22 @@ For each release:
    for Apple silicon and Intel.
 3. Run the `gh release create` command it prints. It tags the commit the
    DMG was built from.
+
+## Website
+
+`website/` holds [aitokenusage.app](https://aitokenusage.app), a static
+[Astro](https://astro.build) site with Tailwind, built with Bun:
+
+```sh
+cd website
+bun install
+bun run dev      # http://127.0.0.1:4321
+bun run check    # type check
+bun run build    # static files in website/dist
+```
+
+Its download button links to `AITokenUsage.dmg` in the latest release, which
+`make release` adds next to the versioned DMG.
 
 ## License
 

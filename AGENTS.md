@@ -8,6 +8,7 @@ A macOS menu bar app, all Swift, built with Swift Package Manager (no Xcode proj
 - `make run` builds the debug bundle and opens it. Notifications and login items need the bundle, so test those through it, not `swift run`.
 - `make release` builds the signed, notarized DMG and the appcast; see Releasing in README.md.
 - `make live-test` reads the real accounts on this Mac; it starts the CLIs but sends no prompt.
+- `website/` is the aitokenusage.app landing page, a static Astro and Tailwind site built with Bun: `bun run dev` and `bun run check` there. Its rules are the app's: no analytics, no third-party requests, and copy that matches what the app does.
 
 ## Rules
 
@@ -15,4 +16,4 @@ A macOS menu bar app, all Swift, built with Swift Package Manager (no Xcode proj
 - The only network requests are the status pages and Sparkle's update check of the appcast on GitHub, with system profiling off. Add no telemetry, analytics or crash reporting.
 - Logic goes in `AITokenUsageCore` with tests. The app target only wires it to AppKit and SwiftUI.
 - Swift 6 strict concurrency, no warnings. No force unwraps of runtime data, no `try!`.
-- Keep it small: no dependency but Sparkle, no abstraction without a second use, no dead code.
+- Keep it small: no app dependency but Sparkle, no abstraction without a second use, no dead code.

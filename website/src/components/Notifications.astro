@@ -1,0 +1,332 @@
+---
+import Logo from "./Logo.astro";
+
+type Moment = {
+  when: string;
+  nick: string;
+  // The limit's row in the popover at that moment.
+  limit: string;
+  used: number;
+  pace?: number;
+  resets?: string;
+  warn?: boolean;
+  // The notification, worded as Sources/AITokenUsageCore/UsageAlert.swift words it.
+  title: string;
+  body: string;
+  rule: string;
+  star?: boolean;
+};
+
+// The hero's work account, later that week. Titles name the config folder (~/.claude-work), never the email.
+const moments: Moment[] = [
+  {
+    when: "Monday, 9:52 PM",
+    nick: "nearly full",
+    limit: "Session",
+    used: 81,
+    pace: 60,
+    resets: "11:53 PM",
+    warn: true,
+    title: "Claude Code · work: 81% of the session is used",
+    body: "It resets in 2 hours",
+    rule: "Get a heads-up at 80% and again at 100%. You can change the first threshold.",
+  },
+  {
+    when: "Monday, 11:54 PM",
+    nick: "back to zero",
+    limit: "Session",
+    used: 0,
+    title: "Claude Code · work: the session limit reset",
+    body: "All of it is available again.",
+    rule: "Only if you reached your alert threshold before the reset.",
+  },
+  {
+    when: "Thursday, 7:20 PM",
+    nick: "time left to use it",
+    limit: "Week",
+    used: 41,
+    pace: 93,
+    resets: "Fri 7:17 AM",
+    title: "Claude Code · work (Max 5x): 59% of the week is unused",
+    body: "It resets in 11 hours. The rest is lost then.",
+    rule: "By default, this appears when a weekly or monthly limit resets within 12 hours and over half is unused.",
+    star: true,
+  },
+];
+---
+
+<section id="notifications" class="px-2 pb-2 sm:px-4 sm:pb-4">
+  <div class="overflow-x-clip px-5 py-14 sm:px-8 sm:py-20 lg:py-24">
+    <div class="mx-auto max-w-5xl">
+      <h2 class="max-w-[19ch] font-serif text-3xl leading-[1.06] font-semibold tracking-tight text-balance md:text-5xl">
+        Limit alerts
+      </h2>
+      <p class="mt-4 max-w-[46ch] text-ink-soft md:text-lg">
+        Choose which alerts you get in Settings.
+      </p>
+
+      <ol class="moments">
+        {moments.map((m, i) => (
+          <li class:list={["moment", { star: m.star }]} style={`--i:${i}`} data-reveal>
+            <p class="when">{m.when}</p>
+            <p class="nick">
+              {m.nick}
+              {m.star && <svg viewBox="0 0 220 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 7 C 40 2, 78 11, 118 5 S 188 9, 217 4" /></svg>}
+            </p>
+
+            <div class:list={["meter", { warn: m.warn }]}>
+              <span class="l">{m.limit}</span>
+              <span class="bar"><b style={`width:${m.used}%`}></b>{m.pace && <u style={`left:${m.pace}%`}></u>}</span>
+              <span class="p">{m.used}%</span>
+              <span class="t">{m.resets}</span>
+            </div>
+            <svg class="then" viewBox="0 0 24 34" aria-hidden="true"><path d="M13 2 C 9 10, 15 18, 12 30 M6 23 L12 31 L18 24" /></svg>
+
+            <div class="banner">
+              <span class="icon"><Logo class="size-6" /></span>
+              <div class="min-w-0">
+                <p class="title">{m.title}</p>
+                <p>{m.body}</p>
+              </div>
+              <span class="now">now</span>
+            </div>
+
+            {i === 0 && (
+              <p class="aside">
+                <svg viewBox="0 0 30 34" aria-hidden="true"><path d="M24 32 C 12 30, 6 20, 9 4 M3 11 L9 3 L16 9" /></svg>
+                your folder name, even on the lock screen
+              </p>
+            )}
+            <p class="rule">{m.rule}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* A dashed timeline: down the left edge on phones, across the top from 900px. */
+  .moments {
+    margin-top: 3rem;
+    border-left: 2px dashed rgb(59 23 16 / 0.35);
+  }
+  .moment {
+    position: relative;
+    padding: 0 0 2.75rem 1.5rem;
+  }
+  .moment:last-child {
+    padding-bottom: 0;
+  }
+  .moment::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: -8px;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+  }
+  .star::before {
+    background: var(--color-coral-deep);
+  }
+  .when {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-ink-faint);
+  }
+  .nick {
+    position: relative;
+    width: fit-content;
+    margin-top: 0.25rem;
+    font: 600 34px/1 var(--font-hand);
+  }
+  .nick svg {
+    position: absolute;
+    top: 100%;
+    left: -2%;
+    width: 104%;
+    height: 12px;
+    margin-top: -3px;
+  }
+  .nick path {
+    fill: none;
+    stroke: var(--color-coral-deep);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+  }
+  .then path,
+  .aside path {
+    fill: none;
+    stroke: var(--color-ink);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* The limit's row, as the popover shows it (see Hero.astro). */
+  .meter {
+    --pop-ink: #0f1012;
+    display: grid;
+    grid-template-columns: 48px 1fr 32px auto;
+    column-gap: 8px;
+    align-items: center;
+    max-width: 340px;
+    margin-top: 1.25rem;
+    padding: 9px 14px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 0 0 0.5px rgb(59 23 16 / 0.3);
+    font: 12px/16px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--pop-ink);
+    white-space: nowrap;
+  }
+  .l {
+    color: #5a5d66;
+  }
+  .bar {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: #e1e4e9;
+    box-shadow: inset 0 0.5px 1px rgb(15 16 18 / 0.1);
+  }
+  .bar b {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 3px;
+    background: linear-gradient(#5d6069, #3f4249);
+  }
+  .bar u {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--pop-ink);
+    box-shadow: 0 0 0 1.25px #fff;
+  }
+  .warn .bar b {
+    background: linear-gradient(#f5b638, #e39212);
+  }
+  .p {
+    text-align: right;
+    font-weight: 600;
+  }
+  .warn .p {
+    color: #a15f00;
+  }
+  .t {
+    color: #7b7e87;
+  }
+  .t:empty {
+    display: none;
+  }
+  .then {
+    width: 20px;
+    height: 28px;
+    margin: 0.4rem 0 0.4rem 2.5rem;
+  }
+
+  /* A macOS notification banner. */
+  .banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: 380px;
+    padding: 12px 14px 13px 12px;
+    border-radius: 20px;
+    background: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(59 23 16 / 0.3),
+      0 2px 4px rgb(59 23 16 / 0.06),
+      0 14px 28px -10px rgb(59 23 16 / 0.28);
+    font: 13px/17px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    letter-spacing: -0.005em;
+    color: #0f1012;
+    rotate: var(--tilt, -0.6deg);
+  }
+  .moment:nth-child(2) .banner {
+    --tilt: 0.7deg;
+  }
+  .star .banner {
+    --tilt: -1deg;
+  }
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    /* The app icon's own colors. */
+    background: #1c1d20;
+    color: #f4eee6;
+  }
+  .title {
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+  .now {
+    flex: none;
+    font-size: 11px;
+    color: #7b7e87;
+  }
+  .aside {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 340px;
+    margin: 0.7rem 0 0 1.25rem;
+    font: 600 21px/1.05 var(--font-hand);
+  }
+  .aside svg {
+    flex: none;
+    width: 24px;
+    height: 28px;
+    margin-top: -6px;
+  }
+  .rule {
+    max-width: 38ch;
+    margin-top: 1.1rem;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--color-ink-soft);
+  }
+
+  @media (min-width: 900px) {
+    .moments {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.12fr;
+      column-gap: 2rem;
+      margin-top: 4rem;
+      border-top: 2px dashed rgb(59 23 16 / 0.35);
+      border-left: 0;
+    }
+    .moment {
+      padding: 1.75rem 0 0;
+    }
+    .moment::before {
+      top: -8px;
+      left: 0;
+    }
+  }
+
+  /* Once, as each moment scrolls in: the banner slides in from the right, as macOS does it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .banner {
+      transition:
+        opacity 0.5s ease-out,
+        translate 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+      transition-delay: calc(var(--i) * 0.15s);
+    }
+    .moment:global(.pre) .banner {
+      opacity: 0;
+      translate: 36px 0;
+    }
+  }
+</style>

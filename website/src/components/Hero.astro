@@ -1,0 +1,471 @@
+---
+import { Image } from "astro:assets";
+import person from "../assets/ink-lookup.png";
+import claude from "../../../Resources/Logos/claude.svg";
+import codex from "../../../Resources/Logos/codex-dark.png";
+import antigravity from "../../../Resources/Logos/antigravity.png";
+import Logo from "./Logo.astro";
+import { download, repo } from "../links";
+
+type Row = { label: string; used: number; resets: string; pace: number; runsOut?: string };
+type Account = { name: string; plan?: string; logo: ImageMetadata; rows: Row[] };
+
+// Sample accounts at Monday 9:41 PM. A limit turns amber when it runs out before it resets at the pace so far.
+const accounts: Account[] = [
+  {
+    name: "you@work.dev",
+    plan: "Max 5x",
+    logo: claude,
+    rows: [
+      { label: "Session", used: 72, resets: "11:53 PM", pace: 56, runsOut: "Runs out 10:46 PM" },
+      { label: "Week", used: 41, resets: "Fri 7:17 AM", pace: 51 },
+    ],
+  },
+  {
+    name: "Codex · personal",
+    plan: "Plus",
+    logo: codex,
+    rows: [
+      { label: "Session", used: 18, resets: "1:28 AM", pace: 24 },
+      { label: "Week", used: 93, resets: "Wed 12:05 PM", pace: 77, runsOut: "Runs out Tue 7:26 AM" },
+    ],
+  },
+  { name: "Antigravity", logo: antigravity, rows: [{ label: "Gemini", used: 34, resets: "3:12 AM", pace: 45 }] },
+];
+---
+
+<section class="hero p-2 sm:p-4">
+  <div class="card overflow-hidden rounded-[32px] bg-coral px-5 text-center sm:px-8">
+    <header class="flex items-center gap-6 py-4 text-left text-sm sm:py-5">
+      <a href="/" class="mr-auto flex items-center gap-2.5 font-semibold"><Logo class="size-6" />AI Token Usage</a>
+      <a href={repo} target="_blank" rel="noopener" aria-label="GitHub" class="rounded-full p-1.5 hover:bg-ink/5"><svg class="size-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"></path></svg></a>
+    </header>
+    <h1 class="mx-auto mt-6 max-w-[17ch] font-serif text-4xl leading-[1.04] font-semibold tracking-tight text-balance sm:mt-8 md:max-w-none md:text-6xl lg:text-7xl">
+      Claude Code and Codex limits,<br class="max-md:hidden" /> right in your menu bar.
+    </h1>
+    <a href={download} class="mt-8 inline-block rounded-full bg-ink px-7 py-3.5 font-semibold text-[#FBE4DA] transition hover:bg-black">
+       Download for Mac
+    </a>
+    <p class="mt-2.5 text-[13px] text-ink-faint">Free and open source · macOS 14+</p>
+
+    <div class="stage-fit"><div class="stage" data-stage>
+      <div class="screen">
+        <div class="mbar">
+          <span class="mr-auto flex items-center gap-4"><svg class="apple" viewBox="0 0 814 1000" aria-label="Apple menu"><path d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76.5 0-103.7 40.8-165.9 40.8s-105.6-57-155.5-127C46.7 790.7 0 663 0 541.8c0-194.4 126.4-297.5 250.8-297.5 66.1 0 121.2 43.4 162.7 43.4 39.5 0 101.1-46 176.3-46 28.5 0 130.9 2.6 198.3 99.2zm-234-181.5c31.1-36.9 53.1-88.1 53.1-139.3 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.6-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.3z"></path></svg><span class="max-sm:hidden">File</span><span class="max-sm:hidden">Edit</span></span>
+          <span class="mi" data-target="item">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
+              <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="41 100" transform="rotate(-90 50 50)"></circle>
+              <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
+              <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 50 50)"></circle>
+            </svg>93%
+          </span>
+          <span class="max-sm:hidden">Wi-Fi</span><span>Mon 9:41</span>
+        </div>
+      </div>
+
+      <div class="pop" data-pop>
+          {accounts.map((account, i) => (
+            <div class="acc">
+              <div class="h" data-target={i === 1 ? "account" : undefined}>
+                <Image class="logo" src={account.logo} alt="" width={36} height={36} loading="eager" />
+                <b>{account.name}</b>
+                {account.plan && <i>{account.plan}</i>}
+              </div>
+              {account.rows.map((row) => (
+                <div class:list={["r", { warn: row.runsOut }]}>
+                  <span class="l">{row.label}</span>
+                  <span class="bar"><b style={`width:${row.used}%`}></b><u style={`left:${row.pace}%`}></u></span>
+                  <span class="p" data-target={i === 0 && row.runsOut ? "used" : undefined}>{row.used}%</span>
+                  <span class="t">{row.resets}</span>
+                  {row.runsOut && <span class="out" data-target={i === 0 ? "runs-out" : undefined}>{row.runsOut}</span>}
+                </div>
+              ))}
+            </div>
+          ))}
+      </div>
+
+      <div class="note" data-note="item" style="top:44px; --i:0">closest to maxed out</div>
+      <div class="note" data-note="used" style="top:118px; --i:1">how much is gone</div>
+      <div class="note" data-note="runs-out" style="top:156px; --i:2">when you'll run dry<br />at this pace</div>
+      <div class="note" data-note="account" style="top:202px; --i:3">your other accounts too</div>
+      <Image class="person" src={person} alt="" width={430} loading="eager" />
+      <svg class="arrows" data-arrows aria-hidden="true"></svg>
+    </div></div>
+  </div>
+</section>
+
+<script>
+  // Draws the hand-drawn arrows from each note to what it names, on the wide layout only.
+  const stage = document.querySelector<HTMLElement>("[data-stage]");
+  const svg = stage?.querySelector<SVGSVGElement>("[data-arrows]");
+  const pop = stage?.querySelector<HTMLElement>("[data-pop]");
+
+  function offset(el: HTMLElement) {
+    let x = 0;
+    let y = 0;
+    for (let e: HTMLElement | null = el; e && e !== stage; e = e.offsetParent as HTMLElement | null) {
+      x += e.offsetLeft;
+      y += e.offsetTop;
+    }
+    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  }
+
+  function textWidth(el: HTMLElement) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const scale = stage ? stage.getBoundingClientRect().width / stage.offsetWidth : 1;
+    return range.getBoundingClientRect().width / scale;
+  }
+
+  function arrow(note: HTMLElement, target: HTMLElement, popLeft: number, i: number) {
+    const a = offset(note);
+    const b = offset(target);
+    const up = target.dataset.target === "item";
+    const x1 = a.x + textWidth(note) + 8;
+    const y1 = a.y + 11;
+    const x2 = up ? b.x + b.w / 2 : popLeft - 8;
+    // The menu bar item's arrow stops just under the bar, rising toward the item.
+    const bar = target.parentElement;
+    const y2 = up && bar ? offset(bar).y + bar.offsetHeight + 7 : b.y + b.h / 2;
+    const [c1x, c1y, c2x, c2y] = up ? [x1 + (x2 - x1) * 0.55, y1 + 16, x2 - 12, y2 + 34] : [(x1 + x2) / 2, y1, (x1 + x2) / 2, y2];
+    // Aim the head along the curve's last stretch, not its end tangent, so it sits on the line.
+    const t = 0.95;
+    const at = (p0: number, p1: number, p2: number, p3: number) =>
+      (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3;
+    const angle = Math.atan2(y2 - at(y1, c1y, c2y, y2), x2 - at(x1, c1x, c2x, x2));
+    const head = (turn: number) => `${x2 - 8 * Math.cos(angle + turn)} ${y2 - 8 * Math.sin(angle + turn)}`;
+    return `<g style="--i:${i}"><path pathLength="1" d="M${x1} ${y1} C${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}"/><path pathLength="1" class="head" d="M${head(-0.45)} L${x2} ${y2} L${head(0.45)}"/></g>`;
+  }
+
+  function draw() {
+    if (!stage || !svg || !pop) return;
+    if (getComputedStyle(svg).display === "none") return;
+    const popLeft = offset(pop).x;
+    svg.innerHTML = [...stage.querySelectorAll<HTMLElement>("[data-note]")]
+      .map((note, i) => {
+        const target = stage.querySelector<HTMLElement>(`[data-target="${note.dataset.note}"]`);
+        return target ? arrow(note, target, popLeft, i) : "";
+      })
+      .join("");
+  }
+
+  draw();
+  addEventListener("resize", draw);
+  document.fonts.ready.then(draw);
+  // Arrows redrawn after the intro (on resize) appear without drawing in again.
+  setTimeout(() => svg?.setAttribute("data-done", ""), 3000);
+</script>
+
+<style>
+  .stage {
+    position: relative;
+    margin: 2.5rem -0.25rem 0;
+    text-align: left;
+  }
+  .screen {
+    background: var(--color-paper);
+    border: 2px solid var(--color-ink);
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: 1.25rem;
+  }
+  .mbar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 30px;
+    padding: 0 14px;
+    border-bottom: 2px solid var(--color-ink);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .mbar b {
+    font-weight: 600;
+  }
+  .mi {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgb(59 23 16 / 0.1);
+    font-weight: 600;
+  }
+  .apple {
+    width: 11px;
+    height: 13px;
+    margin-top: -1px;
+    fill: currentColor;
+  }
+  .mi svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The popover, in the app's own dark colors (Sources/AITokenUsage/Theme.swift). */
+  .pop {
+    --pop-ink: #f2f2f4;
+    --pop-2: #b4b6bd;
+    --pop-3: #9a9da6;
+    --pop-line: #383a40;
+    --pop-warn: #f2c14e;
+    --pop-bg: #1c1d21;
+    position: relative;
+    margin: -0.5rem 0.75rem 1.5rem;
+    padding: 2px 14px;
+    background: var(--pop-bg);
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px rgb(59 23 16 / 0.5);
+    font: 12px/16px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.005em;
+    color: var(--pop-ink);
+  }
+  .acc {
+    padding: 9px 0 10px;
+  }
+  .acc + .acc {
+    border-top: 1px solid var(--pop-line);
+  }
+  .h {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .h b {
+    overflow: hidden;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .h i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--pop-3);
+    white-space: nowrap;
+  }
+  .logo {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    object-fit: contain;
+  }
+  .r {
+    display: grid;
+    grid-template-columns: 48px 1fr 32px 86px;
+    column-gap: 8px;
+    align-items: center;
+    margin-top: 7px;
+    white-space: nowrap;
+  }
+  .l {
+    color: var(--pop-2);
+  }
+  .bar {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: #3d3f46;
+  }
+  .bar b {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 3px;
+    background: #c4c6cc;
+    animation: fill 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.3s backwards;
+  }
+  @keyframes fill {
+    from {
+      width: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar b {
+      animation: none;
+    }
+  }
+  /* The tick where an even pace would put the fill, cut out of the bar. */
+  .bar u {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--pop-ink);
+    box-shadow: 0 0 0 1.25px var(--pop-bg);
+  }
+  .warn .bar b {
+    background: linear-gradient(#f5b638, #e39212);
+  }
+  .p {
+    text-align: right;
+    font-weight: 600;
+  }
+  .warn .p,
+  .out {
+    color: var(--pop-warn);
+  }
+  .t {
+    text-align: right;
+    color: var(--pop-3);
+  }
+  .out {
+    grid-column: 2 / -1;
+    justify-self: start;
+    margin-top: 1px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+  }
+  .stage-fit {
+    --scale: 0.88;
+  }
+  .note,
+  .person,
+  .arrows {
+    display: none;
+  }
+  /* Phones: the popover sits on the screen, under the menu bar, and the screen runs down to the card's bottom edge. */
+  @media (max-width: 719.98px) {
+    .hero {
+      display: flex;
+      flex-direction: column;
+      min-height: 100svh;
+    }
+    .card {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+    }
+    .card > header,
+    .stage-fit {
+      align-self: stretch;
+    }
+    .stage-fit {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+    }
+    .stage {
+      background: var(--color-paper);
+      border: 2px solid var(--color-ink);
+      border-bottom: 0;
+      border-radius: 16px 16px 0 0;
+      padding-bottom: 1.5rem;
+      flex: 1;
+    }
+    .screen {
+      border: 0;
+      background: none;
+      padding-bottom: 0;
+    }
+    .pop {
+      margin: 0.75rem 0.75rem 0;
+    }
+  }
+  @media (min-width: 960px) {
+    .stage-fit {
+      --scale: 1.1;
+    }
+  }
+  @media (min-width: 1200px) {
+    .stage-fit {
+      --scale: 1.2;
+    }
+  }
+  @media (min-width: 1500px) {
+    .stage-fit {
+      --scale: 1.3;
+    }
+  }
+
+  @media (min-width: 720px) {
+    /* The screen is laid out at 760 by 400 and scaled to the width, so the notes and arrows keep their places. */
+    .stage-fit {
+      position: relative;
+      height: calc(400px * var(--scale));
+      margin-top: 2.5rem;
+    }
+    .stage {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 760px;
+      height: 400px;
+      margin: 0;
+      transform: translateX(-50%) scale(var(--scale));
+      transform-origin: top center;
+    }
+    .screen {
+      position: absolute;
+      inset: 0 0 -20px 0;
+    }
+    .pop {
+      position: absolute;
+      top: 76px;
+      right: 36px;
+      width: 368px;
+      margin: 0;
+    }
+    .note {
+      display: block;
+      position: absolute;
+      left: 28px;
+      width: 220px;
+      font: 600 20px/1.05 var(--font-hand);
+    }
+    .person {
+      display: block;
+      position: absolute;
+      left: 24px;
+      bottom: -12px;
+      width: 185px;
+      height: auto;
+    }
+    .arrows {
+      display: block;
+      position: absolute;
+      inset: 0;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .arrows :global(path) {
+      fill: none;
+      stroke: var(--color-ink);
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+  /* Once, after the bars fill: each note fades in, then its arrow draws toward what it names. */
+  @media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+    .note {
+      animation: note-in 0.45s ease-out calc(0.6s + var(--i) * 0.35s) backwards;
+    }
+    .arrows:not([data-done]) :global(path) {
+      /* The gap is longer than the path, so no round cap shows before it draws. */
+      stroke-dasharray: 1 1.1;
+      animation: draw-in 0.5s ease-in-out calc(0.85s + var(--i) * 0.35s) backwards;
+    }
+    .arrows:not([data-done]) :global(.head) {
+      animation-duration: 0.15s;
+      animation-delay: calc(1.35s + var(--i) * 0.35s);
+    }
+  }
+  @keyframes note-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes draw-in {
+    from {
+      stroke-dashoffset: 1.05;
+    }
+  }
+</style>

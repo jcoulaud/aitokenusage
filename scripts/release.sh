@@ -78,6 +78,10 @@ grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignatur
   echo "The appcast has no EdDSA signature for $(basename "$dmg")." >&2
   exit 1
 }
+# The website links to releases/latest/download/AITokenUsage.dmg. Copied after
+# generate_appcast, so the appcast lists only the versioned DMG.
+latest="$assets/AITokenUsage.dmg"
+cp "$dmg" "$latest"
 
 if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   echo "The checkout changed during the release. Run it again." >&2
@@ -86,4 +90,4 @@ fi
 
 echo
 echo "Ready in $assets. To publish $tag:"
-echo "  gh release create $tag $dmg $assets/appcast.xml --target $commit --title \"$version\" --generate-notes"
+echo "  gh release create $tag $dmg $latest $assets/appcast.xml --target $commit --title \"$version\" --generate-notes"

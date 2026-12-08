@@ -1,0 +1,221 @@
+---
+import { repo } from "../links";
+
+// Every answer comes from the README or the Swift sources.
+const rows = [
+  {
+    q: "Does it use my tokens?",
+    a: "No. Checking limits never runs a model.",
+  },
+  {
+    q: "Which plans work?",
+    a: "Any plan your CLI reports limits for, including Claude Pro and Max. For Codex, sign in with ChatGPT.",
+  },
+  {
+    q: "What do I need?",
+    a: "macOS 14+ on Apple silicon or Intel. Install and sign in to <code>claude</code>, <code>codex</code> or <code>agy</code> (1.5.22+ for Antigravity).",
+  },
+  {
+    q: "Who signs the download?",
+    a: "The developer signs it. Apple notarizes it.",
+  },
+  {
+    q: "Does it save my usage?",
+    a: "Usage stays in memory. The app saves only your settings.",
+  },
+];
+---
+
+<section id="faq" class="px-5 pb-20 sm:px-8 sm:pb-28">
+  <div class="mx-auto max-w-[720px]">
+    <div class="text-center">
+      <h2 class="font-serif text-3xl leading-[1.06] font-semibold tracking-tight md:text-5xl">Questions</h2>
+      <p class="hand">
+        before you install
+        <svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 7 C 24 3, 41 10, 45 29 M36 21 L45 30 L52 19" /></svg>
+      </p>
+    </div>
+
+    <div class="rows">
+      {rows.map((row, i) => (
+        <details open={i === 0}>
+          <summary>
+            <h3>{row.q}</h3>
+            <svg class="plus" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" /><path d="M16 10 V22 M10 16 H22" /></svg>
+          </summary>
+          <div class="body">
+            <p set:html={row.a} />
+          </div>
+        </details>
+      ))}
+    </div>
+
+    <p class="more">
+      anything else? <a href={repo} target="_blank" rel="noopener">it's all on GitHub</a>
+    </p>
+  </div>
+</section>
+
+<script>
+  // Native <details> snaps, so the answer's height and opacity are animated by hand. A closing row keeps "open" until it is flat.
+  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    for (const row of document.querySelectorAll<HTMLDetailsElement>("#faq details")) {
+      const summary = row.querySelector("summary");
+      const body = row.querySelector<HTMLElement>(".body");
+      if (!summary || !body) continue;
+      let run: Animation | undefined;
+      summary.addEventListener("click", (event) => {
+        event.preventDefault();
+        const opening = !row.open || row.classList.contains("closing");
+        const height = row.open ? body.offsetHeight : 0;
+        const opacity = row.open ? getComputedStyle(body).opacity : "0";
+        run?.cancel();
+        row.open = true;
+        row.classList.toggle("closing", !opening);
+        run = body.animate(
+          { height: [`${height}px`, `${opening ? body.scrollHeight : 0}px`], opacity: [opacity, opening ? "1" : "0"] },
+          { duration: 280, easing: "cubic-bezier(0.3, 0.7, 0.2, 1)" },
+        );
+        run.onfinish = () => {
+          if (opening) return;
+          row.open = false;
+          row.classList.remove("closing");
+        };
+      });
+    }
+  }
+</script>
+
+<style>
+  .hand {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 0.4rem;
+    font: 600 23px/1.1 var(--font-hand);
+    color: var(--color-ink-soft);
+    rotate: -2deg;
+  }
+  .hand svg {
+    flex: none;
+    width: 44px;
+    height: 25px;
+    margin-top: 8px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rows {
+    display: grid;
+    gap: 12px;
+    margin-top: 1.75rem;
+  }
+  details {
+    border: 2px solid var(--color-ink);
+    border-radius: 24px;
+    background: var(--color-paper);
+    transition: background-color 0.25s ease-out;
+  }
+  /* The open row is the coral one. */
+  details[open]:not(.closing) {
+    background: var(--color-coral);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 15px 14px 15px 20px;
+    border-radius: 22px;
+    list-style: none;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:focus-visible {
+    outline: 3px solid var(--color-coral-deep);
+    outline-offset: 3px;
+  }
+  h3 {
+    font: 600 19px/1.25 var(--font-serif);
+    letter-spacing: -0.01em;
+  }
+  .plus {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    transition: rotate 0.28s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+  .plus circle {
+    fill: var(--color-ink);
+  }
+  .plus path {
+    fill: none;
+    stroke: var(--color-paper);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+  /* The plus turns into a cross. */
+  details[open]:not(.closing) .plus {
+    rotate: 45deg;
+  }
+  .body {
+    overflow: hidden;
+  }
+  .body p {
+    max-width: 56ch;
+    padding: 0 20px 18px;
+    font-size: 15.5px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .body :global(code) {
+    font:
+      0.9em ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace;
+  }
+  .more {
+    margin-top: 1.5rem;
+    text-align: center;
+    font: 600 22px/1.2 var(--font-hand);
+    color: var(--color-ink-soft);
+  }
+  .more a {
+    text-decoration: underline;
+    text-decoration-color: var(--color-coral-deep);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+  .more a:hover {
+    color: var(--color-ink);
+  }
+  @media (min-width: 640px) {
+    summary {
+      padding: 18px 18px 18px 26px;
+    }
+    h3 {
+      font-size: 22px;
+    }
+    .body p {
+      padding: 0 26px 22px;
+      font-size: 16px;
+    }
+  }
+  @media (hover: hover) {
+    details:not([open]) summary:hover .plus circle,
+    details.closing summary:hover .plus circle {
+      fill: var(--color-coral-deep);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    details,
+    .plus {
+      transition: none;
+    }
+  }
+</style>

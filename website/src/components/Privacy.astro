@@ -1,0 +1,390 @@
+---
+// Option B, "Across the line": the CLIs on one side, the menu bar on the other, and the one thing that crosses.
+// The requests are the ones the app sends (README, "Privacy and security"); the account is the hero's.
+import { Image } from "astro:assets";
+import claude from "../../../Resources/Logos/claude.svg";
+import codex from "../../../Resources/Logos/codex-light.png";
+import antigravity from "../../../Resources/Logos/antigravity.png";
+import { repo } from "../links";
+
+const clis = [
+  { name: "claude", asks: "get_usage", logo: claude },
+  { name: "codex", asks: "account/rateLimits/read", logo: codex },
+  { name: "agy", asks: "usage --json", logo: antigravity },
+];
+const rows = [
+  { label: "Session", used: 72, resets: "11:53 PM", pace: 56, warn: true },
+  { label: "Week", used: 41, resets: "Fri 7:17 AM", pace: 51 },
+];
+---
+
+<section id="privacy" class="px-2 pb-2 sm:px-4 sm:pb-4">
+  <div class="overflow-x-clip rounded-[32px] bg-coral px-5 py-14 sm:px-8 sm:py-20 lg:py-24">
+    <div class="mx-auto max-w-5xl">
+      <div class="text-center">
+        <h2 class="mx-auto max-w-[16ch] font-serif text-3xl leading-[1.06] font-semibold tracking-tight text-balance md:max-w-none md:text-5xl">
+          It asks your CLIs, not your Keychain.
+        </h2>
+        <p class="mx-auto mt-4 max-w-[40ch] text-ink-soft md:max-w-none md:text-lg">
+          No tokens or auth files read, no prompt sent, no analytics.{" "}
+          <a href={repo} target="_blank" rel="noopener" class="font-semibold text-ink underline decoration-2 underline-offset-4">Open source</a>.
+        </p>
+      </div>
+
+      <div class="flow" data-reveal>
+        <div class="side">
+          <div class="win">
+            <p class="bar"><i></i><i></i><i></i><span>the CLIs you already have</span></p>
+            <ul>
+              {clis.map((cli) => (
+                <li>
+                  <Image src={cli.logo} alt="" width={36} height={36} />
+                  <b>{cli.name}</b>
+                  <span>{cli.asks}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p class="note stay">
+            <svg viewBox="0 0 30 34" aria-hidden="true"><path d="M24 32 C 12 30, 6 20, 9 4 M3 11 L9 3 L16 9" /></svg>
+            tokens, Keychain, auth files:<br />they stay on this side
+          </p>
+        </div>
+
+        <div class="wire">
+          <p class="note">all that crosses</p>
+          <svg class="across" viewBox="0 0 200 30" aria-hidden="true"><path pathLength="1" d="M4 17 C 50 6, 120 27, 194 13" /><path pathLength="1" class="head" d="M182 6 L195 13 L184 22" /></svg>
+          <svg class="down" viewBox="0 0 30 70" aria-hidden="true"><path pathLength="1" d="M16 3 C 9 22, 21 42, 14 65" /><path pathLength="1" class="head" d="M6 55 L14 66 L23 56" /></svg>
+        </div>
+
+        <div class="side">
+          <div class="screen">
+            <div class="mbar">
+              <span class="mi">
+                <svg viewBox="0 0 100 100" aria-hidden="true">
+                  <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
+                  <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="41 100" transform="rotate(-90 50 50)"></circle>
+                  <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
+                  <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 50 50)"></circle>
+                </svg>72%
+              </span>
+              <span>Mon 9:41</span>
+            </div>
+            <div class="pop">
+              <div class="h">
+                <Image class="logo" src={claude} alt="" width={36} height={36} />
+                <b>you@work.dev</b>
+                <i>Max 5x</i>
+              </div>
+              {rows.map((row) => (
+                <div class:list={["r", { warn: row.warn }]}>
+                  <span class="l">{row.label}</span>
+                  <span class="meter"><b style={`width:${row.used}%`}></b><u style={`left:${row.pace}%`}></u></span>
+                  <span class="p">{row.used}%</span>
+                  <span class="t">{row.resets}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Phones: the CLIs on top, the menu bar below, a dashed line between them. From 960px: side by side. */
+  .flow {
+    display: grid;
+    max-width: 400px;
+    margin: 3rem auto 0;
+  }
+  .side {
+    min-width: 0;
+  }
+  .win,
+  .screen {
+    border: 2px solid var(--color-ink);
+    border-radius: 16px;
+    background: var(--color-paper);
+  }
+  .bar,
+  .mbar {
+    display: flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 12px;
+    border-bottom: 2px solid var(--color-ink);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .bar {
+    gap: 5px;
+  }
+  .bar i {
+    width: 9px;
+    height: 9px;
+    border: 1.5px solid var(--color-ink);
+    border-radius: 50%;
+  }
+  .bar span {
+    margin-left: 6px;
+    color: var(--color-ink-soft);
+  }
+  .win ul {
+    padding: 0.5rem 0.9rem 0.6rem;
+    font: 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: -0.02em;
+  }
+  .win li {
+    display: grid;
+    grid-template-columns: 18px 6.5ch 1fr;
+    column-gap: 8px;
+    align-items: center;
+    height: 2.4rem;
+    white-space: nowrap;
+  }
+  .win li + li {
+    border-top: 1.5px dashed rgb(59 23 16 / 0.25);
+  }
+  .win img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+  }
+  .win li span {
+    color: var(--color-ink-faint);
+  }
+  .note {
+    font: 600 23px/1.05 var(--font-hand);
+  }
+  .stay {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0.75rem 0 0 1.5rem;
+  }
+  .stay svg {
+    flex: none;
+    width: 24px;
+    height: 28px;
+    margin-top: -6px;
+  }
+  .note path,
+  .wire path {
+    fill: none;
+    stroke: var(--color-ink);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .wire {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 104px;
+    margin: 1rem -1.25rem 0.75rem;
+  }
+  /* The line between the two sides. */
+  .wire::before {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    border-top: 2px dashed rgb(59 23 16 / 0.4);
+  }
+  .wire .note {
+    position: relative;
+    z-index: 1;
+    order: 1;
+    padding: 0 6px;
+    margin-top: -2.2rem;
+  }
+  .across {
+    display: none;
+  }
+  .down {
+    width: 30px;
+    height: 70px;
+  }
+  .mbar {
+    justify-content: flex-end;
+    gap: 0.9rem;
+  }
+  .mi {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgb(59 23 16 / 0.1);
+    font-weight: 600;
+  }
+  .mi svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* One account of the popover, as the hero draws it (see Hero.astro). */
+  .pop {
+    --pop-ink: #f2f2f4;
+    --pop-bg: #1c1d21;
+    margin: 0.6rem 0.6rem 0.7rem;
+    padding: 9px 14px 12px;
+    border-radius: 14px;
+    background: var(--pop-bg);
+    font: 12px/16px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.005em;
+    color: var(--pop-ink);
+  }
+  .h {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .h b {
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+  .h i {
+    font-style: normal;
+    font-size: 11px;
+    color: #9a9da6;
+  }
+  .logo {
+    width: 17px;
+    height: 17px;
+  }
+  .r {
+    display: grid;
+    grid-template-columns: 48px 1fr 32px 70px;
+    column-gap: 8px;
+    align-items: center;
+    margin-top: 7px;
+    white-space: nowrap;
+  }
+  .l {
+    color: #b4b6bd;
+  }
+  .meter {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: #3d3f46;
+  }
+  .meter b {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 3px;
+    background: #c4c6cc;
+  }
+  .meter u {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--pop-ink);
+    box-shadow: 0 0 0 1.25px var(--pop-bg);
+  }
+  .warn .meter b {
+    background: linear-gradient(#f5b638, #e39212);
+  }
+  .p {
+    text-align: right;
+    font-weight: 600;
+  }
+  .warn .p {
+    color: #f2c14e;
+  }
+  .t {
+    text-align: right;
+    color: #9a9da6;
+  }
+
+  @media (min-width: 960px) {
+    .flow {
+      grid-template-columns: 1fr 210px 1fr;
+      align-items: start;
+      max-width: none;
+      margin-top: 4.5rem;
+    }
+    .note {
+      font-size: 26px;
+    }
+    .wire {
+      flex-direction: column;
+      gap: 2px;
+      height: 100%;
+      min-height: 260px;
+      margin: -1.75rem 0;
+      justify-content: flex-start;
+      padding-top: 4.6rem;
+    }
+    .wire::before {
+      inset: 0 auto 0 50%;
+      border-top: 0;
+      border-left: 2px dashed rgb(59 23 16 / 0.4);
+    }
+    .wire .note {
+      order: 0;
+      margin: 0;
+      background: var(--color-coral);
+    }
+    .across {
+      display: block;
+      position: relative;
+      width: 190px;
+      height: 28px;
+    }
+    .down {
+      display: none;
+    }
+    .pop {
+      margin: 0.75rem 0.75rem 0.9rem;
+    }
+  }
+
+  /* Drawn at the phone's size, then enlarged, as the hero enlarges its screen. */
+  @media (min-width: 1200px) {
+    .win,
+    .screen {
+      zoom: 1.2;
+    }
+  }
+
+  /* Once, as the drawing scrolls in: the arrow crosses the line, then the popover fills in. */
+  @media (prefers-reduced-motion: no-preference) {
+    .wire path {
+      stroke-dasharray: 1 1.1;
+      transition: stroke-dashoffset 0.55s ease-in-out 0.15s;
+    }
+    .wire .head {
+      transition-duration: 0.15s;
+      transition-delay: 0.7s;
+    }
+    .pop {
+      transition:
+        opacity 0.4s ease-out 0.8s,
+        translate 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.8s;
+    }
+    .meter b {
+      transform-origin: left;
+      transition: scale 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.95s;
+    }
+    .pre .wire path {
+      stroke-dashoffset: 1.05;
+    }
+    .pre .pop {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+    .pre .meter b {
+      scale: 0 1;
+    }
+  }
+</style>
