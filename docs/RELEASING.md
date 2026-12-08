@@ -53,7 +53,7 @@ it has:
 - added the version to the Sparkle appcast, signed with the update key,
 - created the GitHub release `v0.1.3` with `AITokenUsage-0.1.3.dmg`,
   `AITokenUsage.dmg` and `appcast.xml`, and the version's CHANGELOG.md
-  section as its notes,
+  section as its notes (also shown in the app's update prompt),
 - updated the Homebrew cask to the new version and checksum.
 
 Then check the release page, and Settings › About › Check for Updates in the
@@ -62,6 +62,10 @@ installed app.
 The workflow refuses to publish a version that is already released, or a
 `CFBundleVersion` that is not above the last release's, so a mistake fails
 before anything ships.
+
+Approve only a run you started. A tag run uses the workflow file of the tagged
+commit, so approving one you did not expect could hand the signing secrets to
+code that never went through `main`.
 
 If `make release` stops after opening the pull request (CI failed, or you
 interrupted it), fix it on that branch and merge the pull request, then tag
