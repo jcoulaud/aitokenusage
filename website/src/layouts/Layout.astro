@@ -1,10 +1,32 @@
 ---
 import "../styles/global.css";
+import { repo } from "../links";
 
-const title = "AI Token Usage | Claude Code and Codex limits on your Mac";
+interface Props {
+  title?: string;
+  // Pages that should stay out of search results, such as the 404 page.
+  noindex?: boolean;
+}
+
+const { title = "AI Token Usage | Claude Code and Codex limits on your Mac", noindex = false } = Astro.props;
 const description =
-  "Check your Claude Code, Codex and Antigravity limits from the Mac menu bar. See how much you've used and when each limit resets.";
+  "Check your Claude Code, Codex and Antigravity rate limits from the Mac menu bar. See how much you've used and when each limit resets.";
 const url = new URL(Astro.url.pathname, Astro.site).href;
+const image = new URL("/og.png", Astro.site).href;
+const imageAlt = "Claude Code and Codex limits, right in your menu bar. The AI Token Usage popover lists session and weekly limits for each account.";
+const app = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "AI Token Usage",
+  description,
+  url: Astro.site?.href,
+  image,
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "macOS 14 or later",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  license: `${repo}/blob/main/LICENSE`,
+  codeRepository: repo,
+};
 ---
 
 <html lang="en">
@@ -14,13 +36,23 @@ const url = new URL(Astro.url.pathname, Astro.site).href;
     {["inter", "fraunces"].map((font) => <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />)}
     <title>{title}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="canonical" href={url} />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    {!noindex && <link rel="canonical" href={url} />}
+    <meta property="og:site_name" content="AI Token Usage" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={url} />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#f9b9a6" />
+    {!noindex && <script type="application/ld+json" set:html={JSON.stringify(app)} />}
   </head>
   <body>
     <slot />
