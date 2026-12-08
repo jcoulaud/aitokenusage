@@ -4,12 +4,15 @@ import Foundation
 /// `~/.codex`, or another account's folder beside it, such as
 /// `~/.claude-work` or `~/.codex_personal`.
 package struct ConfigFolder: Hashable, Sendable {
-    let provider: Provider
+    package let provider: Provider
     package let url: URL
     let isDefault: Bool
 
+    /// "~/.codex_personal": every config folder is in the home folder.
+    package var shortPath: String { "~/\(url.lastPathComponent)" }
+
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
-    var displayName: String {
+    package var displayName: String {
         isDefault ? provider.displayName : "\(provider.displayName) · \(suffix)"
     }
 

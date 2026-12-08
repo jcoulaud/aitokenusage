@@ -9,8 +9,12 @@ package struct UsageSnapshot: Sendable {
     package let tools: [ToolStatus]
     /// The AI tools on this Mac whose limits the app cannot show.
     package let otherTools: [OtherTool]
-    /// The folders read, whose session logs show when a CLI is in use.
+    /// Every signed-in config folder of the tools turned on, hidden or not.
     package let folders: [ConfigFolder]
+    /// The folders not hidden, whose CLIs were started.
+    package let readFolders: [ConfigFolder]
+    /// The account each folder last read, by the folder's URL.
+    package let accountByFolder: [URL: AccountUsage]
 }
 
 /// Reads every signed-in account's limits through its CLI.
@@ -24,23 +28,28 @@ package actor UsageReader {
         self.context = context
     }
 
-    /// Probes every config folder of the providers that are not `off` at once.
-    package func read(off: Set<Provider> = []) async -> UsageSnapshot {
+    /// Probes at once every config folder of the providers that are not
+    /// `off`, except the folders whose path is in `hidden`.
+    package func read(off: Set<Provider> = [], hidden: Set<String> = []) async -> UsageSnapshot {
         let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
+        let readFolders = folders.filter { !hidden.contains($0.url.path) }
         try? context.prepare()
-        let results = await probeAll(folders)
-        let merged = Self.merge(folders: folders, results: results, last: lastReading) { [context] in $0.accountID(home: context.home) }
+        let results = await probeAll(readFolders)
+        let merged = Self.merge(folders: readFolders, results: results, last: lastReading) { [context] in $0.accountID(home: context.home) }
         lastReading = merged.readings
         let tools = Provider.allCases.map { provider in
-            off.contains(provider)
+            let own = readFolders.filter { $0.provider == provider }
+            return off.contains(provider)
                 ? ToolStatus(provider: provider, state: .off)
                 : ToolStatus.from(
-                    provider, folders: folders.filter { $0.provider == provider }, results: results.filter { !merged.passing.contains($0.key) },
+                    provider, folders: own, results: results.filter { !merged.passing.contains($0.key) },
                     accounts: merged.accounts.count { $0.provider == provider },
+                    allHidden: own.isEmpty && folders.contains { $0.provider == provider },
                     isInstalled: context.executable(provider.executableName) != nil, hasApp: context.hasApp(provider))
         }
         return UsageSnapshot(
-            accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: OtherTool.installed(in: context), folders: folders)
+            accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: OtherTool.installed(in: context), folders: folders,
+            readFolders: readFolders, accountByFolder: merged.readings)
     }
 
     private func probeAll(_ folders: [ConfigFolder]) async -> Results {

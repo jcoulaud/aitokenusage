@@ -16,8 +16,8 @@ from its own config folder shows too, such as `~/.claude-work` or
   account to always show it first.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
-  while it is on. Right-click the item for
-  Refresh, Settings, Check for Updates and Quit.
+  while it is on. Right-click an account to hide it. Right-click the item
+  for Refresh, Settings, Check for Updates and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
   after a limit in use resets.
@@ -32,9 +32,10 @@ from its own config folder shows too, such as `~/.claude-work` or
   popover. Open the popover from any app with a shortcut such as ⌃⌥U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
-  install page), or failing (with the reason). Turn a tool off and its CLI
-  never starts. When a tool needs a step from you, a dot shows on the menu
-  bar icon and the popover lists the step.
+  install page), or failing (with the reason). Turn a tool or one of its
+  account folders off and the app never starts its CLI for it. When a tool
+  needs a step from you, a dot shows on the menu bar icon and the popover
+  lists the step.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
   incident, with a link to the status page.
 - **Updates.** Check for Updates in Settings › About or the right-click

@@ -8,6 +8,10 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Hide an account you no longer use: right-click it in the popover and
+  choose Hide Account. The app stops reading it. Turn its folder back on in
+  Settings › Tools to show it again.
+
 ## 0.1.2 - 2026-12-08
 
 - The global shortcut choices no longer include ⌥⌘U, which browsers use to

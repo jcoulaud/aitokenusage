@@ -17,6 +17,8 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
         case ready(accounts: Int, problem: String?)
         /// No account could be read, for this reason.
         case failing(String)
+        /// Signed in, with every config folder hidden in the settings.
+        case hidden
     }
 
     package let provider: Provider
@@ -56,15 +58,17 @@ package enum OtherTool: String, CaseIterable, Sendable {
 extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
-        _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, isInstalled: Bool,
-        hasApp: Bool
+        _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, allHidden: Bool,
+        isInstalled: Bool, hasApp: Bool
     ) -> ToolStatus {
         let errors = folders.compactMap { folder -> (any Error)? in
             if case .failure(let error) = results[folder.url] { return error }
             return nil
         }
         let state: State
-        if folders.isEmpty {
+        if allHidden {
+            state = .hidden
+        } else if folders.isEmpty {
             state = isInstalled ? .signedOut : .notInstalled
         } else if errors.contains(where: { ($0 as? ProbeError) == .cliNotFound }) {
             state = !provider.hasConfigFolders && !hasApp ? .notInstalled : .missingCLI
@@ -126,6 +130,7 @@ extension ToolStatus {
         case .ready(let accounts, let problem):
             (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Another couldn't be read: \($0)." } ?? "")
         case .failing(let reason): "Couldn't read its limits: \(reason)."
+        case .hidden: "Every account is hidden."
         }
     }
 
@@ -134,7 +139,7 @@ extension ToolStatus {
         case .notInstalled, .missingCLI, .tooOld: .open(provider.installPage)
         case .signedOut: .copy(provider.signInCommand)
         case .failing, .ready(_, .some): .retry
-        case .off, .ready(_, .none): nil
+        case .off, .ready(_, .none), .hidden: nil
         }
     }
 
@@ -143,7 +148,7 @@ extension ToolStatus {
     package var needsAttention: Bool {
         switch state {
         case .signedOut, .missingCLI, .tooOld, .failing: true
-        case .off, .notInstalled, .ready: false
+        case .off, .notInstalled, .ready, .hidden: false
         }
     }
 }

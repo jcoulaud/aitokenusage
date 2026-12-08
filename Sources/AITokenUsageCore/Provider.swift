@@ -35,7 +35,7 @@ package enum Provider: String, CaseIterable, Sendable {
     }
 
     /// False for a CLI with one account, read through the home folder.
-    var hasConfigFolders: Bool { folderPrefix != nil }
+    package var hasConfigFolders: Bool { folderPrefix != nil }
 
     /// The variable that points the CLI at a config folder other than the default.
     var folderVariable: String? {
