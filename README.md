@@ -136,8 +136,7 @@ The code has two targets:
 ## Releasing
 
 `make release VERSION=0.1.3` raises the version, merges it once CI passes and
-tags it. The tag starts the **Release** workflow, which waits for your approval,
-then builds, signs, notarizes, publishes the GitHub release with the Sparkle
+tags it. The tag starts the **Release** workflow, which builds, signs, notarizes, publishes the GitHub release with the Sparkle
 appcast and the notes from [CHANGELOG.md](CHANGELOG.md), and updates the
 Homebrew cask. [docs/RELEASING.md](docs/RELEASING.md) has the whole
 process, the secrets it needs, and how to release from a Mac instead.

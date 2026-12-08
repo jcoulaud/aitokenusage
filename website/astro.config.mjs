@@ -8,6 +8,6 @@ export default defineConfig({
   devToolbar: { enabled: false },
   vite: {
     plugins: [tailwindcss()],
-    server: { fs: { allow: ['.', '../Resources/Logos'] } }
+    server: { fs: { allow: ['.', '../Resources/Logos', '../CHANGELOG.md'] } }
   }
 });

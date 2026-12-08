@@ -4,8 +4,8 @@ import Logo from "./Logo.astro";
 import { repo } from "../links";
 
 const links = [
-  { label: "Source on GitHub", href: repo },
-  { label: "Release notes", href: `${repo}/releases` },
+  { label: "Changelog", href: "/changelog" },
+  { label: "Source on GitHub", href: repo, external: true },
 ];
 ---
 
@@ -17,7 +17,7 @@ const links = [
         <Download class="mt-5" />
       </div>
       <nav aria-label="Footer" class="flex flex-wrap gap-x-7 gap-y-2 font-medium md:flex-col md:items-end">
-        {links.map((link) => <a href={link.href} target="_blank" rel="noopener" class="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{link.label}</a>)}
+        {links.map((link) => <a href={link.href} target={link.external ? "_blank" : undefined} rel={link.external ? "noopener" : undefined} class="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{link.label}</a>)}
       </nav>
     </div>
   </div>

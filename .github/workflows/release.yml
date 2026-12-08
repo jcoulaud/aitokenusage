@@ -23,7 +23,7 @@ jobs:
       github.event_name == 'push'
     runs-on: macos-26
     timeout-minutes: 60
-    # Holds the secrets, and waits for approval before the job starts.
+    # Holds the secrets. Only main and v* tags can use it.
     environment: release
     env:
       SIGN_IDENTITY: "Developer ID Application: Julien Coulaud (46DR2RY722)"

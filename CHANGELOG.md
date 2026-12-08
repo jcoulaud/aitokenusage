@@ -1,8 +1,10 @@
 # Changelog
 
-What changed in each release, newest first. A pull request that changes
-something people will notice adds a line under Unreleased. `make release`
-moves those lines under the new version, and they become the release notes.
+What changed in each version of AI Token Usage, newest first.
+
+<!-- Public: shown on aitokenusage.app/changelog, in the GitHub release notes
+and in the app's update prompt. docs/RELEASING.md says when and how to add a
+line under Unreleased. -->
 
 ## Unreleased
 
