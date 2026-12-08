@@ -8,6 +8,7 @@
 # NOTARY_KEYCHAIN: the keychain holding that profile (default: the login keychain).
 # SPARKLE_KEY_FILE: the EdDSA private key file (default: the key in the keychain).
 # PUBLISH=1: create the GitHub release; otherwise print the command that does.
+# The release notes are the version's section of CHANGELOG.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,8 +31,28 @@ fi
 commit="$(git rev-parse HEAD)"
 version="$(plist CFBundleShortVersionString)"
 tag="v$version"
-if [ "${PUBLISH:-}" = 1 ] && { git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; }; then
-  echo "$tag already exists. Raise CFBundleShortVersionString and CFBundleVersion first." >&2
+if [ "${PUBLISH:-}" = 1 ]; then
+  if gh release view "$tag" --repo jcoulaud/aitokenusage >/dev/null 2>&1; then
+    echo "$tag is already released. Raise the version first: make release VERSION=<version>." >&2
+    exit 1
+  fi
+fi
+# make release pushes the tag before the workflow runs; it must be this commit.
+check_tag() {
+  local tagged
+  tagged="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
+  if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then
+    echo "$tag points at another commit than $commit." >&2
+    exit 1
+  fi
+}
+[ "${PUBLISH:-}" != 1 ] || check_tag
+notes=.build/release-notes.md
+mkdir -p .build
+awk -v heading="## $version" 'index($0, "## ") == 1 {p = ($0 == heading || index($0, heading " ") == 1); next} p' \
+  CHANGELOG.md > "$notes"
+if ! grep -q '[^[:space:]]' "$notes"; then
+  echo "CHANGELOG.md has no notes under ## $version." >&2
   exit 1
 fi
 
@@ -82,7 +103,9 @@ spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 # that does not match SUPublicEDKey: installed copies would reject the update.
 appcast_key=()
 [ -n "${SPARKLE_KEY_FILE:-}" ] && appcast_key=(--ed-key-file "$SPARKLE_KEY_FILE")
-"$tools/generate_appcast" ${appcast_key[@]+"${appcast_key[@]}"} \
+# Shown in the update prompt: Sparkle embeds a notes file named like the DMG.
+cp "$notes" "${dmg%.dmg}.md"
+"$tools/generate_appcast" ${appcast_key[@]+"${appcast_key[@]}"} --embed-release-notes \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
 # Without a usable key, generate_appcast only warns and leaves the update unsigned.
 # Checks the entry of this build, since an earlier one may share the DMG name.
@@ -101,8 +124,9 @@ if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain --
   exit 1
 fi
 
-publish=(gh release create "$tag" "$dmg" "$latest" "$assets/appcast.xml" --target "$commit" --title "$version" --generate-notes)
+publish=(gh release create "$tag" "$dmg" "$latest" "$assets/appcast.xml" --target "$commit" --title "$version" --notes-file "$notes")
 if [ "${PUBLISH:-}" = 1 ]; then
+  check_tag
   "${publish[@]}"
 else
   echo

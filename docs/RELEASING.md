@@ -4,11 +4,18 @@ How changes reach users. Three things ship, each on its own:
 
 | What | Ships when | How |
 | --- | --- | --- |
-| The app | You run the **Release** workflow | GitHub Actions builds, signs, notarizes and publishes |
+| The app | You run `make release VERSION=<version>` and approve | GitHub Actions builds, signs, notarizes and publishes |
 | The Homebrew cask | The same workflow | It points `jcoulaud/homebrew-tap` at the new version |
 | The website | A merge to `main` that changes `website/` | Cloudflare builds and deploys it |
 
 Merging app code releases nothing. Users get new app code only from a release.
+
+## Every pull request that changes the app
+
+Add a line under `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) for
+anything people will notice: what changed for them, in plain words. Those
+lines become the release notes, on GitHub and in the update. Internal changes
+(tests, refactors, CI) need none.
 
 ## Every pull request
 
@@ -19,33 +26,54 @@ on the pull request.
 
 ## Release the app
 
-1. **Raise the version** in `Resources/Info.plist`, in the pull request that
-   should ship, or in a pull request of its own:
-   - `CFBundleShortVersionString`: the version people see, such as `0.1.3`.
-   - `CFBundleVersion`: a whole number, one more than the last release.
-     Sparkle compares this one to decide that an update is newer.
-   The workflow refuses to publish a `CFBundleVersion` that is not above the
-   last release's, so a forgotten bump fails early instead of shipping an
-   update nobody is offered.
-2. **Merge it to `main`** once CI passes.
-3. **Start the release**: GitHub › Actions › Release › Run workflow, on
-   `main`, with **Publish** checked. Or from a terminal:
-   ```sh
-   gh workflow run release.yml -f publish=true
-   ```
-4. **Approve it.** The job waits for your approval on the `release`
-   environment (GitHub emails you, and the run page shows a Review button).
-   Only then does it receive the signing secrets.
-5. **Wait about 15 minutes.** The workflow:
-   - builds the app for Apple silicon and Intel and signs it,
-   - notarizes and staples the app, then the DMG,
-   - adds the version to the Sparkle appcast, signed with the update key,
-   - creates the GitHub release `v<version>` with `AITokenUsage-<version>.dmg`,
-     `AITokenUsage.dmg` and `appcast.xml`, with notes generated from the
-     merged pull requests,
-   - updates the Homebrew cask to the new version and checksum.
-6. **Check** the release page, then Settings › About › Check for Updates in
-   the installed app.
+From an up-to-date `main` on any machine with `git` and `gh` (the Mac or
+beelink):
+
+```sh
+make release VERSION=0.1.3
+```
+
+It refuses to start unless `main` is clean and current, the version is above
+the current one, and CHANGELOG.md has lines under Unreleased. Then it:
+
+1. raises `CFBundleShortVersionString` to the version and `CFBundleVersion`
+   (the build number Sparkle compares) by one in `Resources/Info.plist`,
+2. moves the Unreleased lines under `## 0.1.3 - <date>`,
+3. opens the pull request "Release 0.1.3", waits for CI, and merges it,
+4. tags the merge commit `v0.1.3` and pushes the tag.
+
+The tag starts the **Release** workflow. **Approve it**: the job waits on the
+`release` environment (GitHub emails you, and the run page shows a Review
+button), and only then receives the signing secrets. About 15 minutes later
+it has:
+
+- checked that the tag matches `Info.plist` and is a commit on `main`,
+- built the app for Apple silicon and Intel and signed it,
+- notarized and stapled the app, then the DMG,
+- added the version to the Sparkle appcast, signed with the update key,
+- created the GitHub release `v0.1.3` with `AITokenUsage-0.1.3.dmg`,
+  `AITokenUsage.dmg` and `appcast.xml`, and the version's CHANGELOG.md
+  section as its notes (also shown in the app's update prompt),
+- updated the Homebrew cask to the new version and checksum.
+
+Then check the release page, and Settings › About › Check for Updates in the
+installed app.
+
+The workflow refuses to publish a version that is already released, or a
+`CFBundleVersion` that is not above the last release's, so a mistake fails
+before anything ships.
+
+Approve only a run you started. A tag run uses the workflow file of the tagged
+commit, so approving one you did not expect could hand the signing secrets to
+code that never went through `main`.
+
+If `make release` stops after opening the pull request (CI failed, or you
+interrupted it), fix it on that branch and merge the pull request, then tag
+by hand from an up-to-date `main`:
+
+```sh
+git tag v0.1.3 && git push origin v0.1.3
+```
 
 What users see:
 
@@ -60,7 +88,8 @@ What users see:
 
 ### Dry run
 
-Run the workflow with **Publish** unchecked. It builds, signs and notarizes
+Run the workflow by hand: GitHub › Actions › Release › Run workflow, on
+`main`, or `gh workflow run release.yml`. It builds, signs and notarizes
 everything but publishes nothing, and keeps the DMG and appcast as a run
 artifact for a week. Use it after changing `scripts/release.sh`, the workflow
 or a secret. The DMG in it is a real signed build to try; its appcast is not
@@ -71,7 +100,9 @@ this build.
 
 The GitHub release is created only after the build, notarization and appcast
 all succeed, so a failure before it publishes nothing: fix the cause and run
-the workflow again. If the release was created but the cask step failed, run
+the workflow again: Re-run jobs on the failed run. If the fix needs a commit,
+merge it, then move the tag to the new `main`:
+`git tag -f v0.1.3 && git push -f origin v0.1.3`. If the release was created but the cask step failed, run
 `scripts/bump-cask.sh <version>` from any checkout; it is safe to run twice.
 
 A release cannot be replaced: Sparkle and Homebrew have seen its version. To
@@ -85,8 +116,9 @@ environment is ever recreated:
 
 - **Required reviewers**: `jcoulaud`. No job gets the secrets before you
   approve it.
-- **Deployment branches**: selected branches, `main` only. A workflow run from
-  any other branch cannot use the environment.
+- **Deployment branches and tags**: selected, the branch `main` and the tag
+  pattern `v*`. A run from any other ref cannot use the environment, and the
+  workflow also checks that a tag is a commit on `main`.
 
 | Secret | What it is | Where it comes from |
 | --- | --- | --- |
@@ -130,11 +162,12 @@ on a Mac with the certificate, the Sparkle key and a notarytool profile named
 <Apple ID> --team-id 46DR2RY722`):
 
 ```sh
-SIGN_IDENTITY="Developer ID Application: Julien Coulaud (46DR2RY722)" PUBLISH=1 make release
+SIGN_IDENTITY="Developer ID Application: Julien Coulaud (46DR2RY722)" PUBLISH=1 scripts/release.sh
 scripts/bump-cask.sh <version>
 ```
 
-Without `PUBLISH=1`, `make release` builds everything and prints the
+Raise the version and update CHANGELOG.md first, as `make release` does.
+Without `PUBLISH=1`, `scripts/release.sh` builds everything and prints the
 `gh release create` command instead of running it.
 
 ## The website

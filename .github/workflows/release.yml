@@ -1,24 +1,26 @@
 name: Release
 
 # Builds, signs, notarizes and publishes the version in Resources/Info.plist,
-# then points the Homebrew cask at it. Started by hand from main; see docs/RELEASING.md.
+# then points the Homebrew cask at it. Pushing a v* tag on main publishes
+# (make release pushes it); running the workflow by hand on main is a dry run
+# that publishes nothing. See docs/RELEASING.md.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish the release and update Homebrew (off = dry run)
-        type: boolean
-        default: false
 
+# One release at a time; a dry run never replaces a queued release.
 concurrency:
-  group: release
+  group: release-${{ github.event_name }}
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'push'
     runs-on: macos-26
     timeout-minutes: 60
     # Holds the secrets, and waits for approval before the job starts.
@@ -27,6 +29,21 @@ jobs:
       SIGN_IDENTITY: "Developer ID Application: Julien Coulaud (46DR2RY722)"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $version in Info.plist." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "$GITHUB_REF_NAME is not a commit on main." >&2
+            exit 1
+          fi
 
       - name: Set up a keychain for this run
         env:
@@ -61,12 +78,12 @@ jobs:
       - name: Build, notarize and publish
         env:
           NOTARY_KEYCHAIN: ${{ env.KEYCHAIN }}
-          PUBLISH: ${{ inputs.publish && '1' || '' }}
+          PUBLISH: ${{ github.ref_type == 'tag' && '1' || '' }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh
 
       - name: Update the Homebrew cask
-        if: inputs.publish
+        if: github.ref_type == 'tag'
         env:
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
@@ -79,7 +96,7 @@ jobs:
             scripts/bump-cask.sh "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
 
       - name: Keep the build for a dry run
-        if: ${{ !inputs.publish }}
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
         with:
           name: release-assets
