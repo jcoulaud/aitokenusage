@@ -282,6 +282,8 @@ private struct ShortcutRecorder: View {
     }
 
     private func stop() {
+        // Any window losing focus calls this: only a recording has something to end.
+        guard monitor != nil || model.recordsShortcut else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         model.recordsShortcut = false

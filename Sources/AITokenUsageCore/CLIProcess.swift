@@ -210,6 +210,8 @@ private final class SpawnedProcess: @unchecked Sendable {
         // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
         output.setEventHandler { if Self.drain(fd, into: receive, once: true) { end() } }
         exited.setEventHandler {
+            // A stop meanwhile may have closed the descriptor.
+            guard !output.isCancelled else { return }
             _ = Self.drain(fd, into: receive, once: false)
             end()
         }
@@ -250,8 +252,8 @@ private final class SpawnedProcess: @unchecked Sendable {
                 return !wasStopped
             })
         else { return }
-        output.cancel()
         exited.cancel()
+        output.cancel()
         try? input.close()
         kill(-pid, SIGTERM)
         Self.reap(pid, deadline: .now() + Self.stopGrace, reaped: false)

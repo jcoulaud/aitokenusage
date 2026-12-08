@@ -61,11 +61,11 @@ struct GlobalShortcut: Codable, Equatable {
         var list: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&list) == noErr, let hotKeys = list?.takeRetainedValue() as? [[String: Any]] else { return false }
         // The system's list also flags Fn, which a hot key never holds.
-        let mask = UInt32(controlKey | optionKey | shiftKey | cmdKey)
+        let mask = controlKey | optionKey | shiftKey | cmdKey
         return hotKeys.contains { hotKey in
             hotKey[kHISymbolicHotKeyEnabled as String] as? Bool == true
-                && (hotKey[kHISymbolicHotKeyCode as String] as? Int).map(UInt32.init) == keyCode
-                && (hotKey[kHISymbolicHotKeyModifiers as String] as? Int).map { UInt32($0) & mask } == modifiers
+                && hotKey[kHISymbolicHotKeyCode as String] as? Int == Int(keyCode)
+                && (hotKey[kHISymbolicHotKeyModifiers as String] as? Int).map { $0 & mask } == Int(modifiers)
         }
     }
 }
