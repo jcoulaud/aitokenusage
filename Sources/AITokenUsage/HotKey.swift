@@ -1,9 +1,9 @@
 import Carbon.HIToolbox
 
-/// The shortcuts that open the popover from any app.
+/// The shortcuts that open the popover from any app. None is ⌥⌘U, which
+/// browsers use to view a page's source.
 enum GlobalShortcut: String, CaseIterable, Identifiable {
     case off
-    case optionCommandU
     case controlOptionU
     case controlOptionCommandU
 
@@ -12,7 +12,6 @@ enum GlobalShortcut: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .off: "Off"
-        case .optionCommandU: "⌥⌘U"
         case .controlOptionU: "⌃⌥U"
         case .controlOptionCommandU: "⌃⌥⌘U"
         }
@@ -23,7 +22,6 @@ enum GlobalShortcut: String, CaseIterable, Identifiable {
         let u = UInt32(kVK_ANSI_U)
         switch self {
         case .off: return nil
-        case .optionCommandU: return (u, UInt32(optionKey | cmdKey))
         case .controlOptionU: return (u, UInt32(controlKey | optionKey))
         case .controlOptionCommandU: return (u, UInt32(controlKey | optionKey | cmdKey))
         }

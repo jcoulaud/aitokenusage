@@ -1,0 +1,272 @@
+---
+import { Image } from "astro:assets";
+import claude from "../../../Resources/Logos/claude.svg";
+import codex from "../../../Resources/Logos/codex-light.png";
+import MenuItem from "./MenuItem.astro";
+
+// Each config folder and the name the app gives its account (Sources/AITokenUsageCore/ConfigFolder.swift).
+const folders = [
+  { path: "~/.claude", name: "Claude Code", logo: claude },
+  { path: "~/.claude-work", name: "Claude Code · work", logo: claude },
+  { path: "~/.codex_personal", name: "Codex · personal", logo: codex },
+];
+// Refreshes at their true spacing: half an hour of coding, then idle.
+const busy = Array.from({ length: 16 }, (_, i) => i * 2);
+const idle = [45, 60, 75];
+const ticks = [...busy, ...idle].map((minute) => 2 + minute * 3.2);
+---
+
+<section id="extras" class="px-4 py-16 sm:px-8 sm:py-24">
+  <div class="mx-auto max-w-5xl">
+    <h2 class="font-serif text-3xl leading-[1.06] font-semibold tracking-tight md:text-5xl">Inside the menu bar</h2>
+
+    <div class="mt-10 grid gap-4 md:grid-cols-2 lg:mt-14">
+      <article class="tile">
+        <div class="vig" aria-hidden="true">
+          <div class="outage">
+            <MenuItem percent={72} outer={41} inner={72}>
+              <svg class="tri sketch on-item" viewBox="0 0 24 22"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
+            </MenuItem>
+            <p class="row">
+              <svg class="tri sketch" viewBox="0 0 24 22"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
+              <span>Claude Code: Partial System Outage</span>
+              <b>Status ↗</b>
+            </p>
+          </div>
+        </div>
+        <h3>Is Claude down?</h3>
+        <p>
+          If Claude or OpenAI reports an incident, a warning appears in the menu bar. Click through to the status page.
+        </p>
+      </article>
+
+      <article class="tile">
+        <div class="vig" aria-hidden="true">
+          <div class="keys">
+            <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>
+          </div>
+        </div>
+        <h3>Open from any app</h3>
+        <p>
+          The shortcut is off by default. Choose ⌃⌥U or ⌃⌥⌘U in Settings. No Accessibility permission needed.
+        </p>
+      </article>
+
+      <article class="tile">
+        <div class="vig">
+          <div class="pace">
+            <svg class="sketch" viewBox="0 0 244 26" aria-hidden="true">
+              <path class="base" d="M0 24H244" />
+              {ticks.map((x) => <path d={`M${x} 5V24`} />)}
+            </svg>
+            <p><span>active: every 2 min</span><span>idle: every 15 min</span></p>
+          </div>
+        </div>
+        <h3>Faster refresh while you code</h3>
+        <p>
+          The app checks more often when Claude Code or Codex writes to a session log. It never opens the log.
+        </p>
+      </article>
+
+      <article class="tile">
+        <div class="vig" aria-hidden="true">
+          <ul class="folders">
+            {folders.map((f) => (
+              <li>
+                <code>{f.path}</code>
+                <svg class="sketch" viewBox="0 0 34 12"><path d="M2 7 C 10 3, 20 9, 31 6 M25 2 L32 6 L26 10.5" /></svg>
+                <span><Image class="size-4" src={f.logo} alt="" width={32} height={32} />{f.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <h3>See work and personal accounts together</h3>
+        <p>
+          The app finds Claude Code and Codex accounts in separate config folders. Pin one to the menu bar.
+        </p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<style>
+  .tile {
+    min-width: 0;
+    padding: 1.25rem 1.25rem 1.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 24px;
+    background: var(--color-paper);
+  }
+  .tile h3 {
+    margin-top: 1.25rem;
+    font: 600 22px/1.2 var(--font-serif);
+    letter-spacing: -0.01em;
+  }
+  .tile > p {
+    max-width: 46ch;
+    margin-top: 0.4rem;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--color-ink-soft);
+  }
+  .vig {
+    display: grid;
+    place-items: center;
+    min-height: 148px;
+    padding: 1rem 0.75rem;
+    container-type: inline-size;
+    border-radius: 14px;
+    background: var(--color-coral);
+  }
+  .vig > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .outage {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    width: min(100%, 330px);
+  }
+  .outage :global(.mi) {
+    margin-right: 14px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgb(59 23 16 / 0.12);
+    font-size: 12.5px;
+  }
+  .tri {
+    flex: none;
+    width: 15px;
+    height: 14px;
+  }
+  .tri path:first-child {
+    fill: #e39212;
+    stroke: none;
+  }
+  .tri path:last-child {
+    stroke: #fff;
+    stroke-width: 2.4;
+  }
+  .on-item path:first-child {
+    fill: var(--color-ink);
+  }
+  .on-item path:last-child {
+    stroke: var(--color-coral);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow:
+      0 0 0 0.5px rgb(59 23 16 / 0.3),
+      0 8px 16px -8px rgb(59 23 16 / 0.2);
+    font: 12px/16px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    color: #5a5d66;
+    white-space: nowrap;
+  }
+  .row span {
+    overflow: hidden;
+    margin-right: auto;
+    text-overflow: ellipsis;
+  }
+  .row b {
+    font-weight: 400;
+    color: #0f1012;
+  }
+
+  .keys {
+    display: flex;
+    gap: 10px;
+  }
+  kbd {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border: 2px solid var(--color-ink);
+    border-bottom-width: 6px;
+    border-radius: 12px;
+    background: var(--color-paper);
+    font: 600 24px/1 var(--font-sans);
+  }
+  kbd:nth-child(1) {
+    rotate: -3deg;
+  }
+  kbd:nth-child(3) {
+    rotate: 2.5deg;
+    translate: 0 3px;
+  }
+
+  .pace {
+    width: min(100%, 300px);
+  }
+  .pace svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .pace path {
+    stroke-width: 2;
+  }
+  .pace p {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    font: 600 20px/1 var(--font-hand);
+  }
+
+  .folders {
+    display: grid;
+    grid-template-columns: auto 28px auto;
+    align-items: center;
+    justify-items: start;
+    gap: 9px 8px;
+    font-size: 12.5px;
+  }
+  .folders li {
+    display: contents;
+  }
+  .folders code {
+    font:
+      12px/1 ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace;
+  }
+  .folders svg {
+    width: 28px;
+    height: 10px;
+  }
+  @container (width < 340px) {
+    .folders {
+      grid-template-columns: auto;
+      gap: 10px;
+    }
+    .folders li {
+      display: grid;
+      justify-items: start;
+      gap: 4px;
+    }
+    .folders svg {
+      display: none;
+    }
+  }
+  .folders span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 7px;
+    border-radius: 99px;
+    background: #fff;
+    box-shadow: 0 0 0 0.5px rgb(59 23 16 / 0.3);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+</style>

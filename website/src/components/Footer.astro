@@ -1,0 +1,24 @@
+---
+import Download from "./Download.astro";
+import Logo from "./Logo.astro";
+import { repo } from "../links";
+
+const links = [
+  { label: "Source on GitHub", href: repo },
+  { label: "Release notes", href: `${repo}/releases` },
+];
+---
+
+<footer class="px-2 pb-2 sm:px-4 sm:pb-4">
+  <div class="rounded-[32px] bg-coral px-5 py-10 sm:px-8 sm:py-12">
+    <div class="mx-auto flex max-w-5xl flex-col gap-8 md:flex-row md:items-center md:justify-between">
+      <div>
+        <p class="flex items-center gap-2.5 font-semibold"><Logo class="size-6" />AI Token Usage</p>
+        <Download class="mt-5" />
+      </div>
+      <nav aria-label="Footer" class="flex flex-wrap gap-x-7 gap-y-2 font-medium md:flex-col md:items-end">
+        {links.map((link) => <a href={link.href} target="_blank" rel="noopener" class="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{link.label}</a>)}
+      </nav>
+    </div>
+  </div>
+</footer>

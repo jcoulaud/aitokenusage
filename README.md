@@ -29,7 +29,7 @@ from its own config folder shows too, such as `~/.claude-work` or
   it is used up; when a limit used that much resets; and when a weekly or
   monthly limit resets soon with most of it unused, so you can spend it first.
 - **Used or left.** Show percents used or left, in the menu bar and the
-  popover. Open the popover from any app with a shortcut such as ⌥⌘U.
+  popover. Open the popover from any app with a shortcut such as ⌃⌥U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
   out (with the command to sign in), not installed or too old (with its
   install page), or failing (with the reason). Turn a tool off and its CLI
@@ -40,6 +40,15 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Updates.** Check for Updates in Settings › About or the right-click
   menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
   off until you turn them on there.
+
+## Install
+
+Download the DMG from the [latest release](https://github.com/jcoulaud/aitokenusage/releases/latest),
+or with Homebrew:
+
+```sh
+brew install --cask jcoulaud/tap/aitokenusage
+```
 
 ## Requirements
 
@@ -100,8 +109,9 @@ notarization. By default the bundle is signed ad hoc.
   check, which reads the appcast on GitHub releases when you ask, or once a
   day if you turn on automatic checks. Sparkle's system profiling is off, so
   the check sends nothing about the Mac.
-- **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
-  only your settings are saved.
+- **No telemetry, no analytics, no crash reporting.** Usage stays in memory.
+  The app saves only your settings and which alerts it already showed (by
+  account id, limit, reset time and kind), so none repeats.
 
 ## Development
 
@@ -160,6 +170,23 @@ For each release:
    for Apple silicon and Intel.
 3. Run the `gh release create` command it prints. It tags the commit the
    DMG was built from.
+
+## Website
+
+`website/` holds [aitokenusage.app](https://aitokenusage.app), a static
+[Astro](https://astro.build) site with Tailwind, built with Bun:
+
+```sh
+cd website
+bun install
+bun run dev      # http://127.0.0.1:4321
+bun run check    # type check
+bun run build    # static files in website/dist
+bun run deploy   # build, then publish to Cloudflare (wrangler.jsonc)
+```
+
+Its download button links to `AITokenUsage.dmg` in the latest release, which
+`make release` adds next to the versioned DMG.
 
 ## License
 

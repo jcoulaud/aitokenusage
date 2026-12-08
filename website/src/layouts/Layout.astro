@@ -1,0 +1,28 @@
+---
+import "../styles/global.css";
+
+const title = "AI Token Usage | Claude Code and Codex limits on your Mac";
+const description =
+  "Check your Claude Code, Codex and Antigravity limits from the Mac menu bar. See how much you've used and when each limit resets.";
+const url = new URL(Astro.url.pathname, Astro.site).href;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {["inter", "fraunces"].map((font) => <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />)}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={url} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f9b9a6" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

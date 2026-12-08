@@ -1,0 +1,20 @@
+---
+// The app's two rings: the week outside, the session inside.
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<svg class={className} viewBox="15 15 70 70" aria-hidden="true">
+  <circle cx="50" cy="50" r="30" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="10"></circle>
+  <circle cx="50" cy="50" r="30" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="41 100" transform="rotate(-90 50 50)"></circle>
+  <circle class="session" cx="50" cy="50" r="16" fill="none" stroke-opacity=".3" stroke-width="9"></circle>
+  <circle class="session" cx="50" cy="50" r="16" fill="none" stroke-width="9" stroke-linecap="round" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 50 50)"></circle>
+</svg>
+
+<style>
+  .session {
+    stroke: var(--color-coral-deep);
+  }
+</style>

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Latin subsets. Fraunces, the headline, is preloaded and waits with "block", so the headline never paints a fallback and swaps. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces Variable";
+  src: url("/fonts/fraunces.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("/fonts/caveat.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces Variable", ui-serif, Georgia, serif;
+  --font-hand: "Caveat", cursive;
+  --color-ink: #3b1710;
+  --color-ink-soft: #6a3428;
+  --color-ink-faint: #8a4a3c;
+  --color-coral: #f9b9a6;
+  --color-coral-deep: #ff6a55;
+  --color-blush: #fbe4da;
+  --color-paper: #fff8f0;
+  --color-page: #efeeea;
+}
+
+body {
+  @apply bg-page font-sans text-ink antialiased;
+}
+
+.sketch path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
