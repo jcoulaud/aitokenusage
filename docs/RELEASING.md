@@ -64,7 +64,8 @@ Run the workflow with **Publish** unchecked. It builds, signs and notarizes
 everything but publishes nothing, and keeps the DMG and appcast as a run
 artifact for a week. Use it after changing `scripts/release.sh`, the workflow
 or a secret. The DMG in it is a real signed build to try; its appcast is not
-for testing updates, since it points at a release that does not exist yet.
+for testing updates, since its links point at the published release, not at
+this build.
 
 ### If a release fails
 

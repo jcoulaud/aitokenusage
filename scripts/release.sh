@@ -34,36 +34,31 @@ if [ "${PUBLISH:-}" = 1 ] && { git rev-parse --quiet --verify "refs/tags/$tag" >
   echo "$tag already exists. Raise CFBundleShortVersionString and CFBundleVersion first." >&2
   exit 1
 fi
+
+assets=.build/release-assets
+staging=.build/dmg
+rm -rf "$assets" "$staging"
+mkdir -p "$assets" "$staging"
+# Keeps the earlier releases in the appcast. Only a 404 means a first release:
+# any other failure would drop the earlier ones.
+status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
+  --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
+case "$status" in
+  200) mv "$assets/appcast.download" "$assets/appcast.xml" ;;
+  404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
+  *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
+esac
 # Sparkle offers an update only for a higher CFBundleVersion, and an older
 # version must never become the latest release.
 build="$(plist CFBundleVersion)"
-published="$(curl --silent --location "$repo/releases/latest/download/appcast.xml" |
-  sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' | sort -n | tail -1)"
+published="$(sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' "$assets/appcast.xml" 2>/dev/null | sort -n | tail -1)"
 if [ "${PUBLISH:-}" = 1 ] && [ -n "$published" ] && [ "$build" -le "$published" ]; then
   echo "CFBundleVersion $build is not above the published $published. Raise it first." >&2
   exit 1
 fi
 
 scripts/bundle.sh release
-# The Sparkle tools exist once the package is resolved. Installed copies refuse
-# an update signed with any key but SUPublicEDKey.
-if [ -n "${SPARKLE_KEY_FILE:-}" ]; then
-  appcast_key=(--ed-key-file "$SPARKLE_KEY_FILE")
-  key_public="$(swift scripts/sparkle-public-key.swift "$SPARKLE_KEY_FILE")"
-else
-  appcast_key=()
-  key_public="$("$tools/generate_keys" -p 2>/dev/null)"
-fi
-if [ "$key_public" != "$public_key" ]; then
-  echo "The Sparkle signing key does not match SUPublicEDKey." >&2
-  exit 1
-fi
 app=".build/AI Token Usage.app"
-
-assets=.build/release-assets
-staging=.build/dmg
-rm -rf "$assets" "$staging"
-mkdir -p "$assets" "$staging"
 dmg="$assets/AITokenUsage-$version.dmg"
 # https://developer.apple.com/documentation/security/customizing-the-notarization-workflow
 # The app gets its own ticket, so it opens offline once copied out of the DMG.
@@ -80,21 +75,16 @@ xcrun notarytool submit "$dmg" "${notary[@]}" --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 
-# Keeps the earlier releases in the appcast. generate_appcast signs the DMG
-# with the EdDSA key.
-# Only a 404 means a first release: any other failure would drop the earlier ones.
-status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
-  --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
-case "$status" in
-  200) mv "$assets/appcast.download" "$assets/appcast.xml" ;;
-  404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
-  *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
-esac
+# The Sparkle tools exist once the package is resolved. generate_appcast signs
+# the DMG with SPARKLE_KEY_FILE, or the key in the keychain, and refuses a key
+# that does not match SUPublicEDKey: installed copies would reject the update.
+appcast_key=()
+[ -n "${SPARKLE_KEY_FILE:-}" ] && appcast_key=(--ed-key-file "$SPARKLE_KEY_FILE")
 "$tools/generate_appcast" ${appcast_key[@]+"${appcast_key[@]}"} \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
-# Without a key, generate_appcast only warns and leaves the update unsigned.
+# Without a usable key, generate_appcast only warns and leaves the update unsigned.
 grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {
-  echo "The appcast has no EdDSA signature for $(basename "$dmg")." >&2
+  echo "The appcast has no EdDSA signature for $(basename "$dmg"): check the Sparkle key against SUPublicEDKey." >&2
   exit 1
 }
 # The website links to releases/latest/download/AITokenUsage.dmg. Kept out of
