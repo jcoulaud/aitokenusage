@@ -24,6 +24,9 @@ on the pull request.
    - `CFBundleShortVersionString`: the version people see, such as `0.1.3`.
    - `CFBundleVersion`: a whole number, one more than the last release.
      Sparkle compares this one to decide that an update is newer.
+   The workflow refuses to publish a `CFBundleVersion` that is not above the
+   last release's, so a forgotten bump fails early instead of shipping an
+   update nobody is offered.
 2. **Merge it to `main`** once CI passes.
 3. **Start the release**: GitHub › Actions › Release › Run workflow, on
    `main`, with **Publish** checked. Or from a terminal:
@@ -60,13 +63,15 @@ What users see:
 Run the workflow with **Publish** unchecked. It builds, signs and notarizes
 everything but publishes nothing, and keeps the DMG and appcast as a run
 artifact for a week. Use it after changing `scripts/release.sh`, the workflow
-or a secret.
+or a secret. The DMG in it is a real signed build to try; its appcast is not
+for testing updates, since it points at a release that does not exist yet.
 
 ### If a release fails
 
-Nothing is published until the last step, so fix the cause and run it again.
-If the GitHub release was created but the cask step failed, run
-`scripts/bump-cask.sh <version>` from any checkout.
+The GitHub release is created only after the build, notarization and appcast
+all succeed, so a failure before it publishes nothing: fix the cause and run
+the workflow again. If the release was created but the cask step failed, run
+`scripts/bump-cask.sh <version>` from any checkout; it is safe to run twice.
 
 A release cannot be replaced: Sparkle and Homebrew have seen its version. To
 fix a bad release, ship a new version.
@@ -74,8 +79,13 @@ fix a bad release, ship a new version.
 ## Secrets
 
 The workflow reads these from the `release` environment (GitHub › Settings ›
-Environments › release). The environment only runs on `main` and needs your
-approval.
+Environments › release). Two settings protect them; keep both if the
+environment is ever recreated:
+
+- **Required reviewers**: `jcoulaud`. No job gets the secrets before you
+  approve it.
+- **Deployment branches**: selected branches, `main` only. A workflow run from
+  any other branch cannot use the environment.
 
 | Secret | What it is | Where it comes from |
 | --- | --- | --- |
@@ -87,8 +97,9 @@ approval.
 | `TAP_DEPLOY_KEY` | An SSH key that can push to `jcoulaud/homebrew-tap` | Its deploy keys |
 
 To set or renew the first five, run this in Terminal on the Mac that has the
-certificate. macOS asks you to allow the export, and 1Password asks to share
-the login:
+certificate, from an up-to-date checkout of `main`. 1Password asks to share
+the login, then macOS asks to allow the keychain export. It reads everything
+before it sets anything:
 
 ```sh
 scripts/set-release-secrets.sh

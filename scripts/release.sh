@@ -6,6 +6,7 @@
 # SIGN_IDENTITY: the "Developer ID Application: …" identity.
 # NOTARY_PROFILE: the notarytool keychain profile (default "aitokenusage").
 # NOTARY_KEYCHAIN: the keychain holding that profile (default: the login keychain).
+# SPARKLE_KEY_FILE: the EdDSA private key file (default: the key in the keychain).
 # PUBLISH=1: create the GitHub release; otherwise print the command that does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +20,7 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$1" Resources/Info.plist 2>/dev/nul
 tools=.build/artifacts/sparkle/Sparkle/bin
 public_key="$(plist SUPublicEDKey || true)"
 if [ -z "$public_key" ]; then
-  echo "Resources/Info.plist has no SUPublicEDKey. See \"Releasing\" in README.md." >&2
+  echo "Resources/Info.plist has no SUPublicEDKey. See docs/RELEASING.md." >&2
   exit 1
 fi
 if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
@@ -33,12 +34,28 @@ if [ "${PUBLISH:-}" = 1 ] && { git rev-parse --quiet --verify "refs/tags/$tag" >
   echo "$tag already exists. Raise CFBundleShortVersionString and CFBundleVersion first." >&2
   exit 1
 fi
+# Sparkle offers an update only for a higher CFBundleVersion, and an older
+# version must never become the latest release.
+build="$(plist CFBundleVersion)"
+published="$(curl --silent --location "$repo/releases/latest/download/appcast.xml" |
+  sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' | sort -n | tail -1)"
+if [ "${PUBLISH:-}" = 1 ] && [ -n "$published" ] && [ "$build" -le "$published" ]; then
+  echo "CFBundleVersion $build is not above the published $published. Raise it first." >&2
+  exit 1
+fi
 
 scripts/bundle.sh release
 # The Sparkle tools exist once the package is resolved. Installed copies refuse
 # an update signed with any key but SUPublicEDKey.
-if [ "$("$tools/generate_keys" -p 2>/dev/null)" != "$public_key" ]; then
-  echo "The Sparkle key in the default keychain does not match SUPublicEDKey." >&2
+if [ -n "${SPARKLE_KEY_FILE:-}" ]; then
+  appcast_key=(--ed-key-file "$SPARKLE_KEY_FILE")
+  key_public="$(swift scripts/sparkle-public-key.swift "$SPARKLE_KEY_FILE")"
+else
+  appcast_key=()
+  key_public="$("$tools/generate_keys" -p 2>/dev/null)"
+fi
+if [ "$key_public" != "$public_key" ]; then
+  echo "The Sparkle signing key does not match SUPublicEDKey." >&2
   exit 1
 fi
 app=".build/AI Token Usage.app"
@@ -64,7 +81,7 @@ xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 
 # Keeps the earlier releases in the appcast. generate_appcast signs the DMG
-# with the EdDSA key in the default keychain.
+# with the EdDSA key.
 # Only a 404 means a first release: any other failure would drop the earlier ones.
 status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
   --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
@@ -73,7 +90,7 @@ case "$status" in
   404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
   *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
 esac
-"$tools/generate_appcast" \
+"$tools/generate_appcast" ${appcast_key[@]+"${appcast_key[@]}"} \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
 # Without a key, generate_appcast only warns and leaves the update unsigned.
 grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {

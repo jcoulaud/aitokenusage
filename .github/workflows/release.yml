@@ -51,14 +51,12 @@ jobs:
           xcrun notarytool store-credentials aitokenusage --keychain "$KEYCHAIN" \
             --apple-id "$APPLE_ID" --team-id 46DR2RY722 --password "$APPLE_APP_PASSWORD"
 
-      - name: Resolve packages and import the Sparkle key
+      - name: Write the Sparkle key
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          swift package resolve
-          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
-          .build/artifacts/sparkle/Sparkle/bin/generate_keys -f "$RUNNER_TEMP/sparkle.key"
-          rm "$RUNNER_TEMP/sparkle.key"
+          echo "SPARKLE_KEY_FILE=$RUNNER_TEMP/sparkle.key" >> "$GITHUB_ENV"
+          (umask 077 && printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key")
 
       - name: Build, notarize and publish
         env:
@@ -88,6 +86,8 @@ jobs:
           path: .build/release-assets/
           retention-days: 7
 
-      - name: Remove the keychain
+      - name: Remove the keychain and keys
         if: always()
-        run: '[ -z "$KEYCHAIN" ] || security delete-keychain "$KEYCHAIN" || true'
+        run: |
+          rm -f "$RUNNER_TEMP/sparkle.key" "$RUNNER_TEMP/tap_key"
+          [ -z "${KEYCHAIN:-}" ] || security delete-keychain "$KEYCHAIN" || true
