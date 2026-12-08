@@ -8,6 +8,7 @@
 # NOTARY_KEYCHAIN: the keychain holding that profile (default: the login keychain).
 # SPARKLE_KEY_FILE: the EdDSA private key file (default: the key in the keychain).
 # PUBLISH=1: create the GitHub release; otherwise print the command that does.
+# The release notes are the version's section of CHANGELOG.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,8 +31,24 @@ fi
 commit="$(git rev-parse HEAD)"
 version="$(plist CFBundleShortVersionString)"
 tag="v$version"
-if [ "${PUBLISH:-}" = 1 ] && { git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; }; then
-  echo "$tag already exists. Raise CFBundleShortVersionString and CFBundleVersion first." >&2
+if [ "${PUBLISH:-}" = 1 ]; then
+  if gh release view "$tag" --repo jcoulaud/aitokenusage >/dev/null 2>&1; then
+    echo "$tag is already released. Raise the version first: make release VERSION=<version>." >&2
+    exit 1
+  fi
+  # make release pushes the tag before the workflow runs; it must be this commit.
+  tagged="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
+  if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then
+    echo "$tag points at another commit than $commit." >&2
+    exit 1
+  fi
+fi
+notes=.build/release-notes.md
+mkdir -p .build
+awk -v heading="## $version" 'index($0, "## ") == 1 {p = ($0 == heading || index($0, heading " ") == 1); next} p' \
+  CHANGELOG.md > "$notes"
+if ! grep -q '[^[:space:]]' "$notes"; then
+  echo "CHANGELOG.md has no notes under ## $version." >&2
   exit 1
 fi
 
@@ -101,7 +118,7 @@ if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain --
   exit 1
 fi
 
-publish=(gh release create "$tag" "$dmg" "$latest" "$assets/appcast.xml" --target "$commit" --title "$version" --generate-notes)
+publish=(gh release create "$tag" "$dmg" "$latest" "$assets/appcast.xml" --target "$commit" --title "$version" --notes-file "$notes")
 if [ "${PUBLISH:-}" = 1 ]; then
   "${publish[@]}"
 else

@@ -13,7 +13,7 @@ app:
 	scripts/bundle.sh release
 
 release:
-	scripts/release.sh
+	scripts/start-release.sh $(VERSION)
 
 run:
 	scripts/bundle.sh debug
