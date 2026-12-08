@@ -55,7 +55,7 @@ struct PopoverView: View {
         }
     }
 
-    /// The accounts with a limit used up or running out first, the rest in their usual order.
+    /// The accounts with a limit near or at its end, or running out, first; the rest in their usual order.
     private func accountList(now: Date) -> some View {
         let nearLimit = Double(model.preferences.nearLimitPercent)
         let accounts =
@@ -65,7 +65,7 @@ struct PopoverView: View {
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
                     account: account, staleReason: model.stale[account.id], percentShown: model.preferences.percentShown,
-                    nearLimitPercent: Double(model.preferences.nearLimitPercent), now: now
+                    nearLimitPercent: nearLimit, now: now
                 )
                 .contextMenu {
                     if account.provider.hasConfigFolders { Button("Hide Account") { model.hide(account) } }

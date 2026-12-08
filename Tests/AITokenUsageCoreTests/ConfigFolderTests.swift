@@ -48,8 +48,18 @@ import Testing
 
         let pipe = try folder(".claude-pipe").appending(path: ".claude.json")
         #expect(mkfifo(pipe.path, 0o600) == 0)
-        #expect(ConfigFolder.readRegularFile(pipe) == nil)
-        #expect(ConfigFolder.readRegularFile(real) != nil)
+        #expect(ConfigFolder.openRegularFile(pipe) == nil)
+        #expect(ConfigFolder.openRegularFile(real) != nil)
+    }
+
+    /// The decoded account is kept between reads, and dropped once the file changes.
+    @Test func readsTheAccountAgainOnceTheConfigChanges() throws {
+        let claude = ConfigFolder(provider: .claude, url: try folder(".claude-swap"), isDefault: false)
+        try signInClaude(claude.url.appending(path: ".claude.json"), uuid: "a")
+        #expect(claude.claudeAccount(home: home)?.accountUuid == "a")
+        #expect(claude.claudeAccount(home: home)?.accountUuid == "a")
+        try signInClaude(claude.url.appending(path: ".claude.json"), uuid: "b")
+        #expect(claude.claudeAccount(home: home)?.accountUuid == "b")
     }
 
     @Test func findsCodexHomesByTheirFiles() throws {

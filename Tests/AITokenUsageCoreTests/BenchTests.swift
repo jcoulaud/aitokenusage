@@ -4,9 +4,9 @@ import Testing
 @testable import AITokenUsageCore
 
 /// Measures a refresh against fake CLIs: three Claude folders, two of them
-/// signed in to one account, with a large `.claude.json` each; a Codex
-/// folder; and an `agy` slower than the others. Run with `make bench`; it
-/// prints the median of several reads.
+/// signed in to one account, with a large `.claude.json` each, which the
+/// fake `claude` touches as it starts; a Codex folder; and an `agy` slower
+/// than the others. Run with `make bench`; it prints the median of several reads.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["AITU_BENCH"] == "1"), .serialized)
 final class BenchTests {
     let home: URL
@@ -35,6 +35,8 @@ final class BenchTests {
             "claude",
             """
             echo claude >> "$HOME/spawns"
+            dir="${CLAUDE_CONFIG_DIR:-$HOME}"
+            [ "$dir" = "$HOME" ] && touch "$HOME/.claude.json" || touch "$dir/.claude.json"
             sleep 0.3
             read init; read usage
             echo '\(ClaudeProbeTests.usageLine)'
@@ -89,6 +91,10 @@ final class BenchTests {
         return text.split(separator: "\n").map(String.init)
     }
 
+    private static func milliseconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
+    }
+
     private static func median(_ values: [Double]) -> Double {
         values.sorted()[values.count / 2]
     }
@@ -96,15 +102,20 @@ final class BenchTests {
     @Test func refresh() async throws {
         let reader = reader()
         var wall: [Double] = []
+        var firstClaude: [Double] = []
         var cpu: [Double] = []
         var counts: [[String: Int]] = []
         for _ in 0..<Self.reads {
             let clock = ContinuousClock.now
             let cpuStart = Self.cpuMilliseconds()
-            let snapshot = await reader.read()
+            let shown = Shown()
+            let snapshot = await reader.read { accounts, stale in
+                if accounts.contains(where: { $0.provider == .claude && stale[$0.id] == nil }) { await shown.mark(ContinuousClock.now - clock) }
+            }
             let elapsed = ContinuousClock.now - clock
             cpu.append(Self.cpuMilliseconds() - cpuStart)
-            wall.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+            wall.append(Self.milliseconds(elapsed))
+            firstClaude.append(Self.milliseconds(await shown.first ?? elapsed))
             #expect(snapshot.accounts.count == 4)
             counts.append(spawns().reduce(into: [:]) { $0[$1, default: 0] += 1 })
         }
@@ -112,10 +123,17 @@ final class BenchTests {
         let lines = [
             "reads: \(Self.reads), .claude.json: \(Self.configBytes >> 20) MB each",
             "wall ms per read (median): \(Int(Self.median(wall)))",
+            "ms until Claude shows (median): \(Int(Self.median(firstClaude)))",
             "app CPU ms per read (median): \(Int(Self.median(cpu)))",
             "spawns on the first read: \(counts.first?.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") ?? "")",
             "spawns on a later read: \(steady.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))",
         ]
         print(lines.map { "BENCH \($0)" }.joined(separator: "\n"))
     }
+}
+
+/// When a read first showed a fresh Claude account.
+private actor Shown {
+    var first: Duration?
+    func mark(_ elapsed: Duration) { first = first ?? elapsed }
 }

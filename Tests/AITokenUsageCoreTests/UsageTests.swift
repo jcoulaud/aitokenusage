@@ -246,6 +246,19 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect([1, 2, 3, 5, 100, 5000].map { policy.interval(lastActivity: nil, failedRefreshes: $0, now: now) } == [60, 120, 240, 900, 900, 900])
         #expect(policy.interval(lastActivity: now, failedRefreshes: 3, now: now) == policy.activeInterval)
     }
+
+    @Test func readsEachToolAtItsOwnPace() {
+        let policy = RefreshPolicy()
+        let active = policy.next(lastRead: now, lastActivity: now, failedRefreshes: 0, reset: nil, now: now)
+        let idle = policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: nil, now: now)
+        #expect(active == now.addingTimeInterval(policy.activeInterval))
+        #expect(idle == now.addingTimeInterval(policy.idleInterval))
+        // A reset brings the read forward.
+        #expect(policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: now.addingTimeInterval(60), now: now) == now.addingTimeInterval(75))
+        #expect(policy.due([.claude: active, .codex: idle], at: active) == [.claude])
+        // Reads due within a minute of each other share a refresh.
+        #expect(policy.due([.claude: active, .codex: active.addingTimeInterval(50)], at: active) == [.claude, .codex])
+    }
 }
 
 @Suite struct ServiceStatusTests {

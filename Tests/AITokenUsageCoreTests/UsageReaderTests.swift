@@ -44,14 +44,17 @@ import Testing
             """)
     }
 
-    /// A fake `agy` that prints `version`, and writes the arguments it was asked its report with.
-    private func installAgy(version: String) throws {
+    /// A fake `agy` that prints `version`, and writes the arguments it was
+    /// asked its report with; it logs each version check, and waits `delay`
+    /// seconds before its report.
+    private func installAgy(version: String, delay: Double = 0) throws {
         let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
         try installScript(
             "agy",
             """
-            [ "$1" = "--version" ] && { echo "agy \(version)"; exit 0; }
+            [ "$1" = "--version" ] && { echo version >> "$HOME/checks"; echo "agy \(version)"; exit 0; }
             echo "$*" > "$HOME/asked"
+            sleep \(delay)
             printf '%s' '\(report)'
             """)
     }
@@ -170,11 +173,69 @@ import Testing
         #expect(snapshot.tools.first?.state == .failing("it ended without an answer"))
     }
 
+    @Test func startsClaudeOnceForTwoFoldersOfOneAccount() async throws {
+        try installClaude()
+        let reader = reader()
+        let snapshot = await reader.read()
+        let copy = home.appending(path: ".claude-copy", directoryHint: .isDirectory)
+        #expect(FileManager.default.fileExists(atPath: home.appending(path: ".claude/asked").path))
+        #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "asked").path))
+        // The folder not asked shows the account it shares.
+        #expect(snapshot.accountByFolder[copy]?.id == "claude:user:org")
+
+        try Data().write(to: home.appending(path: ".claude/fail"))
+        let next = await reader.read()
+        #expect(FileManager.default.fileExists(atPath: copy.appending(path: "asked").path))
+        #expect(next.stale.isEmpty)
+    }
+
+    @Test func checksTheAntigravityVersionOncePerInstall() async throws {
+        try installAgy(version: "1.5.22")
+        let reader = reader()
+        _ = await reader.read()
+        _ = await reader.read()
+        let checks = { (try? String(contentsOf: self.home.appending(path: "checks"), encoding: .utf8)) ?? "" }
+        #expect(checks() == "version\n")
+        // An update replaces the file.
+        try installAgy(version: "1.5.23")
+        let snapshot = await reader.read()
+        #expect(checks() == "version\nversion\n")
+        #expect(snapshot.tools.last?.state == .ready(accounts: 1, problem: nil))
+    }
+
+    @Test func showsAFastToolBeforeASlowOneAnswers() async throws {
+        try installClaude()
+        try installAgy(version: "1.5.22", delay: 2)
+        let seen = Seen()
+        let snapshot = await reader().read { accounts, _ in await seen.add(accounts.map(\.provider)) }
+        #expect(await seen.lists.first == [.claude])
+        #expect(snapshot.accounts.map(\.provider) == [.claude, .antigravity])
+    }
+
+    @Test func readsOnlyTheToolsAskedAndKeepsTheOthers() async throws {
+        try installClaude()
+        try installAgy(version: "1.5.22")
+        let reader = reader()
+        _ = await reader.read()
+        try FileManager.default.removeItem(at: home.appending(path: ".claude/asked"))
+        let snapshot = await reader.read(only: [.antigravity])
+        #expect(!FileManager.default.fileExists(atPath: home.appending(path: ".claude/asked").path))
+        #expect(snapshot.accounts.map(\.provider) == [.claude, .antigravity])
+        #expect(snapshot.stale.isEmpty)
+        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
+    }
+
     @Test func reportsTheAntigravityAppWithoutItsCLI() async throws {
         try FileManager.default.createDirectory(at: home.appending(path: ".gemini/antigravity"), withIntermediateDirectories: true)
         let snapshot = await reader().read()
         #expect(snapshot.tools.last?.state == .missingCLI)
     }
+}
+
+/// The lists of providers a read's progress gave, in order.
+private actor Seen {
+    var lists: [[Provider]] = []
+    func add(_ list: [Provider]) { lists.append(list) }
 }
 
 /// How a refresh merges its results with the last readings.

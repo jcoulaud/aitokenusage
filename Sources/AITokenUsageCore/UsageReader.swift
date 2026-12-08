@@ -24,21 +24,48 @@ package actor UsageReader {
 
     private var context: ProbeContext
     private var lastReading: [URL: AccountUsage] = [:]
+    /// What each folder's last probe returned, which a read of other providers keeps.
+    private var lastResults: Results = [:]
 
     package init(context: ProbeContext) {
         self.context = context
     }
 
-    /// Probes at once every config folder of the providers that are not
-    /// `off`, except the folders whose path is in `hidden`.
-    package func read(off: Set<Provider> = [], hidden: Set<String> = []) async -> UsageSnapshot {
+    /// Probes every config folder of the providers that are not `off`,
+    /// except the folders whose path is in `hidden`. With `only`, it probes
+    /// the folders of those providers and the folders never read, and the
+    /// others keep what their last probe returned. `progress` gets the
+    /// accounts and stale reasons as each probe ends, so a fast CLI shows
+    /// before a slow one answers.
+    package func read(
+        off: Set<Provider> = [], hidden: Set<String> = [], only: Set<Provider>? = nil,
+        progress: (@Sendable ([AccountUsage], [AccountUsage.ID: String]) async -> Void)? = nil
+    ) async -> UsageSnapshot {
         context = context.rescanned()
         let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
+        let probed = readFolders.filter { only?.contains($0.provider) ?? true || lastResults[$0.url] == nil }
+        let kept = lastResults.filter { url, _ in readFolders.contains { $0.url == url } && !probed.contains { $0.url == url } }
+        let accountID = { [context] (folder: ConfigFolder) in folder.accountID(home: context.home) }
+        let last = lastReading
         try? context.prepare()
-        let results = await probeAll(readFolders)
-        let merged = Self.merge(folders: readFolders, results: results, last: lastReading) { [context] in $0.accountID(home: context.home) }
-        lastReading = merged.readings
+        let fresh = await probeAll(probed) { done in
+            guard let progress else { return }
+            // A folder still probing shows its last reading meanwhile.
+            let pending = probed.filter { done[$0.url] == nil }.compactMap { folder in
+                last[folder.url].map { (folder.url, Result<AccountUsage, any Error>.success($0)) }
+            }
+            let merged = Self.merge(
+                folders: readFolders, results: kept.merging(pending) { $1 }.merging(done) { $1 }, last: last, accountID: accountID)
+            await progress(merged.accounts, merged.stale)
+        }
+        let results = kept.merging(fresh) { $1 }
+        let merged = Self.merge(folders: readFolders, results: results, last: last, accountID: accountID)
+        // A read stopped for a newer one keeps nothing of its own.
+        if !Task.isCancelled {
+            lastReading = merged.readings
+            lastResults = results
+        }
         let tools = Provider.allCases.map { provider in
             let own = readFolders.filter { $0.provider == provider }
             return off.contains(provider)
@@ -54,19 +81,50 @@ package actor UsageReader {
             readFolders: readFolders, accountByFolder: merged.readings)
     }
 
-    private func probeAll(_ folders: [ConfigFolder]) async -> Results {
-        await withTaskGroup(of: (URL, Result<AccountUsage, any Error>).self) { [context] group in
-            for folder in folders {
-                group.addTask {
-                    do {
-                        return (folder.url, .success(try await Self.probe(folder, in: context)))
-                    } catch {
-                        return (folder.url, .failure(error))
-                    }
-                }
+    /// Probes `folders` at once, each Claude account once: folders signed in
+    /// to one account take the first one's result, and the next one is
+    /// probed only when that fails. `each` gets the results so far as each
+    /// account's probe ends.
+    private func probeAll(_ folders: [ConfigFolder], each: (Results) async -> Void) async -> Results {
+        var groups: [[ConfigFolder]] = []
+        var groupOfAccount: [AccountUsage.ID: Int] = [:]
+        for folder in folders {
+            let id = folder.accountID(home: context.home)
+            if let id, let index = groupOfAccount[id] {
+                groups[index].append(folder)
+            } else {
+                if let id { groupOfAccount[id] = groups.count }
+                groups.append([folder])
             }
-            return await group.reduce(into: Results()) { $0[$1.0] = $1.1 }
         }
+        return await withTaskGroup(of: Results.self) { [context] group in
+            for siblings in groups {
+                group.addTask { await Self.probe(siblings, in: context) }
+            }
+            var results = Results()
+            for await done in group {
+                results.merge(done) { $1 }
+                await each(results)
+            }
+            return results
+        }
+    }
+
+    /// The first of `siblings` to answer gives its result to every one of
+    /// them that has none; each one that failed before it keeps its failure.
+    private static func probe(_ siblings: [ConfigFolder], in context: ProbeContext) async -> Results {
+        var results = Results()
+        for folder in siblings {
+            do {
+                let usage = try await probe(folder, in: context)
+                for sibling in siblings where results[sibling.url] == nil { results[sibling.url] = .success(usage) }
+                return results
+            } catch {
+                results[folder.url] = .failure(error)
+                if Task.isCancelled { return results }
+            }
+        }
+        return results
     }
 
     /// What a refresh shows.

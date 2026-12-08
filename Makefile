@@ -10,7 +10,7 @@ live-test:
 	AITU_LIVE=1 swift test --filter LiveTests
 
 bench:
-	AITU_BENCH=1 swift test --filter BenchTests 2>&1 | grep BENCH
+	bash -o pipefail -c 'AITU_BENCH=1 swift test --filter BenchTests | grep BENCH'
 
 app:
 	scripts/bundle.sh release

@@ -6,16 +6,16 @@ import Foundation
 /// CLI is in use without reading a log.
 @MainActor
 final class ActivityMonitor {
-    private let onActivity: @MainActor () -> Void
+    private let onActivity: @MainActor (Provider) -> Void
     private var stream: FSEventStreamRef?
     private var folders: [ConfigFolder] = []
-    /// The session log folders, with a trailing slash.
-    private var logPrefixes: [String] = []
+    /// The session log folders, with a trailing slash, and their tools.
+    private var logPrefixes: [(path: String, provider: Provider)] = []
     /// How often events come at most, in seconds: the app only needs to know the CLIs are busy.
     private static let latency: CFTimeInterval = 5
 
     /// The monitor must outlive its stream: the app keeps it for its lifetime.
-    init(onActivity: @escaping @MainActor () -> Void) {
+    init(onActivity: @escaping @MainActor (Provider) -> Void) {
         self.onActivity = onActivity
     }
 
@@ -27,7 +27,7 @@ final class ActivityMonitor {
         stop()
         self.folders = folders
         let watched = folders.filter { $0.activityURL != nil }
-        logPrefixes = watched.compactMap { $0.activityURL?.resolvingSymlinksInPath().path }.map { $0 + "/" }
+        logPrefixes = watched.compactMap { folder in folder.activityURL.map { ($0.resolvingSymlinksInPath().path + "/", folder.provider) } }
         let paths = watched.map { $0.url.resolvingSymlinksInPath().path }
         guard !paths.isEmpty else { return }
 
@@ -39,10 +39,11 @@ final class ActivityMonitor {
             // FSEvents can fold many changes into one event on a parent folder, flagged to rescan it.
             let rescans = (0..<count).map { eventFlags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
             MainActor.assumeIsolated {
-                let touchesLogs = zip(paths, rescans).contains { path, rescan in
-                    monitor.logPrefixes.contains { (path + "/").hasPrefix($0) || (rescan && $0.hasPrefix(path + "/")) }
-                }
-                if touchesLogs { monitor.onActivity() }
+                let active = Set(
+                    zip(paths, rescans).flatMap { path, rescan in
+                        monitor.logPrefixes.filter { (path + "/").hasPrefix($0.path) || (rescan && $0.path.hasPrefix(path + "/")) }.map(\.provider)
+                    })
+                active.forEach(monitor.onActivity)
             }
         }
         guard

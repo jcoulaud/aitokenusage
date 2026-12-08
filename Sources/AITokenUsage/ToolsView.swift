@@ -60,7 +60,6 @@ struct ToolsView: View {
             } else {
                 model.preferences.hiddenFolderPaths.insert(folder.url.path)
             }
-            model.refreshNow()
         }
     }
 
@@ -69,7 +68,6 @@ struct ToolsView: View {
             !model.preferences.offTools.contains(provider)
         } set: { isOn in
             if isOn { model.preferences.offTools.remove(provider) } else { model.preferences.offTools.insert(provider) }
-            model.refreshNow()
         }
     }
 }

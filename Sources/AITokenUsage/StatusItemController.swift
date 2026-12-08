@@ -16,6 +16,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let popoverScreen = PopoverScreen()
     /// Draws the item again when a limit resets, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
+    /// What the item shows now, so a change elsewhere in the model draws nothing.
+    private var drawn: Drawn?
+
+    private struct Drawn: Equatable {
+        let lines: [String]
+        let rings: [Double]
+        let hasOutage: Bool
+        let needsAttention: Bool
+        let summary: String
+    }
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel, updates: SPUStandardUpdaterController) {
@@ -72,18 +82,24 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func draw() {
         guard let button = statusItem.button else { return }
-        let gauges = model.menuBarGauges
+        let now = Date.now
+        let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
-        button.image = MenuBarIcon.image(
-            lines: shown.map { percentShown.text($0.percent) },
-            rings: gauges.first?.account.rings(at: .now, shown: percentShown) ?? (0, 0), hasOutage: !model.visibleOutages.isEmpty,
-            needsAttention: !model.toolsNeedingAttention.isEmpty)
-        let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)
-        button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
-        button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
+        let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
+        let state = Drawn(
+            lines: shown.map { percentShown.text($0.percent) }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
+            needsAttention: !model.toolsNeedingAttention.isEmpty,
+            summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
+        if state != drawn {
+            drawn = state
+            button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
+            button.toolTip = state.summary.isEmpty ? "AI Token Usage" : state.summary
+            button.setAccessibilityLabel(state.summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(state.summary)")
+        }
         resetRedraw?.cancel()
-        guard let reset = model.accounts.nextReset(after: .now) else { return }
+        resetRedraw = nil
+        guard let reset = model.accounts.nextReset(after: now) else { return }
         resetRedraw = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow) + 1))
             guard !Task.isCancelled else { return }

@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The menu bar never shows it, but its shortcuts work in the settings
-    /// window: Close, Quit, and the text editing keys.
+    /// window: Close and Quit.
     private static func mainMenu() -> NSMenu {
         let menu = { (title: String, items: [NSMenuItem]) in
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -41,15 +41,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.items = [
             menu("AI Token Usage", [NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q")]),
             menu("File", [NSMenuItem(title: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")]),
-            menu(
-                "Edit",
-                [
-                    NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
-                    NSMenuItem(title: "Cut", action: #selector(NSText.cut), keyEquivalent: "x"),
-                    NSMenuItem(title: "Copy", action: #selector(NSText.copy), keyEquivalent: "c"),
-                    NSMenuItem(title: "Paste", action: #selector(NSText.paste), keyEquivalent: "v"),
-                    NSMenuItem(title: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a"),
-                ]),
         ]
         return main
     }

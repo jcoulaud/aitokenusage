@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A config folder of a provider's CLI: the default `~/.claude` or
 /// `~/.codex`, or another account's folder beside it, such as
@@ -92,29 +93,64 @@ package struct ConfigFolder: Hashable, Sendable {
     /// such as MCP server settings, is never kept.
     func claudeAccount(home: URL) -> ClaudeConfig.Account? {
         let file = isDefault ? home.appending(path: ".claude.json") : url.appending(path: ".claude.json")
-        guard let data = Self.readRegularFile(file) else { return nil }
-        return (try? JSONDecoder().decode(ClaudeConfig.self, from: data))?.oauthAccount
+        guard let config = Self.openRegularFile(file) else { return nil }
+        if let cached = Self.decodedAccounts.withLock({ $0[file.path] }), cached.signature == config.signature { return cached.account }
+        let data = try? config.handle.read(upToCount: Self.maxConfigBytes)
+        let account = data.flatMap { try? JSONDecoder().decode(ClaudeConfig.self, from: $0) }?.oauthAccount
+        Self.decodedAccounts.withLock { $0[file.path] = (config.signature, account) }
+        return account
     }
+
+    /// The account each `.claude.json` names, by path, until the file
+    /// changes: the file can reach tens of megabytes, and every read asks
+    /// for its account several times.
+    private static let decodedAccounts = OSAllocatedUnfairLock<[String: (signature: FileSignature, account: ClaudeConfig.Account?)]>(
+        initialState: [:])
 
     /// The largest `.claude.json` read; its project history makes it grow.
     static let maxConfigBytes = 32 << 20
 
-    /// The contents of `file`, or of the file a link such as a dotfiles
-    /// one points at, when it is a regular file of at most `maxConfigBytes`.
-    /// A pipe or a device is never read, so nothing can block the read.
-    static func readRegularFile(_ file: URL) -> Data? {
+    /// `file`, or the file a link such as a dotfiles one points at, opened
+    /// when it is a regular file of at most `maxConfigBytes`. A pipe or a
+    /// device is never opened for reading, so nothing can block the read.
+    static func openRegularFile(_ file: URL) -> (handle: FileHandle, signature: FileSignature)? {
         let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= off_t(maxConfigBytes) else { return nil }
-        return try? handle.read(upToCount: maxConfigBytes)
+        return (handle, FileSignature(info))
+    }
+}
+
+/// What tells a file changed without reading it: which file it is, its size
+/// and when it was last written.
+struct FileSignature: Hashable, Sendable {
+    let device: Int64
+    let inode: UInt64
+    let size: Int64
+    let modified: Int
+    let modifiedNanoseconds: Int
+
+    init(_ info: stat) {
+        device = Int64(info.st_dev)
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        modified = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+    }
+
+    /// The signature of the file at `url`, following links; nil when there is none.
+    init?(of url: URL) {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        self.init(info)
     }
 }
 
 /// The part of Claude Code's `.claude.json` the app reads.
 struct ClaudeConfig: Decodable {
-    struct Account: Decodable {
+    struct Account: Decodable, Sendable {
         let accountUuid: String
         /// The plan's limits belong to the organization: one login can use a
         /// personal plan in one folder and a team plan in another.

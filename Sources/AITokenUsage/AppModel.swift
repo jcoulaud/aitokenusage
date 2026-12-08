@@ -1,5 +1,6 @@
 import AITokenUsageCore
 import AppKit
+import Network
 import Observation
 
 /// The app's state: the accounts, the outages, and when to refresh.
@@ -25,10 +26,18 @@ final class AppModel {
     @ObservationIgnored private let reader: UsageReader
     @ObservationIgnored private let policy = RefreshPolicy()
     @ObservationIgnored private var activity: ActivityMonitor?
-    @ObservationIgnored private var lastActivity: Date?
-    @ObservationIgnored private var failedRefreshes = 0
-    @ObservationIgnored private var nextRefresh = Date.distantFuture
+    @ObservationIgnored private var lastRead: [Provider: Date] = [:]
+    @ObservationIgnored private var lastActivity: [Provider: Date] = [:]
+    @ObservationIgnored private var failedRefreshes: [Provider: Int] = [:]
+    /// When each tool not turned off is due for its next read.
+    @ObservationIgnored private var nextRead: [Provider: Date] = [:]
     @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    /// Scheduled reads wait while the Mac is offline or its displays sleep:
+    /// a CLI cannot reach its server, or nobody looks at the limits.
+    @ObservationIgnored private var isOffline = false
+    @ObservationIgnored private var screensAsleep = false
+    @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var statusPolling: Task<Void, Never>?
     @ObservationIgnored private let statusSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -40,10 +49,10 @@ final class AppModel {
 
     /// How long after a wake the network gets to come back before a refresh.
     private static let wakeDelay: TimeInterval = 10
+    /// How long after the network comes back to read what waited for it.
+    private static let onlineDelay: TimeInterval = 3
     /// How old a reading must be for the popover to refresh it on opening.
     private static let popoverRefreshAge: TimeInterval = 60
-    /// How long after a reset to refresh, so the CLI reports the new window.
-    private static let resetDelay: TimeInterval = 15
     private static let statusPollInterval = Duration.seconds(5 * 60)
 
     init(reader: UsageReader, preferences: Preferences) {
@@ -52,17 +61,36 @@ final class AppModel {
     }
 
     func start() {
-        activity = ActivityMonitor { [weak self] in self?.activityDetected() }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.schedule(at: .now.addingTimeInterval(Self.wakeDelay)) }
+        activity = ActivityMonitor { [weak self] in self?.activityDetected($0) }
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.timer?.cancel() }
         }
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readAll(at: .now.addingTimeInterval(Self.wakeDelay)) }
+        }
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensAsleep = true }
+        }
+        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.screensAsleep = false
+                self?.scheduleNext()
+            }
+        }
+        // The system's own view of the network: no request leaves the Mac.
+        network.pathUpdateHandler = { [weak self] path in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let wasOffline = self.isOffline
+                self.isOffline = path.status != .satisfied
+                if wasOffline, !self.isOffline { self.schedule(at: .now.addingTimeInterval(Self.onlineDelay)) }
+            }
+        }
+        network.start(queue: .main)
         refreshNow()
+        followReadSettings()
         followOutageBadge()
-    }
-
-    /// The accounts' fullest windows in menu bar order.
-    var menuBarGauges: [AccountGauge] {
-        accounts.gauges(at: .now, pinned: preferences.pinnedAccountID)
     }
 
     /// The tools that need a step from the person, such as signing in.
@@ -78,68 +106,111 @@ final class AppModel {
     func hide(_ account: AccountUsage) {
         preferences.hiddenFolderPaths.formUnion(folders.filter { accountByFolder[$0.url]?.id == account.id }.map(\.url.path))
         accounts.removeAll { $0.id == account.id }
-        refreshNow()
     }
 
+    /// Reads every tool, as the Refresh button asks.
     func refreshNow() {
+        read(only: nil)
+    }
+
+    /// Reads, when the popover opens, the tools read longer than `popoverRefreshAge` ago.
+    func refreshIfOld() {
+        let old = Set(Provider.allCases.filter { lastRead[$0].map { $0.timeIntervalSinceNow < -Self.popoverRefreshAge } ?? true })
+        if !old.isEmpty { read(only: old) }
+    }
+
+    private func read(only providers: Set<Provider>?) {
         guard !isRefreshing else { return }
         isRefreshing = true
-        nextRefresh = .distantFuture
         timer?.cancel()
-        Task { await refresh() }
+        reading = Task { await refresh(only: providers) }
     }
 
-    /// Refreshes when the popover opens on a reading older than `popoverRefreshAge`.
-    func refreshIfOld() {
-        if let lastRefresh, lastRefresh.timeIntervalSinceNow > -Self.popoverRefreshAge { return }
-        refreshNow()
+    /// A tool or folder switched on or off: stops a read of the old set,
+    /// whose accounts and alerts must not show, and reads the new one.
+    private func followReadSettings() {
+        withObservationTracking {
+            _ = (preferences.offTools, preferences.hiddenFolderPaths)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.reading?.cancel()
+                self.isRefreshing = false
+                self.refreshNow()
+                self.followReadSettings()
+            }
+        }
     }
 
-    /// Reads every tool not turned off and every folder not hidden. A tool
-    /// or folder switched during the read reads again, so its accounts and
-    /// alerts never show from the old set.
-    private func refresh() async {
-        var off: Set<Provider>
-        var hidden: Set<String>
-        var snapshot: UsageSnapshot
-        repeat {
-            off = preferences.offTools
-            hidden = preferences.hiddenFolderPaths
-            snapshot = await reader.read(off: off, hidden: hidden)
-        } while (off, hidden) != (preferences.offTools, preferences.hiddenFolderPaths)
+    /// Reads the tools of `providers`, all when nil, and shows each
+    /// account as soon as its CLI answers.
+    private func refresh(only providers: Set<Provider>?) async {
         let previous = accounts
-        accounts = snapshot.accounts
-        stale = snapshot.stale
+        let snapshot = await reader.read(off: preferences.offTools, hidden: preferences.hiddenFolderPaths, only: providers) { [weak self] accounts, stale in
+            guard !Task.isCancelled else { return }
+            await self?.show(accounts, stale: stale)
+        }
+        guard !Task.isCancelled else { return }
+        show(snapshot.accounts, stale: snapshot.stale)
         tools = snapshot.tools
         folders = snapshot.folders
         accountByFolder = snapshot.accountByFolder
         otherTools = snapshot.otherTools
-        failedRefreshes = tools.contains(where: \.hasFailure) || !stale.isEmpty ? failedRefreshes + 1 : 0
         let now = Date.now
+        for provider in providers ?? Set(Provider.allCases) {
+            lastRead[provider] = now
+            let failed = tools.contains { $0.provider == provider && $0.hasFailure } || accounts.contains { $0.provider == provider && stale[$0.id] != nil }
+            failedRefreshes[provider] = failed ? failedRefreshes[provider, default: 0] + 1 : 0
+        }
         lastRefresh = now
         isRefreshing = false
         activity?.watch(snapshot.readFolders)
-        var next = now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
-        if let reset = accounts.nextReset(after: now) { next = min(next, reset.addingTimeInterval(Self.resetDelay)) }
-        schedule(at: next)
+        nextRead = [:]
+        for provider in Provider.allCases where !preferences.offTools.contains(provider) {
+            nextRead[provider] = policy.next(
+                lastRead: lastRead[provider] ?? now, lastActivity: lastActivity[provider], failedRefreshes: failedRefreshes[provider, default: 0],
+                reset: accounts.filter { $0.provider == provider }.nextReset(after: now), now: now)
+        }
+        scheduleNext()
         await sendAlerts(previous: previous)
     }
 
+    private func show(_ accounts: [AccountUsage], stale: [AccountUsage.ID: String]) {
+        self.accounts = accounts
+        self.stale = stale
+    }
+
+    /// Waits for the soonest tool due.
+    private func scheduleNext() {
+        if let soonest = nextRead.values.min() { schedule(at: soonest) }
+    }
+
+    /// Reads every tool at `date`, as after a wake.
+    private func readAll(at date: Date) {
+        for provider in nextRead.keys { nextRead[provider] = date }
+        schedule(at: date)
+    }
+
     private func schedule(at date: Date) {
-        nextRefresh = date
         timer?.cancel()
         timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
-            guard !Task.isCancelled else { return }
-            self?.refreshNow()
+            guard !Task.isCancelled, let self else { return }
+            // Offline or with the displays asleep, the read waits for the network or a wake.
+            guard !self.isOffline, !self.screensAsleep else { return }
+            let due = self.policy.due(self.nextRead, at: .now)
+            if due.isEmpty { self.scheduleNext() } else { self.read(only: due) }
         }
     }
 
-    /// A CLI wrote a session log: refresh at the active pace from now on.
-    private func activityDetected() {
-        lastActivity = .now
-        let soonest = max((lastRefresh ?? .distantPast).addingTimeInterval(policy.activeInterval), .now)
-        if soonest < nextRefresh { schedule(at: soonest) }
+    /// A CLI wrote a session log: read its tool at the active pace from now on.
+    private func activityDetected(_ provider: Provider) {
+        lastActivity[provider] = .now
+        guard let due = nextRead[provider] else { return }
+        let soonest = max((lastRead[provider] ?? .distantPast).addingTimeInterval(policy.activeInterval), .now)
+        guard soonest < due else { return }
+        nextRead[provider] = soonest
+        if !isRefreshing { scheduleNext() }
     }
 
     /// Posts the alerts the person wants, each once. `previous` is the

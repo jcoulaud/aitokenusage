@@ -13,7 +13,7 @@ line under Unreleased. -->
   Settings › Tools to show it again.
 - An account the app could not refresh tells why and how old its numbers
   are, such as "Last read 2 h ago: it did not answer in time".
-- ⌘W closes the Settings window, and ⌘C, ⌘V and ⌘A work in its fields.
+- ⌘W closes the Settings window, and ⌘Q quits the app from it.
 - The menu bar drops a limit to 0% the moment it resets, even when the next
   refresh fails.
 - The popover fits the screen it opens on when you use more than one display.
@@ -24,6 +24,16 @@ line under Unreleased. -->
 - An account near its limit moves to the top of the popover, as one about to
   run out does.
 - Turning a tool back on shows its outage at once.
+- Each account shows as soon as its tool answers: a slow tool no longer
+  holds back the others.
+- While you use Claude Code or Codex, only that tool refreshes every 2
+  minutes. The others keep their 15-minute pace.
+- Refreshes start fewer CLIs: once per Claude account even when two config
+  folders share it, and the Antigravity version check runs only after an
+  update. A large `.claude.json` is read once per change.
+- The app waits while your Mac is offline or its displays sleep, and
+  refreshes when the network or the displays come back.
+- Turning a tool or a folder off stops its refresh at once.
 
 ## 0.1.2 - 2026-12-08
 
