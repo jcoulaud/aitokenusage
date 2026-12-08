@@ -4,18 +4,46 @@ How changes reach users. Three things ship, each on its own:
 
 | What | Ships when | How |
 | --- | --- | --- |
-| The app | You run `make release VERSION=<version>` and approve | GitHub Actions builds, signs, notarizes and publishes |
+| The app | You run `make release VERSION=<version>` | GitHub Actions builds, signs, notarizes and publishes |
 | The Homebrew cask | The same workflow | It points `jcoulaud/homebrew-tap` at the new version |
-| The website | A merge to `main` that changes `website/` | Cloudflare builds and deploys it |
+| The website | A merge to `main` that changes `website/` or `CHANGELOG.md` | Cloudflare builds and deploys it |
 
 Merging app code releases nothing. Users get new app code only from a release.
 
-## Every pull request that changes the app
+## The changelog
 
-Add a line under `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) for
-anything people will notice: what changed for them, in plain words. Those
-lines become the release notes, on GitHub and in the update. Internal changes
-(tests, refactors, CI) need none.
+[CHANGELOG.md](../CHANGELOG.md) is public. Each release's section shows up in
+three places: aitokenusage.app/changelog, the GitHub release notes, and the
+update prompt in the app. So it is written for people who use the app, not
+for us.
+
+**When to add a line.** In the pull request that makes the change, under
+`## Unreleased`, whenever someone using the app could notice it:
+
+- something new it does, or a new setting,
+- something that works differently, looks different or moved,
+- a bug fix someone could have run into,
+- something removed, or a new requirement (macOS version, CLI version).
+
+**When not to.** Changes nobody using the app can see: refactors, tests, CI,
+the release scripts, the README or docs, and the website.
+
+**How to write it.** One line per change, starting with `- `. Say what
+changed for the person, in plain words, in the present tense. No pull
+request numbers, file names or internal terms. If a line wraps, indent the
+next line by two spaces.
+
+```md
+## Unreleased
+
+- Alerts can now warn you an hour before a weekly limit resets.
+- The popover no longer jumps when an account finishes refreshing.
+```
+
+`make release` refuses to start while Unreleased is empty, and moves its
+lines under the new version. Fix a typo in an older section any time: the
+website picks it up on the next deploy, but GitHub and the app keep the text
+they shipped with.
 
 ## Every pull request
 
@@ -42,10 +70,8 @@ the current one, and CHANGELOG.md has lines under Unreleased. Then it:
 3. opens the pull request "Release 0.1.3", waits for CI, and merges it,
 4. tags the merge commit `v0.1.3` and pushes the tag.
 
-The tag starts the **Release** workflow. **Approve it**: the job waits on the
-`release` environment (GitHub emails you, and the run page shows a Review
-button), and only then receives the signing secrets. About 15 minutes later
-it has:
+The tag starts the **Release** workflow right away; follow it under Actions ›
+Release. About 15 minutes later it has:
 
 - checked that the tag matches `Info.plist` and is a commit on `main`,
 - built the app for Apple silicon and Intel and signed it,
@@ -56,16 +82,15 @@ it has:
   section as its notes (also shown in the app's update prompt),
 - updated the Homebrew cask to the new version and checksum.
 
+The release PR also updates CHANGELOG.md, so the website's changelog page
+redeploys with the new version.
+
 Then check the release page, and Settings › About › Check for Updates in the
 installed app.
 
 The workflow refuses to publish a version that is already released, or a
 `CFBundleVersion` that is not above the last release's, so a mistake fails
 before anything ships.
-
-Approve only a run you started. A tag run uses the workflow file of the tagged
-commit, so approving one you did not expect could hand the signing secrets to
-code that never went through `main`.
 
 If `make release` stops after opening the pull request (CI failed, or you
 interrupted it), fix it on that branch and merge the pull request, then tag
@@ -111,14 +136,17 @@ fix a bad release, ship a new version.
 ## Secrets
 
 The workflow reads these from the `release` environment (GitHub › Settings ›
-Environments › release). Two settings protect them; keep both if the
-environment is ever recreated:
+Environments › release). Keep its one rule if the environment is ever
+recreated:
 
-- **Required reviewers**: `jcoulaud`. No job gets the secrets before you
-  approve it.
 - **Deployment branches and tags**: selected, the branch `main` and the tag
   pattern `v*`. A run from any other ref cannot use the environment, and the
   workflow also checks that a tag is a commit on `main`.
+
+There is no approval step: running `make release` is the decision. That is
+safe because only people with write access can push tags, and you are the
+only one. Before giving anyone write access, add Required reviewers to the
+environment, because a tag run uses the workflow file of the tagged commit.
 
 | Secret | What it is | Where it comes from |
 | --- | --- | --- |

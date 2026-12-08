@@ -4,13 +4,16 @@ import { repo } from "../links";
 
 interface Props {
   title?: string;
+  description?: string;
   // Pages that should stay out of search results, such as the 404 page.
   noindex?: boolean;
 }
 
-const { title = "AI Token Usage | Claude Code and Codex limits on your Mac", noindex = false } = Astro.props;
-const description =
-  "Check your Claude Code, Codex and Antigravity rate limits from the Mac menu bar. See how much you've used and when each limit resets.";
+const {
+  title = "AI Token Usage | Claude Code and Codex limits on your Mac",
+  description = "Check your Claude Code, Codex and Antigravity rate limits from the Mac menu bar. See how much you've used and when each limit resets.",
+  noindex = false,
+} = Astro.props;
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL("/og.png", Astro.site).href;
 const imageAlt = "Claude Code and Codex limits, right in your menu bar. The AI Token Usage popover lists session and weekly limits for each account.";

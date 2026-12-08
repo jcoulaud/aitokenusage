@@ -1,0 +1,52 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Logo from "../components/Logo.astro";
+import Footer from "../components/Footer.astro";
+import { releases } from "../changelog";
+
+const day = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+---
+
+<Layout title="Changelog | AI Token Usage" description="What changed in each version of AI Token Usage, the Mac menu bar app for Claude Code, Codex and Antigravity limits.">
+  <main class="px-5 pt-8 pb-20 sm:px-8 sm:pb-28">
+    <div class="mx-auto max-w-[720px]">
+      <a href="/" class="inline-flex items-center gap-2.5 font-semibold"><Logo class="size-6" />AI Token Usage</a>
+      <h1 class="mt-14 font-serif text-4xl leading-[1.06] font-semibold tracking-tight md:text-6xl">Changelog</h1>
+      <p class="mt-4 text-lg text-ink-soft">What changed in each version. The app offers each update itself.</p>
+
+      <ol class="mt-12">
+        {releases.map((release) => (
+          <li id={`v${release.version}`} class="grid gap-3 border-t border-ink/15 py-8 sm:grid-cols-[180px_1fr] sm:gap-8">
+            <div>
+              <h2 class="font-serif text-2xl font-semibold">{release.version}</h2>
+              {release.date && <time datetime={release.date} class="text-sm text-ink-faint">{day.format(new Date(release.date))}</time>}
+            </div>
+            <ul class="changes">
+              {release.changes.map((change) => <li set:html={change} />)}
+            </ul>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </main>
+  <Footer />
+</Layout>
+
+<style>
+  .changes {
+    display: grid;
+    gap: 0.75rem;
+    list-style: disc;
+    padding-left: 1.25rem;
+    line-height: 1.6;
+  }
+  .changes li::marker {
+    color: var(--color-coral-deep);
+  }
+  .changes :global(code) {
+    font-size: 0.9em;
+    background: var(--color-blush);
+    border-radius: 0.375rem;
+    padding: 0.1em 0.35em;
+  }
+</style>

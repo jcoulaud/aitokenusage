@@ -75,5 +75,5 @@ if ! git show "$merged:$plist" | grep -q "<string>$version</string>"; then
 fi
 git tag "$tag" "$merged"
 git push --quiet origin "$tag"
-echo "Pushed $tag. Approve the Release run when GitHub asks:"
+echo "Pushed $tag. The release takes about 15 minutes:"
 echo "  https://github.com/jcoulaud/aitokenusage/actions/workflows/release.yml"
