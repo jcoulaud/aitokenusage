@@ -1,0 +1,93 @@
+name: Release
+
+# Builds, signs, notarizes and publishes the version in Resources/Info.plist,
+# then points the Homebrew cask at it. Started by hand from main; see docs/RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release and update Homebrew (off = dry run)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 60
+    # Holds the secrets, and waits for approval before the job starts.
+    environment: release
+    env:
+      SIGN_IDENTITY: "Developer ID Application: Julien Coulaud (46DR2RY722)"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up a keychain for this run
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/release.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          printf '%s' "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$KEYCHAIN" \
+            -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" >/dev/null
+          xcrun notarytool store-credentials aitokenusage --keychain "$KEYCHAIN" \
+            --apple-id "$APPLE_ID" --team-id 46DR2RY722 --password "$APPLE_APP_PASSWORD"
+
+      - name: Resolve packages and import the Sparkle key
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          swift package resolve
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          .build/artifacts/sparkle/Sparkle/bin/generate_keys -f "$RUNNER_TEMP/sparkle.key"
+          rm "$RUNNER_TEMP/sparkle.key"
+
+      - name: Build, notarize and publish
+        env:
+          NOTARY_KEYCHAIN: ${{ env.KEYCHAIN }}
+          PUBLISH: ${{ inputs.publish && '1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh
+
+      - name: Update the Homebrew cask
+        if: inputs.publish
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          printf '%s\n' "$TAP_DEPLOY_KEY" > "$RUNNER_TEMP/tap_key"
+          chmod 600 "$RUNNER_TEMP/tap_key"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          TAP_URL=git@github.com:jcoulaud/homebrew-tap.git \
+            scripts/bump-cask.sh "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+
+      - name: Keep the build for a dry run
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: .build/release-assets/
+          retention-days: 7
+
+      - name: Remove the keychain
+        if: always()
+        run: '[ -z "$KEYCHAIN" ] || security delete-keychain "$KEYCHAIN" || true'

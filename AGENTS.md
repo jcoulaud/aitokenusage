@@ -6,7 +6,7 @@ A macOS menu bar app, all Swift, built with Swift Package Manager (no Xcode proj
 
 - `make build`, `make test`, `make lint` are the checks. Run them before each commit.
 - `make run` builds the debug bundle and opens it. Notifications and login items need the bundle, so test those through it, not `swift run`.
-- `make release` builds the signed, notarized DMG and the appcast; see Releasing in README.md.
+- Releases run in the Release workflow; `make release` is the same from a Mac. docs/RELEASING.md has the process, secrets and website deploys.
 - `make live-test` reads the real accounts on this Mac; it starts the CLIs but sends no prompt.
 - `website/` is the aitokenusage.app landing page, a static Astro and Tailwind site built with Bun: `bun run dev` and `bun run check` there. Its rules are the app's: no analytics, no third-party requests, and copy that matches what the app does.
 
