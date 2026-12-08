@@ -46,7 +46,12 @@ package actor UsageReader {
         context = context.rescanned()
         let folders = ConfigFolder.all(in: context.home, off: off, added: added)
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
-        let previous = lastResults.filter { url, _ in readFolders.contains { $0.url == url } }
+        // A folder signed in to another account since its last read counts as never read.
+        let previous = lastResults.filter { url, result in
+            guard let folder = readFolders.first(where: { $0.url == url }) else { return false }
+            guard case .success(let usage) = result, let current = folder.accountID(home: context.home) else { return true }
+            return usage.id == current
+        }
         let probed = readFolders.filter { only?.contains($0.provider) ?? true || previous[$0.url] == nil }
         let last = lastReading
         let snapshot = { [context] (results: Results, withTools: Bool) in

@@ -64,8 +64,8 @@ package struct UsageAlert: Hashable, Sendable {
     /// How long before its reset a weekly limit must run out for the pace alert.
     static let fastPaceLead: TimeInterval = 24 * 3600
 
-    /// Weekly limits of the plan that run out more than `fastPaceLead`
-    /// before they reset at the pace they had when read, while there is
+    /// Weekly limits, the plan's or a model's, that run out `fastPaceLead`
+    /// or more before they reset at the pace they had when read, while there is
     /// still time to slow down.
     package static func fastPace(for accounts: [AccountUsage], at now: Date) -> [UsageAlert] {
         alerts(for: accounts) { account, window in

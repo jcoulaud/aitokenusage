@@ -208,11 +208,12 @@ private final class SpawnedProcess: @unchecked Sendable {
             receive(nil)
         }
         // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
-        output.setEventHandler { if Self.drain(fd, into: receive, once: true) { end() } }
+        output.setEventHandler { if Self.drain(fd, into: receive, chunks: 1) { end() } }
         exited.setEventHandler {
             // A stop meanwhile may have closed the descriptor.
             guard !output.isCancelled else { return }
-            _ = Self.drain(fd, into: receive, once: false)
+            // Bounded: a process the CLI left behind may keep writing.
+            _ = Self.drain(fd, into: receive, chunks: CLIProcess.maxOutputBytes / Self.chunkSize + 1)
             end()
         }
         output.setCancelHandler { close(fd) }
@@ -226,15 +227,19 @@ private final class SpawnedProcess: @unchecked Sendable {
         exited.resume()
     }
 
-    /// Reads what `fd` holds now into `receive`, or one chunk of it when
-    /// `once`; true once it is closed or failed.
-    private static func drain(_ fd: Int32, into receive: (Data?) -> Void, once: Bool) -> Bool {
-        var buffer = [UInt8](repeating: 0, count: 1 << 16)
+    private static let chunkSize = 1 << 16
+
+    /// Reads what `fd` holds now into `receive`, at most `chunks` chunks of
+    /// it; true once it is closed or failed.
+    private static func drain(_ fd: Int32, into receive: (Data?) -> Void, chunks: Int) -> Bool {
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var left = chunks
         while true {
             let count = read(fd, &buffer, buffer.count)
             if count > 0 {
                 receive(Data(buffer[..<count]))
-                if once { return false }
+                left -= 1
+                if left == 0 { return false }
             } else if count < 0, errno == EINTR {
                 continue
             } else {

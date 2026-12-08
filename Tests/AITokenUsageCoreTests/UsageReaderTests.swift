@@ -249,6 +249,20 @@ import Testing
         #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
     }
 
+    /// A folder signed in to another account since is read again with any tool.
+    @Test func readsAFolderAgainOnceItsAccountChanged() async throws {
+        try installClaude()
+        try installAgy(version: "1.5.22")
+        let reader = reader()
+        _ = await reader.read()
+        let other = Data(#"{"oauthAccount":{"accountUuid":"other","emailAddress":"other@example.com"}}"#.utf8)
+        try other.write(to: home.appending(path: ".claude-copy/.claude.json"))
+        try? FileManager.default.removeItem(at: home.appending(path: ".claude-copy/asked"))
+        let snapshot = await reader.read(only: [.antigravity])
+        #expect(FileManager.default.fileExists(atPath: home.appending(path: ".claude-copy/asked").path))
+        #expect(snapshot.accounts.filter { $0.provider == .claude }.count == 2)
+    }
+
     @Test func reportsTheAntigravityAppWithoutItsCLI() async throws {
         try FileManager.default.createDirectory(at: home.appending(path: ".gemini/antigravity"), withIntermediateDirectories: true)
         let snapshot = await reader().read()

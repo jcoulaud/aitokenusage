@@ -204,7 +204,7 @@ private struct ToolsPane: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(shortPath).font(.system(size: 12))
-                            Text("Not found, or no account signed in").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("Not read: missing, signed out, or its tool is off").font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
                         Button("Remove \(shortPath)", systemImage: "minus.circle") { model.remove(addedPath: path) }
