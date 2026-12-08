@@ -138,6 +138,8 @@ private final class SpawnedProcess: @unchecked Sendable {
     static let running = OSAllocatedUnfairLock<[pid_t: SpawnedProcess]>(initialState: [:])
     /// How long a stopped group gets to end before it is killed.
     static let stopGrace: TimeInterval = 2
+    /// The one queue every CLI's output and exit arrive on.
+    private static let queue = DispatchQueue(label: "app.aitokenusage.cli-output")
 
     private let input: FileHandle
     private let pid: pid_t
@@ -192,10 +194,9 @@ private final class SpawnedProcess: @unchecked Sendable {
         _ = fcntl(stdout[0], F_SETFL, O_NONBLOCK)
         self.pid = pid
         self.input = FileHandle(fileDescriptor: stdin[1], closeOnDealloc: true)
-        let queue = DispatchQueue(label: "app.aitokenusage.cli-output")
         let fd = stdout[0]
-        let output = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-        let exited = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+        let output = DispatchSource.makeReadSource(fileDescriptor: fd, queue: Self.queue)
+        let exited = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: Self.queue)
         self.output = output
         self.exited = exited
         Self.running.withLock { $0[self.pid] = self }
@@ -206,9 +207,13 @@ private final class SpawnedProcess: @unchecked Sendable {
             exited.cancel()
             receive(nil)
         }
-        output.setEventHandler { if Self.drain(fd, into: receive) { end() } }
+        // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
+        output.setEventHandler { if Self.drain(fd, into: receive, chunks: 1) { end() } }
         exited.setEventHandler {
-            _ = Self.drain(fd, into: receive)
+            // A stop meanwhile may have closed the descriptor.
+            guard !output.isCancelled else { return }
+            // Bounded: a process the CLI left behind may keep writing.
+            _ = Self.drain(fd, into: receive, chunks: CLIProcess.maxOutputBytes / Self.chunkSize + 1)
             end()
         }
         output.setCancelHandler { close(fd) }
@@ -222,13 +227,19 @@ private final class SpawnedProcess: @unchecked Sendable {
         exited.resume()
     }
 
-    /// Reads what `fd` holds now into `receive`; true once it is closed or failed.
-    private static func drain(_ fd: Int32, into receive: (Data?) -> Void) -> Bool {
-        var buffer = [UInt8](repeating: 0, count: 1 << 16)
+    private static let chunkSize = 1 << 16
+
+    /// Reads what `fd` holds now into `receive`, at most `chunks` chunks of
+    /// it; true once it is closed or failed.
+    private static func drain(_ fd: Int32, into receive: (Data?) -> Void, chunks: Int) -> Bool {
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var left = chunks
         while true {
             let count = read(fd, &buffer, buffer.count)
             if count > 0 {
                 receive(Data(buffer[..<count]))
+                left -= 1
+                if left == 0 { return false }
             } else if count < 0, errno == EINTR {
                 continue
             } else {
@@ -246,24 +257,26 @@ private final class SpawnedProcess: @unchecked Sendable {
                 return !wasStopped
             })
         else { return }
-        output.cancel()
         exited.cancel()
+        output.cancel()
         try? input.close()
         kill(-pid, SIGTERM)
-        let pid = pid
-        DispatchQueue.global(qos: .utility).async {
-            var status: Int32 = 0
-            let deadline = Date.now.addingTimeInterval(Self.stopGrace)
-            var reaped = false
-            while Date.now < deadline {
-                if !reaped, waitpid(pid, &status, WNOHANG) != 0 { reaped = true }
-                // The group outlives its leader while a child, such as a language server, runs.
-                if reaped, kill(-pid, 0) != 0 { break }
-                usleep(50_000)
-            }
-            kill(-pid, SIGKILL)
+        Self.reap(pid, deadline: .now() + Self.stopGrace, reaped: false)
+    }
+
+    /// Looks every 50 ms whether the stopped group ended, holding no thread
+    /// in between, and kills what is left at `deadline`.
+    private static func reap(_ pid: pid_t, deadline: DispatchTime, reaped: Bool) {
+        var status: Int32 = 0
+        let reaped = reaped || waitpid(pid, &status, WNOHANG) != 0
+        // The group outlives its leader while a child, such as a language server, runs.
+        let groupEnded = reaped && kill(-pid, 0) != 0
+        guard !groupEnded, DispatchTime.now() < deadline else {
+            if !groupEnded { kill(-pid, SIGKILL) }
             if !reaped { waitpid(pid, &status, 0) }
-            _ = Self.running.withLock { $0.removeValue(forKey: pid) }
+            _ = running.withLock { $0.removeValue(forKey: pid) }
+            return
         }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(50)) { reap(pid, deadline: deadline, reaped: reaped) }
     }
 }

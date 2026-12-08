@@ -38,13 +38,16 @@ import Testing
     }
 
     /// The limits and the extra usage share read from a reply with `extra`.
-    private func read(extra: String) throws -> (limits: [String], extra: Double?) {
+    private func read(extra: String) throws -> (limits: [String], extra: Double?, text: String?) {
         let line =
             #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"#
             + #"{"limits":[{"kind":"weekly_all","group":"weekly","percent":100}],"# + extra + "}}}}"
         let usage = try #require(try answer(line))
         let account = try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
-        return (account.windows.map { "\($0.label) \(Int($0.usedPercent))" }, account.extraUsagePercent)
+        return (
+            account.windows.map { "\($0.label) \(Int($0.usedPercent))" }, account.extraUsage?.percent,
+            account.extraUsage?.text(locale: Locale(identifier: "en_US"))
+        )
     }
 
     /// Extra usage is a share of a budget, never a limit of its own.
@@ -53,8 +56,23 @@ import Testing
         let spend = try read(extra: #""spend":{"enabled":true,"used":\#(money(1000)),"limit":\#(money(4000))}"#)
         #expect(spend.limits == ["Week 100"])
         #expect(spend.extra == 25)
-        #expect(try read(extra: #""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#).extra == 75)
+        #expect(spend.text == "Extra usage: €10.00 of €40.00 this month")
+        let credits = try read(extra: #""extra_usage":{"is_enabled":true,"used_credits":30,"monthly_limit":40}"#)
+        #expect(credits.extra == 75)
+        #expect(credits.text == "Extra usage: 75% of this month's budget spent")
         #expect(try read(extra: #""spend":{"enabled":false,"used":\#(money(0)),"limit":\#(money(4250))}"#).extra == nil)
+    }
+
+    @Test func tellsExtraUsageInACurrencyWithoutMinorUnits() throws {
+        let yen = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"JPY","exponent":0}"# }
+        let spend = try read(extra: #""spend":{"enabled":true,"used":\#(yen(1500)),"limit":\#(yen(6000))}"#)
+        #expect(spend.text == "Extra usage: ¥1,500 of ¥6,000 this month")
+    }
+
+    @Test func tellsOnlyTheShareOfAnOddAmount() throws {
+        let odd = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"","exponent":-2}"# }
+        let spend = try read(extra: #""spend":{"enabled":true,"used":\#(odd(10)),"limit":\#(odd(40))}"#)
+        #expect(spend.text == "Extra usage: 25% of this month's budget spent")
     }
 
     @Test func keepsTheLimitsWhenExtraUsageChangesShape() throws {

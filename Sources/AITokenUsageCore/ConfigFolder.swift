@@ -1,15 +1,18 @@
 import Foundation
+import os
 
 /// A config folder of a provider's CLI: the default `~/.claude` or
-/// `~/.codex`, or another account's folder beside it, such as
-/// `~/.claude-work` or `~/.codex_personal`.
+/// `~/.codex`, another account's folder beside it, such as
+/// `~/.claude-work` or `~/.codex_personal`, or a folder the person added.
 package struct ConfigFolder: Hashable, Sendable {
     package let provider: Provider
     package let url: URL
     let isDefault: Bool
+    /// True for a folder the person added, which can be anywhere.
+    package var isAdded = false
 
-    /// "~/.codex_personal": every config folder is in the home folder.
-    package var shortPath: String { "~/\(url.lastPathComponent)" }
+    /// "~/.codex_personal", or "~/.config/codex" for a folder the person added.
+    package var shortPath: String { isAdded ? (url.path as NSString).abbreviatingWithTildeInPath : "~/\(url.lastPathComponent)" }
 
     /// "Codex" for the default folder, "Codex · personal" for `~/.codex_personal`.
     package var displayName: String {
@@ -22,8 +25,12 @@ package struct ConfigFolder: Hashable, Sendable {
         isDefault ? provider.displayName : String(suffix)
     }
 
+    /// "personal" for `~/.codex_personal`; the whole name of an added folder without the prefix.
     private var suffix: Substring {
-        url.lastPathComponent.dropFirst(provider.folderPrefix?.count ?? 0).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        let name = url.lastPathComponent
+        guard let prefix = provider.folderPrefix, name.hasPrefix(prefix) else { return Substring(name) }
+        let rest = name.dropFirst(prefix.count).drop { $0 == "-" || $0 == "_" || $0 == "." }
+        return rest.isEmpty ? Substring(name) : rest
     }
 
     /// The folder the CLI writes session logs to while it works, which the
@@ -56,6 +63,38 @@ package struct ConfigFolder: Hashable, Sendable {
                 else { return nil }
                 return seen.insert(folder.url.resolvingSymlinksInPath().path).inserted ? folder : nil
             }
+    }
+
+    /// The signed-in folders of the providers not `off`: the ones `all`
+    /// finds, then the `added` ones, each real folder once.
+    static func all(in home: URL, off: Set<Provider>, added: [URL]) -> [ConfigFolder] {
+        let found = Provider.allCases.filter { !off.contains($0) }.flatMap { all($0, in: home) }
+        var seen = Set(found.map { $0.url.resolvingSymlinksInPath().path })
+        let extra = added.compactMap { Self.added($0, home: home) }.filter {
+            !off.contains($0.provider) && seen.insert($0.url.resolvingSymlinksInPath().path).inserted
+        }
+        return found + extra
+    }
+
+    /// The folder at `url`, added by the person, as the config folder of the
+    /// CLI signed in there: Claude Code's when it holds a signed-in
+    /// `.claude.json`, else Codex's when it holds `auth.json` or
+    /// `config.toml`. Nil for any other folder.
+    /// The home folder is never one: it holds the default `.claude.json`.
+    package static func added(_ url: URL, home: URL) -> ConfigFolder? {
+        var isDirectory: ObjCBool = false
+        guard url.resolvingSymlinksInPath().path != home.resolvingSymlinksInPath().path,
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else { return nil }
+        return [Provider.claude, .codex].lazy.map { ConfigFolder(provider: $0, url: url, isDefault: false, isAdded: true) }.first { $0.isSignedIn(home: home) }
+    }
+
+    /// The config folder at `url` the person picked: one the app finds in
+    /// the home folder, whatever is turned off, else the folder as `added`.
+    package static func picked(_ url: URL, home: URL) -> ConfigFolder? {
+        let path = url.resolvingSymlinksInPath().path
+        let found = Provider.allCases.filter(\.hasConfigFolders).flatMap { all($0, in: home) }
+        return found.first { $0.url.resolvingSymlinksInPath().path == path } ?? added(url, home: home)
     }
 
     /// True for the name of another account's folder: the prefix and a suffix
@@ -92,29 +131,64 @@ package struct ConfigFolder: Hashable, Sendable {
     /// such as MCP server settings, is never kept.
     func claudeAccount(home: URL) -> ClaudeConfig.Account? {
         let file = isDefault ? home.appending(path: ".claude.json") : url.appending(path: ".claude.json")
-        guard let data = Self.readRegularFile(file) else { return nil }
-        return (try? JSONDecoder().decode(ClaudeConfig.self, from: data))?.oauthAccount
+        guard let config = Self.openRegularFile(file) else { return nil }
+        if let cached = Self.decodedAccounts.withLock({ $0[file.path] }), cached.signature == config.signature { return cached.account }
+        let data = try? config.handle.read(upToCount: Self.maxConfigBytes)
+        let account = data.flatMap { try? JSONDecoder().decode(ClaudeConfig.self, from: $0) }?.oauthAccount
+        Self.decodedAccounts.withLock { $0[file.path] = (config.signature, account) }
+        return account
     }
+
+    /// The account each `.claude.json` names, by path, until the file
+    /// changes: the file can reach tens of megabytes, and every read asks
+    /// for its account several times.
+    private static let decodedAccounts = OSAllocatedUnfairLock<[String: (signature: FileSignature, account: ClaudeConfig.Account?)]>(
+        initialState: [:])
 
     /// The largest `.claude.json` read; its project history makes it grow.
     static let maxConfigBytes = 32 << 20
 
-    /// The contents of `file`, or of the file a link such as a dotfiles
-    /// one points at, when it is a regular file of at most `maxConfigBytes`.
-    /// A pipe or a device is never read, so nothing can block the read.
-    static func readRegularFile(_ file: URL) -> Data? {
+    /// `file`, or the file a link such as a dotfiles one points at, opened
+    /// when it is a regular file of at most `maxConfigBytes`. A pipe or a
+    /// device is never opened for reading, so nothing can block the read.
+    static func openRegularFile(_ file: URL) -> (handle: FileHandle, signature: FileSignature)? {
         let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= off_t(maxConfigBytes) else { return nil }
-        return try? handle.read(upToCount: maxConfigBytes)
+        return (handle, FileSignature(info))
+    }
+}
+
+/// What tells a file changed without reading it: which file it is, its size
+/// and when it was last written.
+struct FileSignature: Hashable, Sendable {
+    let device: Int64
+    let inode: UInt64
+    let size: Int64
+    let modified: Int
+    let modifiedNanoseconds: Int
+
+    init(_ info: stat) {
+        device = Int64(info.st_dev)
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        modified = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+    }
+
+    /// The signature of the file at `url`, following links; nil when there is none.
+    init?(of url: URL) {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        self.init(info)
     }
 }
 
 /// The part of Claude Code's `.claude.json` the app reads.
 struct ClaudeConfig: Decodable {
-    struct Account: Decodable {
+    struct Account: Decodable, Sendable {
         let accountUuid: String
         /// The plan's limits belong to the organization: one login can use a
         /// personal plan in one folder and a team plan in another.

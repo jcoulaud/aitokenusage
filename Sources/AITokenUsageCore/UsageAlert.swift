@@ -61,6 +61,23 @@ package struct UsageAlert: Hashable, Sendable {
         }
     }
 
+    /// How long before its reset a weekly limit must run out for the pace alert.
+    static let fastPaceLead: TimeInterval = 24 * 3600
+
+    /// Weekly limits, the plan's or a model's, that run out `fastPaceLead`
+    /// or more before they reset at the pace they had when read, while there is
+    /// still time to slow down.
+    package static func fastPace(for accounts: [AccountUsage], at now: Date) -> [UsageAlert] {
+        alerts(for: accounts) { account, window in
+            guard window.kind == .weekly, let resetsAt = window.resetsAt,
+                let runsOutAt = window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt, resetsAt.timeIntervalSince(runsOutAt) >= fastPaceLead
+            else { return nil }
+            return UsageAlert(
+                id: id(account, window, kind: "pace"), title: "\(account.folderName): the \(window.phrase) is running out early",
+                body: "At this pace it runs out \(relative(runsOutAt, to: now)), and resets \(relative(resetsAt, to: now)).", expiresAt: resetsAt)
+        }
+    }
+
     private static func alerts(for accounts: [AccountUsage], _ make: (AccountUsage, UsageWindow) -> UsageAlert?) -> [UsageAlert] {
         accounts.flatMap { account in account.windows.compactMap { make(account, $0) } }
     }

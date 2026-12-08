@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Reads Google Antigravity's limits from `agy usage --json`, the usage
 /// report of its CLI, which runs no model.
@@ -11,18 +12,26 @@ enum AntigravityProbe {
     /// It starts a language server first, so it answers slower than the others.
     static let reportTimeout = Duration.seconds(60)
 
+    /// The `agy` files whose version has the usage report, by path, until
+    /// the file changes: an update replaces it.
+    private static let checkedBinaries = OSAllocatedUnfairLock<[String: FileSignature]>(initialState: [:])
+
     static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
         var command = try context.command(for: folder, arguments: ["--version"], extraEnvironment: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"], input: [])
         // An expired login makes `agy` open a browser to sign in. A launcher
         // that fails stops that: the app never starts a sign-in.
         let launchers = try makeLaunchers(in: context.workingDirectory.deletingLastPathComponent())
-        defer { try? FileManager.default.removeItem(at: launchers) }
         command.environment["BROWSER"] = launchers.appending(path: "open").path
         command.environment["PATH"] = ([launchers] + context.searchPath).map(\.path).joined(separator: ":")
         command.closesInput = true
         // The version read is the version asked, even if the link moves on.
         command.executable = command.executable.resolvingSymlinksInPath()
-        try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
+        let binary = command.executable.path
+        let signature = FileSignature(of: command.executable)
+        if signature == nil || checkedBinaries.withLock({ $0[binary] }) != signature {
+            try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
+            checkedBinaries.withLock { $0[binary] = signature }
+        }
         command.arguments = arguments
         let output = try await CLIProcess.output(of: command, timeout: reportTimeout)
         return try accountUsage(output, folder: folder, checkedAt: .now)
@@ -76,17 +85,23 @@ enum AntigravityProbe {
         group.replacing(/(?i)\s+models$/, with: "")
     }
 
-    /// A new private folder in `parent` with an `open` that only fails.
-    private static func makeLaunchers(in parent: URL) throws -> URL {
-        var template = Array(parent.appending(path: "launchers.XXXXXX").path.utf8CString)
-        guard let path = template.withUnsafeMutableBufferPointer({ buffer in mkdtemp(buffer.baseAddress).map { String(cString: $0) } }) else {
+    static let launcher = Data("#!/bin/sh\nexit 1\n".utf8)
+
+    /// The private folder in `parent` with an `open` that only fails, made
+    /// once and again whenever the system emptied its temporary folder.
+    static func makeLaunchers(in parent: URL) throws -> URL {
+        let folder = parent.appending(path: "launchers", directoryHint: .isDirectory)
+        let open = folder.appending(path: "open")
+        if FileManager.default.isExecutableFile(atPath: open.path), FileManager.default.contents(atPath: open.path) == launcher { return folder }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let partial = folder.appending(path: "open.\(UUID().uuidString)")
+        try launcher.write(to: partial)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: partial.path)
+        // A rename over the old file, so a probe running meanwhile always finds one.
+        guard rename(partial.path, open.path) == 0 else {
+            try? FileManager.default.removeItem(at: partial)
             throw CLIError.launchFailed(errno)
         }
-        let folder = URL(filePath: path, directoryHint: .isDirectory)
-        let partial = folder.appending(path: "open.partial")
-        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: partial)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: partial.path)
-        try FileManager.default.moveItem(at: partial, to: folder.appending(path: "open"))
         return folder
     }
 

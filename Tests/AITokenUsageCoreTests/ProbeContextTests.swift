@@ -45,4 +45,23 @@ import Testing
         #expect(index("/opt/homebrew/bin") < index("/Users/me/.asdf/shims"))
         #expect(path.suffix(2) == ["/usr/bin", "/bin"])
     }
+
+    @Test func searchesPackageManagerAndNixFolders() {
+        let path = ProbeContext.defaultSearchPath(home: Self.home).map(\.path)
+        let index = { (folder: String) in path.firstIndex(of: folder) ?? .max }
+        #expect(index("/Users/me/Library/pnpm") < index("/opt/homebrew/bin"))
+        #expect(index("/Users/me/.nix-profile/bin") < index("/Users/me/.nodenv/shims"))
+        #expect(path.contains("/opt/local/bin"))
+        #expect(path.contains("/run/current-system/sw/bin"))
+    }
+
+    @Test func rescansTheSearchPathOnlyWhenAskedTo() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        var context = ProbeContext(home: home, searchPath: [], workingDirectory: home, userName: "me", appVersion: "test")
+        try FileManager.default.createDirectory(at: home.appending(path: ".nvm/versions/node/v24.1.0/bin"), withIntermediateDirectories: true)
+        #expect(context.rescanned().searchPath.isEmpty)
+        context.rescansSearchPath = true
+        #expect(context.rescanned().searchPath.contains { $0.path.hasSuffix("v24.1.0/bin") })
+    }
 }

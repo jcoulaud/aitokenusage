@@ -33,22 +33,27 @@ struct ToolsView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(folder.shortPath).font(.system(size: 12))
-                    if let email = model.accountByFolder[folder.url]?.name {
+                    if let email = model.accountByFolder[folder.url]?.shownName(hidingEmail: model.preferences.hidesEmails) {
                         Text(email).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)
+                if folder.isAdded {
+                    Button("Remove \(folder.shortPath)", systemImage: "minus.circle") { model.remove(addedPath: folder.url.path) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Stop reading this folder")
+                }
                 Toggle(folder.shortPath, isOn: isShown(folder)).labelsHidden().toggleStyle(.switch).controlSize(.mini)
             }
             .padding(.leading, 28)
         }
     }
 
-    /// The provider's folders when it has more than one or a hidden one, else none.
+    /// The provider's folders when it has more than one, a hidden one or an added one, else none.
     private func switchedFolders(_ provider: Provider) -> [ConfigFolder] {
         let folders = model.folders.filter { $0.provider == provider }
         let hidden = model.preferences.hiddenFolderPaths
-        return folders.count > 1 || folders.contains { hidden.contains($0.url.path) } ? folders : []
+        return folders.count > 1 || folders.contains { hidden.contains($0.url.path) || $0.isAdded } ? folders : []
     }
 
     private func isShown(_ folder: ConfigFolder) -> Binding<Bool> {
@@ -60,7 +65,6 @@ struct ToolsView: View {
             } else {
                 model.preferences.hiddenFolderPaths.insert(folder.url.path)
             }
-            model.refreshNow()
         }
     }
 
@@ -69,7 +73,6 @@ struct ToolsView: View {
             !model.preferences.offTools.contains(provider)
         } set: { isOn in
             if isOn { model.preferences.offTools.remove(provider) } else { model.preferences.offTools.insert(provider) }
-            model.refreshNow()
         }
     }
 }
@@ -77,20 +80,28 @@ struct ToolsView: View {
 private struct ActionButton: View {
     let action: ToolAction
     let model: AppModel
-    @State private var copied = false
+    /// When the command was copied, until the button reads Copy again.
+    @State private var copiedAt: Date?
 
     var body: some View {
-        Button(copied ? "Copied" : action.title) {
+        Button {
             switch action {
             case .copy(let text):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
-                copied = true
+                copiedAt = .now
             case .open(let url): NSWorkspace.shared.open(url)
             case .retry: model.refreshNow()
             }
+        } label: {
+            if case .copy = action, copiedAt != nil { Label("Copied", systemImage: "checkmark") } else { Text(action.title) }
         }
         .controlSize(.small)
         .help(action.help)
+        // The button reads Copy again, for the next time.
+        .task(id: copiedAt) {
+            guard copiedAt != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            copiedAt = nil
+        }
     }
 }

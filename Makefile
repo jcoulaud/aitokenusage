@@ -1,4 +1,4 @@
-.PHONY: build test live-test app release run format lint clean
+.PHONY: build test live-test bench app release run format lint clean
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 live-test:
 	AITU_LIVE=1 swift test --filter LiveTests
+
+bench:
+	bash -o pipefail -c 'AITU_BENCH=1 swift test --filter BenchTests | grep BENCH'
 
 app:
 	scripts/bundle.sh release

@@ -172,6 +172,24 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(UsageAlert.reset(previous: before, fresh: [], at: now, percent: 80).isEmpty)
     }
 
+    @Test func warnsWhenAWeekRunsOutADayEarly() {
+        // 70% used 3.5 days into the week: it runs out at 5 days, 2 days before the reset.
+        let early = account("a", [(.weekly, 70, 3.5 * 86_400), (.session, 99, 3600)])
+        let alerts = UsageAlert.fastPace(for: [early], at: now)
+        #expect(alerts.map(\.title) == ["Claude Code · a: the week is running out early"])
+        #expect(alerts.first?.id.hasSuffix("|pace") == true)
+        // 55% runs out at 6.4 days, less than a day before the reset.
+        #expect(UsageAlert.fastPace(for: [account("a", [(.weekly, 55, 3.5 * 86_400)])], at: now).isEmpty)
+        // 50% after 3 days runs out a day early exactly.
+        #expect(UsageAlert.fastPace(for: [account("a", [(.weekly, 50, 4 * 86_400)])], at: now).count == 1)
+        // A model's own week counts too.
+        let gemini = AccountUsage(
+            provider: .antigravity, accountID: "g", name: "Antigravity", folderName: "Antigravity", plan: nil,
+            windows: [UsageWindow(id: "g", kind: .weekly, model: "Gemini", usedPercent: 70, resetsAt: now.addingTimeInterval(3.5 * 86_400))],
+            checkedAt: now)
+        #expect(UsageAlert.fastPace(for: [gemini], at: now).count == 1)
+    }
+
     @Test func namesAnAlertWithoutTrappingOnAFarReset() {
         let far = AccountUsage(
             provider: .claude, accountID: "a", name: "a", folderName: "a", plan: nil,
@@ -187,7 +205,9 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
     @Test func placesTheTickAtTheTimeGoneBy() throws {
         #expect(try #require(window(used: 10, hoursLeft: 4).pace(at: now)).elapsed == 0.2)
-        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600)).pace(at: now) == nil)
+        // A month an hour before its reset is almost gone; one with no reset time has no pace.
+        #expect(try #require(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600)).pace(at: now)).elapsed > 0.99)
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: nil).pace(at: now) == nil)
     }
 
     @Test func forecastsTheRunOutOnlyBeforeTheReset() {
@@ -200,10 +220,23 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(window(used: 42, hoursLeft: 3).pace(at: now)?.runsOutAt == nil)
     }
 
+    /// A monthly limit lasts the calendar month before its reset.
+    @Test(arguments: [("2026-03-01T00:00:00Z", 28.0), ("2026-02-01T00:00:00Z", 31.0), ("2026-05-01T00:00:00Z", 30.0), ("2026-04-01T12:00:00Z", 31.0)])
+    func measuresAMonthByTheCalendar(reset: String, days: Double) throws {
+        let resetsAt = try #require(ISO8601DateFormatter().date(from: reset))
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: resetsAt).duration == days * 86_400)
+        #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: nil).duration == nil)
+    }
+
     @Test func needsCareWhenALimitIsUsedUpOrRunsOut() {
-        #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now))
-        #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now))
-        #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now))
+        #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now, nearLimit: 100))
+        #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now, nearLimit: 100))
+        #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now, nearLimit: 100))
+    }
+
+    @Test func needsCareFromTheNearLimitPercent() {
+        #expect(account("a", [(.weekly, 85, 6 * 24 * 3600)]).needsCare(at: now, nearLimit: 80))
+        #expect(!account("a", [(.weekly, 85, 6 * 24 * 3600)]).needsCare(at: now, nearLimit: 90))
     }
 
     @Test func levelsAWindowByItsUseAndPace() {
@@ -241,6 +274,19 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect([1, 2, 3, 5, 100, 5000].map { policy.interval(lastActivity: nil, failedRefreshes: $0, now: now) } == [60, 120, 240, 900, 900, 900])
         #expect(policy.interval(lastActivity: now, failedRefreshes: 3, now: now) == policy.activeInterval)
     }
+
+    @Test func readsEachToolAtItsOwnPace() {
+        let policy = RefreshPolicy()
+        let active = policy.next(lastRead: now, lastActivity: now, failedRefreshes: 0, reset: nil, now: now)
+        let idle = policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: nil, now: now)
+        #expect(active == now.addingTimeInterval(policy.activeInterval))
+        #expect(idle == now.addingTimeInterval(policy.idleInterval))
+        // A reset brings the read forward.
+        #expect(policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: now.addingTimeInterval(60), now: now) == now.addingTimeInterval(75))
+        #expect(policy.due([.claude: active, .codex: idle], at: active) == [.claude])
+        // Reads due within a minute of each other share a refresh.
+        #expect(policy.due([.claude: active, .codex: active.addingTimeInterval(50)], at: active) == [.claude, .codex])
+    }
 }
 
 @Suite struct ServiceStatusTests {
@@ -272,11 +318,39 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 }
 
+@Suite struct SummaryTests {
+    @Test func copiesTheLimitsAsText() {
+        let summary = account("a", [(.session, 24, 3600), (.weekly, 86, nil)]).summary(at: now, shown: .used, hidingEmail: false)
+        let lines = summary.split(separator: "\n")
+        #expect(lines.first == "Claude Code · a · a@example.com (Max 5x)")
+        #expect(lines[1].hasPrefix("Session: 24% used, resets "))
+        #expect(lines[2] == "Week: 86% used")
+    }
+
+    @Test func hidesTheEmailWhenAsked() {
+        let account = account("a", [(.session, 24, 3600)])
+        #expect(account.shownName(hidingEmail: false) == "a@example.com")
+        #expect(account.shownName(hidingEmail: true) == "Claude Code · a")
+        #expect(account.nameWithTool(hidingEmail: false) == "a@example.com · Claude Code")
+        #expect(account.nameWithTool(hidingEmail: true) == "Claude Code · a")
+        #expect(account.summary(at: now, shown: .left, hidingEmail: true).hasPrefix("Claude Code · a (Max 5x)\nSession: 76% left"))
+    }
+}
+
 @Suite struct TimeTextTests {
+    @Test func countsDownToAReset() {
+        #expect(TimeText.countdown(now.addingTimeInterval(30), now: now) == "<1m")
+        #expect(TimeText.countdown(now.addingTimeInterval(18 * 60), now: now) == "18m")
+        #expect(TimeText.countdown(now.addingTimeInterval(2 * 3600 + 41 * 60), now: now) == "2h 41m")
+        #expect(TimeText.countdown(now.addingTimeInterval(3 * 86_400 + 4 * 3600 + 60), now: now) == "3d 4h")
+    }
+
     @Test func tellsHowLongAgo() {
         #expect(TimeText.ago(now.addingTimeInterval(-30), now: now) == "just now")
         #expect(TimeText.ago(now.addingTimeInterval(-4 * 60), now: now) == "4 min ago")
         #expect(TimeText.ago(now.addingTimeInterval(-2 * 3600), now: now) == "2 h ago")
+        #expect(TimeText.ago(now.addingTimeInterval(-47 * 3600), now: now) == "47 h ago")
+        #expect(TimeText.ago(now.addingTimeInterval(-3 * 86_400), now: now) == "3 days ago")
     }
 
     @Test func countsFreeResets() throws {

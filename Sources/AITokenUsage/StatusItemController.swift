@@ -13,13 +13,27 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private var settingsWindow: NSWindow?
     private let settingsRoute = SettingsRoute()
+    private let popoverScreen = PopoverScreen()
+    /// Draws the item again when a limit resets, even if no refresh follows.
+    private var resetRedraw: Task<Void, Never>?
+    /// What the item shows now, so a change elsewhere in the model draws nothing.
+    private var drawn: Drawn?
+
+    private struct Drawn: Equatable {
+        let lines: [String]
+        let rings: [Double]
+        let hasOutage: Bool
+        let needsAttention: Bool
+        let tint: NSColor?
+        let summary: String
+    }
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel, updates: SPUStandardUpdaterController) {
         self.model = model
         self.updates = updates
         super.init()
-        let content = NSHostingController(rootView: PopoverView(model: model) { [weak self] in self?.showSettings() })
+        let content = NSHostingController(rootView: PopoverView(model: model, screen: popoverScreen) { [weak self] in self?.showSettings() })
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
@@ -53,7 +67,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Registers the global shortcut, and again whenever the person changes it.
     private func followShortcut() {
         withObservationTracking {
-            let shortcut = model.preferences.shortcut
+            // While Settings records a new shortcut, pressing the old one must not open the popover.
+            let shortcut = model.recordsShortcut ? nil : model.preferences.shortcut
             model.unavailableShortcut = hotKey.register(shortcut) ? nil : shortcut
         } onChange: { [weak self] in
             Task { @MainActor in self?.followShortcut() }
@@ -69,23 +84,45 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func draw() {
         guard let button = statusItem.button else { return }
-        let gauges = model.menuBarGauges
+        let now = Date.now
+        let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
-        button.image = MenuBarIcon.image(
-            lines: shown.map { percentShown.text($0.percent) },
-            rings: gauges.first?.account.rings(at: .now, shown: percentShown) ?? (0, 0), hasOutage: !model.visibleOutages.isEmpty,
-            needsAttention: !model.toolsNeedingAttention.isEmpty)
-        let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)
-        button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
-        button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
+        let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
+        let state = Drawn(
+            lines: shown.map { percentShown.text($0.percent) }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
+            needsAttention: !model.toolsNeedingAttention.isEmpty, tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
+            summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
+        if state != drawn {
+            drawn = state
+            button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
+            button.contentTintColor = state.tint
+            button.toolTip = state.summary.isEmpty ? "AI Token Usage" : state.summary
+            button.setAccessibilityLabel(state.summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(state.summary)")
+        }
+        resetRedraw?.cancel()
+        resetRedraw = nil
+        guard let reset = model.accounts.nextReset(after: now) else { return }
+        resetRedraw = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow) + 1))
+            guard !Task.isCancelled else { return }
+            self?.draw()
+        }
+    }
+
+    /// Red once a limit `gauges` show is used up, orange near one, when the person wants the color.
+    private func tint(of gauges: [AccountGauge]) -> NSColor? {
+        guard model.preferences.tintsMenuBar, let fullest = gauges.map(\.percent).max() else { return nil }
+        if fullest >= 100 { return .systemRed }
+        return fullest >= Double(model.preferences.nearLimitPercent) ? .systemOrange : nil
     }
 
     /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
     private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
         let limits = gauges.map {
             let percent = Int(percentShown.value($0.percent).rounded())
-            return "\($0.account.name) on \($0.account.provider.displayName), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
+            let name = $0.account.nameWithTool(hidingEmail: model.preferences.hidesEmails)
+            return "\(name), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
         }
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
         let attention = model.toolsNeedingAttention.map(\.provider.displayName)
@@ -124,6 +161,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             return
         }
         if activating { NSApp.activate() }
+        if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -144,7 +182,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                     contentViewController: NSHostingController(rootView: SettingsView(model: model, updater: updates.updater, route: settingsRoute)))
                 window.title = "AI Token Usage Settings"
                 // The sidebar runs to the top, and the pane shows its own title.
-                window.styleMask = [.titled, .closable, .fullSizeContentView]
+                window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.isReleasedWhenClosed = false

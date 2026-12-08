@@ -1,6 +1,7 @@
 import AITokenUsageCore
 import AppKit
 import Sparkle
+import UserNotifications
 
 @main
 @MainActor
@@ -15,7 +16,7 @@ enum Main {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,7 +25,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let updates = SPUStandardUpdaterController(
             startingUpdater: Bundle.main.bundleIdentifier != nil, updaterDelegate: nil, userDriverDelegate: nil)
         statusItem = StatusItemController(model: model, updates: updates)
+        NSApp.mainMenu = Self.mainMenu()
+        // Notification Center needs an app bundle; a bare `swift run` has none.
+        if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
         model.start()
+    }
+
+    /// A click on an alert opens the popover with the limits it is about.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await MainActor.run { statusItem?.reopen() }
+    }
+
+    /// The menu bar never shows it, but its shortcuts work in the settings
+    /// window: Close and Quit.
+    private static func mainMenu() -> NSMenu {
+        let menu = { (title: String, items: [NSMenuItem]) in
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = NSMenu(title: title)
+            item.submenu?.items = items
+            return item
+        }
+        let main = NSMenu()
+        main.items = [
+            menu("AI Token Usage", [NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q")]),
+            menu("File", [NSMenuItem(title: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")]),
+        ]
+        return main
     }
 
     func applicationWillTerminate(_ notification: Notification) {

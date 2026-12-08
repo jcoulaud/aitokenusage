@@ -1,4 +1,5 @@
 import AITokenUsageCore
+import Carbon.HIToolbox
 import Foundation
 import Observation
 
@@ -27,6 +28,27 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the popover tells when a limit resets.
+enum ResetTimes: String, CaseIterable, Identifiable {
+    /// "23:59", "Thu 08:38".
+    case clock
+    /// "2h 41m", "3d 4h".
+    case countdown
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .clock: "Clock time"
+        case .countdown: "Countdown"
+        }
+    }
+
+    func text(_ date: Date, now: Date) -> String {
+        self == .clock ? TimeText.reset(date, now: now) : TimeText.countdown(date, now: now)
+    }
+}
+
 /// The person's choices, kept in the app's defaults.
 @MainActor
 @Observable
@@ -36,14 +58,29 @@ final class Preferences {
     var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
     var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
     var percentShown: PercentShown { didSet { defaults.set(percentShown == .left, forKey: Key.showsRemaining) } }
-    var shortcut: GlobalShortcut { didSet { defaults.set(shortcut.rawValue, forKey: Key.shortcut) } }
+    /// The shortcut that opens the popover from any app; nil for none.
+    var shortcut: GlobalShortcut? {
+        didSet {
+            defaults.set(shortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.globalShortcut)
+            defaults.removeObject(forKey: Key.shortcut)
+        }
+    }
+    /// Colors the menu bar item orange near a limit and red once one is used up.
+    var tintsMenuBar: Bool { didSet { defaults.set(tintsMenuBar, forKey: Key.tintsMenuBar) } }
+    var resetTimes: ResetTimes { didSet { defaults.set(resetTimes.rawValue, forKey: Key.resetTimes) } }
+    /// Shows config folder names instead of emails, as on a shared screen.
+    var hidesEmails: Bool { didSet { defaults.set(hidesEmails, forKey: Key.hidesEmails) } }
     var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
     /// The percent used that counts as near the limit, for its alert and the reset alert.
     var nearLimitPercent: Int { didSet { defaults.set(nearLimitPercent, forKey: Key.nearLimitPercent) } }
     var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
+    /// Warns when a week runs out a day or more before it resets.
+    var paceAlerts: Bool { didSet { defaults.set(paceAlerts, forKey: Key.paceAlerts) } }
     /// The tools turned off, whose CLIs never start.
     var offTools: Set<Provider> { didSet { defaults.set(offTools.map(\.rawValue).sorted(), forKey: Key.offTools) } }
     var hiddenFolderPaths: Set<String> { didSet { defaults.set(hiddenFolderPaths.sorted(), forKey: Key.hiddenFolderPaths) } }
+    /// The config folders the person added, outside the ones the app finds in the home folder.
+    var addedFolderPaths: [String] { didSet { defaults.set(addedFolderPaths, forKey: Key.addedFolderPaths) } }
     var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
     var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
     var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
@@ -68,16 +105,32 @@ final class Preferences {
         pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
         outageBadge = defaults.bool(forKey: Key.outageBadge)
         percentShown = defaults.bool(forKey: Key.showsRemaining) ? .left : .used
-        shortcut = defaults.string(forKey: Key.shortcut).flatMap(GlobalShortcut.init) ?? .off
+        shortcut = Self.shortcut(in: defaults)
+        tintsMenuBar = defaults.bool(forKey: Key.tintsMenuBar)
+        resetTimes = defaults.string(forKey: Key.resetTimes).flatMap(ResetTimes.init) ?? .clock
+        hidesEmails = defaults.bool(forKey: Key.hidesEmails)
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
         resetAlerts = defaults.bool(forKey: Key.resetAlerts)
+        paceAlerts = defaults.bool(forKey: Key.paceAlerts)
         offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
         hiddenFolderPaths = Set(defaults.stringArray(forKey: Key.hiddenFolderPaths) ?? [])
+        addedFolderPaths = defaults.stringArray(forKey: Key.addedFolderPaths) ?? []
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
         alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
         alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
         sentAlerts = defaults.dictionary(forKey: Key.sentAlerts) as? [String: Date] ?? [:]
+    }
+
+    /// The saved shortcut, or the preset an earlier version saved by name.
+    private static func shortcut(in defaults: UserDefaults) -> GlobalShortcut? {
+        if let data = defaults.data(forKey: Key.globalShortcut) { return try? JSONDecoder().decode(GlobalShortcut.self, from: data) }
+        return switch defaults.string(forKey: Key.shortcut) {
+        case "controlOptionU": .controlOptionU
+        case "controlOptionCommandU":
+            GlobalShortcut(keyCode: GlobalShortcut.controlOptionU.keyCode, modifiers: UInt32(controlKey | optionKey | cmdKey), key: "U")
+        default: nil
+        }
     }
 
     private enum Key {
@@ -85,7 +138,14 @@ final class Preferences {
         static let pinnedAccountID = "pinnedAccountID"
         static let outageBadge = "outageBadge"
         static let showsRemaining = "showsRemaining"
+        /// The preset an earlier version saved by name.
         static let shortcut = "shortcut"
+        static let globalShortcut = "globalShortcut"
+        static let tintsMenuBar = "tintsMenuBar"
+        static let addedFolderPaths = "addedFolderPaths"
+        static let resetTimes = "resetTimes"
+        static let hidesEmails = "hidesEmails"
+        static let paceAlerts = "paceAlerts"
         static let nearLimitAlerts = "nearLimitAlerts"
         static let nearLimitPercent = "nearLimitPercent"
         static let resetAlerts = "resetAlerts"

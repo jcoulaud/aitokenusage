@@ -30,8 +30,8 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     /// From 0 to 100.
     let usedPercent: Double
     package let resetsAt: Date?
-    /// The window's length: 5 hours for a session and a week for a week,
-    /// unless the CLI says otherwise.
+    /// The window's length: 5 hours for a session, a week for a week, and
+    /// the calendar month before the reset for a month, unless the CLI says otherwise.
     let duration: TimeInterval?
 
     /// Such as "Session" or "Week".
@@ -52,7 +52,15 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
-        self.duration = duration ?? kind.usualDuration
+        self.duration = duration ?? kind.usualDuration ?? resetsAt.flatMap(Self.monthBefore)
+    }
+
+    /// The length of the calendar month before `reset`, in UTC, where the
+    /// providers' months turn: February before a reset on March 1.
+    private static func monthBefore(_ reset: Date) -> TimeInterval? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar.date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) }
     }
 
     /// The share of a window that must go by before a forecast means more than noise.
@@ -138,22 +146,20 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     package let id: String
     package let provider: Provider
     /// The account's email, or its config folder's name.
-    package let name: String
+    package private(set) var name: String
     /// Its config folder's name, such as "Claude Code · work", which names
     /// it where an email must not show.
-    let folderName: String
+    private(set) var folderName: String
     package let plan: String?
     package let windows: [UsageWindow]
     package let freeResets: FreeResets?
-    /// The share of the month's extra usage budget spent, paid past the
-    /// plan's limits, while extra usage is on. It never stops the person,
-    /// so it is not a limit.
-    package let extraUsagePercent: Double?
+    /// The extra usage spent this month, while it is on.
+    package let extraUsage: ExtraUsage?
     package let checkedAt: Date
 
     init(
         provider: Provider, accountID: String, name: String, folderName: String, plan: String?, windows: [UsageWindow], freeResets: FreeResets? = nil,
-        extraUsagePercent: Double? = nil, checkedAt: Date
+        extraUsage: ExtraUsage? = nil, checkedAt: Date
     ) {
         self.id = Self.id(provider: provider, accountID: accountID)
         self.provider = provider
@@ -164,7 +170,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
             .sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }
             .map(\.element)
         self.freeResets = freeResets
-        self.extraUsagePercent = extraUsagePercent
+        self.extraUsage = extraUsage
         self.checkedAt = checkedAt
     }
 
@@ -172,9 +178,46 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         "\(provider.rawValue):\(accountID)"
     }
 
-    /// True when a limit is used up or runs out before it resets at the pace so far.
-    package func needsCare(at date: Date) -> Bool {
-        windows.contains { $0.level(at: date, measuredAt: checkedAt, nearLimit: 100) != .normal }
+    /// This reading as `folder` shows it, though `original`, a folder signed
+    /// in to the same account, read it: under `folder`'s own name.
+    func read(through folder: ConfigFolder, insteadOf original: ConfigFolder) -> AccountUsage {
+        var usage = self
+        usage.folderName = folder.displayName
+        if name == original.accountName { usage.name = folder.accountName }
+        return usage
+    }
+
+    /// The account's email, or its config folder's name while emails are
+    /// hidden, as on a shared screen.
+    package func shownName(hidingEmail: Bool) -> String {
+        hidingEmail && name.contains("@") ? folderName : name
+    }
+
+    /// The shown name with its tool, as in a list of every tool's accounts:
+    /// "a@example.com · Claude Code", or "Claude Code · work" while emails
+    /// are hidden, as a folder's name already tells the tool.
+    package func nameWithTool(hidingEmail: Bool) -> String {
+        let shown = shownName(hidingEmail: hidingEmail)
+        let tool = provider.displayName
+        return shown == tool || shown.hasPrefix("\(tool) · ") ? shown : "\(shown) · \(tool)"
+    }
+
+    /// The account's limits as text to paste: its folder, email and plan,
+    /// then a line for each limit, then its extra usage.
+    package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool) -> String {
+        let name = shownName(hidingEmail: hidingEmail)
+        let title = (name.contains("@") ? "\(folderName) · \(name)" : folderName) + (plan.map { " (\($0))" } ?? "")
+        let limits = windows.map { window in
+            let reset = window.resetsAt.flatMap { $0 > date ? ", resets \(TimeText.reset($0, now: date))" : nil } ?? ""
+            return "\(window.label): \(shown.text(window.percent(at: date))) \(shown.rawValue)\(reset)"
+        }
+        return ([title] + limits + [extraUsage?.text()].compactMap(\.self)).joined(separator: "\n")
+    }
+
+    /// True when a limit shows a warning: used up, used to `nearLimit`
+    /// percent, or running out before it resets at the pace so far.
+    package func needsCare(at date: Date, nearLimit: Double) -> Bool {
+        windows.contains { $0.level(at: date, measuredAt: checkedAt, nearLimit: nearLimit) != .normal }
     }
 
     /// The windows of the models with more than one limit of their own,
@@ -198,6 +241,32 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
             windows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: date) }.max().map(shown.fraction) ?? 0
         }
         return (fullest(false), fullest(true))
+    }
+}
+
+/// Usage paid past the plan's limits, from a monthly budget. It never stops
+/// the person, so it is not a limit.
+package struct ExtraUsage: Hashable, Sendable {
+    /// The share of the budget spent, from 0 to 100.
+    let percent: Double
+    /// What was spent and the budget, when the CLI tells them in money.
+    let spent: Decimal?
+    let budget: Decimal?
+    let currency: String?
+
+    init(percent: Double, spent: Decimal? = nil, budget: Decimal? = nil, currency: String? = nil) {
+        self.percent = percent
+        self.spent = spent
+        self.budget = budget
+        self.currency = currency
+    }
+
+    /// "Extra usage: €10.00 of €40.00 this month", or "Extra usage: 25% of
+    /// this month's budget spent" without amounts.
+    package func text(locale: Locale = .current) -> String {
+        guard let spent, let budget, let currency else { return "Extra usage: \(Int(percent.rounded()))% of this month's budget spent" }
+        let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+        return "Extra usage: \(spent.formatted(style)) of \(budget.formatted(style)) this month"
     }
 }
 
