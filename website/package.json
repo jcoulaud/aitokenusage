@@ -10,7 +10,7 @@
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
-    "deploy": "bun run build && bunx wrangler deploy"
+    "deploy": "bun run build && wrangler deploy"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -19,7 +19,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "typescript": "6"
+    "typescript": "6",
+    "wrangler": "4.154.0"
   },
   "private": true
 }

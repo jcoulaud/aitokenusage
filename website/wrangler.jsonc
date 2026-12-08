@@ -1,6 +1,7 @@
 // Serves the built site as static assets on Cloudflare, with no Worker code. bun run deploy builds and publishes it.
 {
   "name": "aitokenusage-website",
+  "send_metrics": false,
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist" },
   "routes": [

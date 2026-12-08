@@ -20,6 +20,7 @@ import { accounts } from "../sample";
     </h1>
     <Download class="mt-8" />
 
+    <p class="sr-only">The menu bar shows your fullest limit. Its popover lists each account's session and weekly limits: how much is used, when each resets, and when you'd run out at your current pace.</p>
     <div class="stage-fit" aria-hidden="true"><div class="stage" data-stage>
       <div class="screen">
         <div class="mbar">
@@ -97,7 +98,7 @@ import { accounts } from "../sample";
   }
 
   // The stage keeps its size once scaled, so only the wide layout's coming and going, and the notes' font, move the arrows.
-  Promise.all([document.fonts.load("600 20px Caveat"), document.fonts.ready]).then(() => {
+  Promise.allSettled([document.fonts.load("600 20px Caveat"), document.fonts.ready]).then(() => {
     drawArrows();
     matchMedia("(min-width: 720px)").addEventListener("change", drawArrows);
   });
