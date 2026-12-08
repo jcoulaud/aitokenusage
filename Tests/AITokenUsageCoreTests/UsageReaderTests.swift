@@ -37,6 +37,7 @@ import Testing
             "claude",
             """
             dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+            : > "$dir/asked"
             [ -e "$dir/fail" ] && exit 1
             read init; read usage
             echo '\(ClaudeProbeTests.usageLine)'
@@ -84,6 +85,27 @@ import Testing
         let snapshot = await reader().read(off: [.claude])
         #expect(snapshot.accounts.isEmpty)
         #expect(snapshot.tools.first?.state == .off)
+    }
+
+    @Test func startsNoCLIForAHiddenFolder() async throws {
+        try installClaude()
+        let copy = home.appending(path: ".claude-copy", directoryHint: .isDirectory)
+        let snapshot = await reader().read(hidden: [copy.path])
+        #expect(snapshot.accounts.map(\.id) == ["claude:user:org"])
+        #expect(snapshot.folders.filter { $0.provider == .claude }.map(\.shortPath) == ["~/.claude", "~/.claude-copy"])
+        #expect(snapshot.accountByFolder[copy] == nil)
+        #expect(FileManager.default.fileExists(atPath: home.appending(path: ".claude/asked").path))
+        #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "asked").path))
+    }
+
+    @Test func tellsWhenEveryFolderIsHidden() async throws {
+        try installClaude()
+        let hidden = Set([".claude", ".claude-copy"].map { home.appending(path: $0).path })
+        let snapshot = await reader().read(hidden: hidden)
+        #expect(snapshot.accounts.isEmpty)
+        #expect(!snapshot.readFolders.contains { $0.provider == .claude })
+        #expect(snapshot.tools.first?.state == .hidden)
+        #expect(snapshot.tools.first?.needsAttention == false)
     }
 
     @Test(arguments: ["1.1.11", "1.5.21"])

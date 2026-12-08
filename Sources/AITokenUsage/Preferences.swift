@@ -43,6 +43,7 @@ final class Preferences {
     var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
     /// The tools turned off, whose CLIs never start.
     var offTools: Set<Provider> { didSet { defaults.set(offTools.map(\.rawValue).sorted(), forKey: Key.offTools) } }
+    var hiddenFolderPaths: Set<String> { didSet { defaults.set(hiddenFolderPaths.sorted(), forKey: Key.hiddenFolderPaths) } }
     var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
     var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
     var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
@@ -72,6 +73,7 @@ final class Preferences {
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
         resetAlerts = defaults.bool(forKey: Key.resetAlerts)
         offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
+        hiddenFolderPaths = Set(defaults.stringArray(forKey: Key.hiddenFolderPaths) ?? [])
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
         alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
         alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
@@ -88,6 +90,7 @@ final class Preferences {
         static let nearLimitPercent = "nearLimitPercent"
         static let resetAlerts = "resetAlerts"
         static let offTools = "offTools"
+        static let hiddenFolderPaths = "hiddenFolderPaths"
         static let unusedQuotaAlerts = "unusedQuotaAlerts"
         static let alertHoursBeforeReset = "alertHoursBeforeReset"
         static let alertMaxUsedPercent = "alertMaxUsedPercent"

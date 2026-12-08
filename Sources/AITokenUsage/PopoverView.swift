@@ -61,7 +61,11 @@ struct PopoverView: View {
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
                     account: account, isStale: model.stale.contains(account.id), percentShown: model.preferences.percentShown,
-                    nearLimitPercent: Double(model.preferences.nearLimitPercent), now: now)
+                    nearLimitPercent: Double(model.preferences.nearLimitPercent), now: now
+                )
+                .contextMenu {
+                    if account.provider.hasConfigFolders { Button("Hide Account") { model.hide(account) } }
+                }
             }
         }
     }
@@ -69,6 +73,7 @@ struct PopoverView: View {
     private var emptyText: String {
         if model.lastRefresh == nil { return "Reading your accounts…" }
         if needsAttention { return "No limits to show yet. Each tool below needs a step first." }
+        if model.tools.contains(where: { $0.state == .hidden }) { return "Every account is hidden. Show one again in Settings › Tools." }
         let names = Provider.allCases.map(\.displayName).formatted(.list(type: .and))
         return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
     }

@@ -10,6 +10,8 @@ final class AppModel {
     private(set) var stale: Set<AccountUsage.ID> = []
     /// Every supported tool's status, from the last refresh.
     private(set) var tools: [ToolStatus] = []
+    private(set) var folders: [ConfigFolder] = []
+    private(set) var accountByFolder: [URL: AccountUsage] = [:]
     /// The AI tools on this Mac whose limits the app cannot show.
     private(set) var otherTools: [OtherTool] = []
     private(set) var outages: [ServiceStatus] = []
@@ -72,6 +74,12 @@ final class AppModel {
         preferences.outageBadge ? outages.filter { !preferences.offTools.contains($0.provider) } : []
     }
 
+    func hide(_ account: AccountUsage) {
+        preferences.hiddenFolderPaths.formUnion(folders.filter { accountByFolder[$0.url]?.id == account.id }.map(\.url.path))
+        accounts.removeAll { $0.id == account.id }
+        refreshNow()
+    }
+
     func refreshNow() {
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -86,25 +94,30 @@ final class AppModel {
         refreshNow()
     }
 
-    /// Reads every tool not turned off. A tool switched during the read
-    /// reads again, so its accounts and alerts never show from the old set.
+    /// Reads every tool not turned off and every folder not hidden. A tool
+    /// or folder switched during the read reads again, so its accounts and
+    /// alerts never show from the old set.
     private func refresh() async {
         var off: Set<Provider>
+        var hidden: Set<String>
         var snapshot: UsageSnapshot
         repeat {
             off = preferences.offTools
-            snapshot = await reader.read(off: off)
-        } while off != preferences.offTools
+            hidden = preferences.hiddenFolderPaths
+            snapshot = await reader.read(off: off, hidden: hidden)
+        } while (off, hidden) != (preferences.offTools, preferences.hiddenFolderPaths)
         let previous = accounts
         accounts = snapshot.accounts
         stale = snapshot.stale
         tools = snapshot.tools
+        folders = snapshot.folders
+        accountByFolder = snapshot.accountByFolder
         otherTools = snapshot.otherTools
         failedRefreshes = tools.contains(where: \.hasFailure) || !stale.isEmpty ? failedRefreshes + 1 : 0
         let now = Date.now
         lastRefresh = now
         isRefreshing = false
-        activity?.watch(snapshot.folders)
+        activity?.watch(snapshot.readFolders)
         var next = now.addingTimeInterval(policy.interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
         if let reset = accounts.nextReset(after: now) { next = min(next, reset.addingTimeInterval(Self.resetDelay)) }
         schedule(at: next)

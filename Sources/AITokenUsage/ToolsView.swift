@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 /// Each of `tools` with where it stands and the next step, and its on/off
-/// switch when `showsSwitches`.
+/// switch and its folders' switches when `showsSwitches`.
 struct ToolsView: View {
     let model: AppModel
     let tools: [ToolStatus]
@@ -24,6 +24,43 @@ struct ToolsView: View {
                 }
             }
             .padding(.vertical, 2)
+            if showsSwitches { folderRows(tool.provider) }
+        }
+    }
+
+    @ViewBuilder private func folderRows(_ provider: Provider) -> some View {
+        ForEach(switchedFolders(provider), id: \.url) { folder in
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(folder.shortPath).font(.system(size: 12))
+                    if let email = model.accountByFolder[folder.url]?.name {
+                        Text(email).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Toggle(folder.shortPath, isOn: isShown(folder)).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+            }
+            .padding(.leading, 28)
+        }
+    }
+
+    /// The provider's folders when it has more than one or a hidden one, else none.
+    private func switchedFolders(_ provider: Provider) -> [ConfigFolder] {
+        let folders = model.folders.filter { $0.provider == provider }
+        let hidden = model.preferences.hiddenFolderPaths
+        return folders.count > 1 || folders.contains { hidden.contains($0.url.path) } ? folders : []
+    }
+
+    private func isShown(_ folder: ConfigFolder) -> Binding<Bool> {
+        Binding {
+            !model.preferences.hiddenFolderPaths.contains(folder.url.path)
+        } set: { isShown in
+            if isShown {
+                model.preferences.hiddenFolderPaths.remove(folder.url.path)
+            } else {
+                model.preferences.hiddenFolderPaths.insert(folder.url.path)
+            }
+            model.refreshNow()
         }
     }
 
