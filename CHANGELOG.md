@@ -11,6 +11,19 @@ line under Unreleased. -->
 - Hide an account you no longer use: right-click it in the popover and
   choose Hide Account. The app stops reading it. Turn its folder back on in
   Settings › Tools to show it again.
+- An account the app could not refresh tells why and how old its numbers
+  are, such as "Last read 2 h ago: it did not answer in time".
+- ⌘W closes the Settings window, and ⌘C, ⌘V and ⌘A work in its fields.
+- The menu bar drops a limit to 0% the moment it resets, even when the next
+  refresh fails.
+- The popover fits the screen it opens on when you use more than one display.
+- Settings stops asking you to approve the login item once you approved it
+  in System Settings.
+- The app finds CLIs installed with pnpm, Yarn, nodenv, Nix or MacPorts, and
+  under a Node version you install with nvm while it runs.
+- An account near its limit moves to the top of the popover, as one about to
+  run out does.
+- Turning a tool back on shows its outage at once.
 
 ## 0.1.2 - 2026-12-08
 

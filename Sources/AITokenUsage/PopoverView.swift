@@ -4,6 +4,8 @@ import SwiftUI
 /// The popover under the menu bar item: every account's limits in one tile.
 struct PopoverView: View {
     let model: AppModel
+    /// The height of the screen the popover opens on.
+    let screen: PopoverScreen
     let openSettings: () -> Void
 
     /// How often the times and percents catch up with the clock.
@@ -49,18 +51,20 @@ struct PopoverView: View {
                 accountList(now: now)
                 ScrollView { accountList(now: now) }.scrollIndicators(.automatic)
             }
-            .frame(maxHeight: (NSScreen.main?.visibleFrame.height ?? 800) - Self.screenMargin)
+            .frame(maxHeight: screen.height - Self.screenMargin)
         }
     }
 
     /// The accounts with a limit used up or running out first, the rest in their usual order.
     private func accountList(now: Date) -> some View {
-        let accounts = model.accounts.filter { $0.needsCare(at: now) } + model.accounts.filter { !$0.needsCare(at: now) }
+        let nearLimit = Double(model.preferences.nearLimitPercent)
+        let accounts =
+            model.accounts.filter { $0.needsCare(at: now, nearLimit: nearLimit) } + model.accounts.filter { !$0.needsCare(at: now, nearLimit: nearLimit) }
         return Tile(vertical: 2) {
             ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
                 AccountSection(
-                    account: account, isStale: model.stale.contains(account.id), percentShown: model.preferences.percentShown,
+                    account: account, staleReason: model.stale[account.id], percentShown: model.preferences.percentShown,
                     nearLimitPercent: Double(model.preferences.nearLimitPercent), now: now
                 )
                 .contextMenu {
@@ -111,6 +115,13 @@ struct PopoverView: View {
     }
 }
 
+/// The height of the screen under the menu bar item, set before the popover opens.
+@MainActor
+@Observable
+final class PopoverScreen {
+    var height: CGFloat = 800
+}
+
 /// A rounded card with a hairline edge.
 private struct Tile<Content: View>: View {
     var vertical: CGFloat = 14
@@ -148,7 +159,8 @@ private struct OutageTile: View {
 /// One account: its logo, name and plan, then a row for each limit.
 private struct AccountSection: View {
     let account: AccountUsage
-    let isStale: Bool
+    /// Why the last refresh failed, when the account shows an older reading.
+    let staleReason: String?
     let percentShown: PercentShown
     let nearLimitPercent: Double
     let now: Date
@@ -185,8 +197,11 @@ private struct AccountSection: View {
             if let extra = account.extraUsagePercent {
                 Caption(text: "Extra usage: \(Int(extra.rounded()))% of this month's budget spent").padding(.top, 4)
             }
-            if isStale {
-                Caption(text: "Last read \(account.checkedAt.formatted(date: .omitted, time: .shortened))").padding(.top, 4)
+            if let staleReason {
+                Caption(text: "Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                    .lineLimit(2)
+                    .padding(.top, 4)
+                    .help("Read at \(account.checkedAt.formatted(date: .abbreviated, time: .shortened))")
             }
         }
         .padding(.vertical, 8)

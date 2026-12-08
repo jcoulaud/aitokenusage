@@ -157,7 +157,7 @@ import Testing
 
         let snapshot = await reader.read()
         #expect(snapshot.accounts.count == 1)
-        #expect(snapshot.stale == ["claude:user:org"])
+        #expect(snapshot.stale == ["claude:user:org": "it ended without an answer"])
         // The account's own line tells it is not fresh; the tool needs no step.
         #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
     }
@@ -197,7 +197,7 @@ import Testing
     @Test func keepsTheLastReadingOfAFailedProbe() {
         let merged = merge([Self.work.url: .failure(CLIError.timedOut)], last: [Self.work.url: reading("a")], accountID: "a")
         #expect(merged.accounts.map(\.id) == ["claude:a"])
-        #expect(merged.stale == ["claude:a"])
+        #expect(merged.stale == ["claude:a": "it did not answer in time"])
         #expect(merged.passing == [Self.work.url])
     }
 

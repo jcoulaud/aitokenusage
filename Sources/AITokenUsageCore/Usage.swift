@@ -172,9 +172,10 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         "\(provider.rawValue):\(accountID)"
     }
 
-    /// True when a limit is used up or runs out before it resets at the pace so far.
-    package func needsCare(at date: Date) -> Bool {
-        windows.contains { $0.level(at: date, measuredAt: checkedAt, nearLimit: 100) != .normal }
+    /// True when a limit shows a warning: used up, used to `nearLimit`
+    /// percent, or running out before it resets at the pace so far.
+    package func needsCare(at date: Date, nearLimit: Double) -> Bool {
+        windows.contains { $0.level(at: date, measuredAt: checkedAt, nearLimit: nearLimit) != .normal }
     }
 
     /// The windows of the models with more than one limit of their own,

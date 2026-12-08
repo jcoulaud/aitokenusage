@@ -5,12 +5,15 @@ package struct ProbeContext: Sendable {
     let home: URL
     /// The folders searched for the CLIs, which are also their PATH. An app
     /// started from Finder gets a short PATH, so these are fixed.
-    let searchPath: [URL]
+    private(set) var searchPath: [URL]
     /// An empty folder of the app's own, so no project settings or
     /// instructions apply to a probe.
     let workingDirectory: URL
     let userName: String
     let appVersion: String
+    /// True to search the default folders again on each read, so a CLI
+    /// installed under a new nvm version is found without a restart.
+    var rescansSearchPath = false
 
     /// How long a CLI gets to answer.
     static let timeout = Duration.seconds(20)
@@ -21,7 +24,15 @@ package struct ProbeContext: Sendable {
         return ProbeContext(
             home: home, searchPath: defaultSearchPath(home: home),
             workingDirectory: FileManager.default.temporaryDirectory.appending(path: "app.aitokenusage/probe", directoryHint: .isDirectory),
-            userName: NSUserName(), appVersion: appVersion)
+            userName: NSUserName(), appVersion: appVersion, rescansSearchPath: true)
+    }
+
+    /// This context with its search path read again, when it rescans.
+    func rescanned() -> ProbeContext {
+        guard rescansSearchPath else { return self }
+        var context = self
+        context.searchPath = Self.defaultSearchPath(home: home)
+        return context
     }
 
     /// The usual install folders of the CLIs and of the `node` that npm
@@ -32,11 +43,15 @@ package struct ProbeContext: Sendable {
         let nvmVersions = ((try? FileManager.default.contentsOfDirectory(atPath: nvm.path)) ?? [])
             .sorted { $0.localizedStandardCompare($1) == .orderedDescending }
             .map { "\(nvm.path)/\($0)/bin" }
-        let installs = [".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin"].map { home.appending(path: $0).path }
-        let managers = [
-            ".local/share/mise/shims", ".asdf/shims", ".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin",
+        let installs = [
+            ".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin", "Library/pnpm", ".local/share/pnpm", ".yarn/bin",
         ].map { home.appending(path: $0).path }
-        return (installs + ["/opt/homebrew/bin", "/usr/local/bin"] + managers + nvmVersions + ["/usr/bin", "/bin"])
+        let systems = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", home.appending(path: ".nix-profile/bin").path, "/run/current-system/sw/bin"]
+        let managers = [
+            ".local/share/mise/shims", ".asdf/shims", ".nodenv/shims", ".local/share/fnm/aliases/default/bin",
+            "Library/Application Support/fnm/aliases/default/bin",
+        ].map { home.appending(path: $0).path }
+        return (installs + systems + managers + nvmVersions + ["/usr/bin", "/bin"])
             .map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 

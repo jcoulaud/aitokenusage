@@ -13,13 +13,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private var settingsWindow: NSWindow?
     private let settingsRoute = SettingsRoute()
+    private let popoverScreen = PopoverScreen()
+    /// Draws the item again when a limit resets, even if no refresh follows.
+    private var resetRedraw: Task<Void, Never>?
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel, updates: SPUStandardUpdaterController) {
         self.model = model
         self.updates = updates
         super.init()
-        let content = NSHostingController(rootView: PopoverView(model: model) { [weak self] in self?.showSettings() })
+        let content = NSHostingController(rootView: PopoverView(model: model, screen: popoverScreen) { [weak self] in self?.showSettings() })
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
@@ -79,6 +82,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let summary = summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown)
         button.toolTip = summary.isEmpty ? "AI Token Usage" : summary
         button.setAccessibilityLabel(summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(summary)")
+        resetRedraw?.cancel()
+        guard let reset = model.accounts.nextReset(after: .now) else { return }
+        resetRedraw = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow) + 1))
+            guard !Task.isCancelled else { return }
+            self?.draw()
+        }
     }
 
     /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
@@ -124,6 +134,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             return
         }
         if activating { NSApp.activate() }
+        if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()

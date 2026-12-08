@@ -7,7 +7,8 @@ import Observation
 @Observable
 final class AppModel {
     private(set) var accounts: [AccountUsage] = []
-    private(set) var stale: Set<AccountUsage.ID> = []
+    /// The accounts showing their last reading, with why the refresh failed.
+    private(set) var stale: [AccountUsage.ID: String] = [:]
     /// Every supported tool's status, from the last refresh.
     private(set) var tools: [ToolStatus] = []
     private(set) var folders: [ConfigFolder] = []
@@ -145,7 +146,7 @@ final class AppModel {
     /// reading before this refresh, which still shows a window that reset.
     private func sendAlerts(previous: [AccountUsage]) async {
         let now = Date.now
-        let freshAccounts = accounts.filter { !stale.contains($0.id) }
+        let freshAccounts = accounts.filter { stale[$0.id] == nil }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
         if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }
@@ -165,13 +166,16 @@ final class AppModel {
     /// Polls the status pages while the badge is on.
     private func followOutageBadge() {
         withObservationTracking {
-            _ = preferences.outageBadge
+            // A tool turned on again gets its status at once.
+            _ = (preferences.outageBadge, preferences.offTools)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followOutageBadge() }
         }
         statusPolling?.cancel()
-        outages = []
-        guard preferences.outageBadge else { return }
+        guard preferences.outageBadge else {
+            outages = []
+            return
+        }
         statusPolling = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }

@@ -3,8 +3,9 @@ import Foundation
 /// The result of one refresh.
 package struct UsageSnapshot: Sendable {
     package let accounts: [AccountUsage]
-    /// The accounts whose probe failed this time and show their last reading.
-    package let stale: Set<AccountUsage.ID>
+    /// The accounts whose probe failed this time and show their last
+    /// reading, with why the probe failed.
+    package let stale: [AccountUsage.ID: String]
     /// Every supported tool's status, in `Provider` order.
     package let tools: [ToolStatus]
     /// The AI tools on this Mac whose limits the app cannot show.
@@ -21,7 +22,7 @@ package struct UsageSnapshot: Sendable {
 package actor UsageReader {
     typealias Results = [URL: Result<AccountUsage, any Error>]
 
-    private let context: ProbeContext
+    private var context: ProbeContext
     private var lastReading: [URL: AccountUsage] = [:]
 
     package init(context: ProbeContext) {
@@ -31,6 +32,7 @@ package actor UsageReader {
     /// Probes at once every config folder of the providers that are not
     /// `off`, except the folders whose path is in `hidden`.
     package func read(off: Set<Provider> = [], hidden: Set<String> = []) async -> UsageSnapshot {
+        context = context.rescanned()
         let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
         try? context.prepare()
@@ -70,7 +72,7 @@ package actor UsageReader {
     /// What a refresh shows.
     struct Merged {
         let accounts: [AccountUsage]
-        let stale: Set<AccountUsage.ID>
+        let stale: [AccountUsage.ID: String]
         /// The folders whose failed probe the account's stale reading already tells.
         let passing: Set<URL>
         /// The reading each folder keeps for the next refresh.
@@ -86,35 +88,38 @@ package actor UsageReader {
         folders: [ConfigFolder], results: Results, last: [URL: AccountUsage], accountID: (ConfigFolder) -> AccountUsage.ID?
     ) -> Merged {
         var readings = last.filter { url, _ in folders.contains { $0.url == url } }
-        var shown: [AccountUsage.ID: (usage: AccountUsage, isStale: Bool)] = [:]
+        var shown: [AccountUsage.ID: (usage: AccountUsage, failure: String?)] = [:]
         var order: [AccountUsage.ID] = []
         var passing: Set<URL> = []
         for folder in folders {
-            var isStale = true
+            var failure: String? = "it was not read"
             switch results[folder.url] {
             case .success(let usage):
                 readings[folder.url] = usage
-                isStale = false
+                failure = nil
             case .failure(ProbeError.notSignedIn):
                 readings[folder.url] = nil
             case .failure(ProbeError.cliNotFound) where !folder.provider.hasConfigFolders:
                 continue
             case .failure(ProbeError.cliNotFound):
-                break
-            default:
+                failure = "its command is missing"
+            case .failure(let error):
+                failure = ToolStatus.describe(error)
+                fallthrough
+            case nil:
                 if let current = accountID(folder), readings[folder.url]?.id != current { readings[folder.url] = nil }
                 if readings[folder.url] != nil { passing.insert(folder.url) }
             }
             guard let usage = readings[folder.url] else { continue }
             if let existing = shown[usage.id] {
-                if existing.isStale, !isStale { shown[usage.id] = (usage, false) }
+                if existing.failure != nil, failure == nil { shown[usage.id] = (usage, nil) }
             } else {
-                shown[usage.id] = (usage, isStale)
+                shown[usage.id] = (usage, failure)
                 order.append(usage.id)
             }
         }
         return Merged(
-            accounts: order.compactMap { shown[$0]?.usage }, stale: Set(order.filter { shown[$0]?.isStale == true }), passing: passing,
+            accounts: order.compactMap { shown[$0]?.usage }, stale: shown.compactMapValues(\.failure), passing: passing,
             readings: readings)
     }
 

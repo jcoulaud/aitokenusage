@@ -19,11 +19,12 @@ package enum TimeText {
     private static let weekdayStyle = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
     private static let dayStyle = Date.FormatStyle.dateTime.month(.abbreviated).day()
 
-    /// "just now", "4 min ago", "2 h ago".
+    /// "just now", "4 min ago", "2 h ago", "3 days ago".
     package static func ago(_ date: Date, now: Date) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)
         if minutes < 1 { return "just now" }
-        return minutes < 60 ? "\(minutes) min ago" : "\(minutes / 60) h ago"
+        if minutes < 60 { return "\(minutes) min ago" }
+        return minutes < 48 * 60 ? "\(minutes / 60) h ago" : "\(minutes / (24 * 60)) days ago"
     }
 
     /// "2 free resets, first expires Dec 12".

@@ -24,7 +24,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let updates = SPUStandardUpdaterController(
             startingUpdater: Bundle.main.bundleIdentifier != nil, updaterDelegate: nil, userDriverDelegate: nil)
         statusItem = StatusItemController(model: model, updates: updates)
+        NSApp.mainMenu = Self.mainMenu()
         model.start()
+    }
+
+    /// The menu bar never shows it, but its shortcuts work in the settings
+    /// window: Close, Quit, and the text editing keys.
+    private static func mainMenu() -> NSMenu {
+        let menu = { (title: String, items: [NSMenuItem]) in
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = NSMenu(title: title)
+            item.submenu?.items = items
+            return item
+        }
+        let main = NSMenu()
+        main.items = [
+            menu("AI Token Usage", [NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q")]),
+            menu("File", [NSMenuItem(title: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")]),
+            menu(
+                "Edit",
+                [
+                    NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+                    NSMenuItem(title: "Cut", action: #selector(NSText.cut), keyEquivalent: "x"),
+                    NSMenuItem(title: "Copy", action: #selector(NSText.copy), keyEquivalent: "c"),
+                    NSMenuItem(title: "Paste", action: #selector(NSText.paste), keyEquivalent: "v"),
+                    NSMenuItem(title: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a"),
+                ]),
+        ]
+        return main
     }
 
     func applicationWillTerminate(_ notification: Notification) {

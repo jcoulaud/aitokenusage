@@ -148,6 +148,10 @@ private struct GeneralPane: View {
                 }
             }
         }
+        // The person comes back from System Settings after approving the login item.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginStatus = SMAppService.mainApp.status
+        }
     }
 
     private static let statusPageNames = Provider.allCases.filter { $0.statusPage != nil }.map(\.displayName).formatted(.list(type: .or))

@@ -201,9 +201,14 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 
     @Test func needsCareWhenALimitIsUsedUpOrRunsOut() {
-        #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now))
-        #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now))
-        #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now))
+        #expect(!account("a", [(.session, 30, 3 * 3600)]).needsCare(at: now, nearLimit: 100))
+        #expect(account("a", [(.session, 60, 3 * 3600)]).needsCare(at: now, nearLimit: 100))
+        #expect(account("a", [(.weekly, 100, nil)]).needsCare(at: now, nearLimit: 100))
+    }
+
+    @Test func needsCareFromTheNearLimitPercent() {
+        #expect(account("a", [(.weekly, 85, 6 * 24 * 3600)]).needsCare(at: now, nearLimit: 80))
+        #expect(!account("a", [(.weekly, 85, 6 * 24 * 3600)]).needsCare(at: now, nearLimit: 90))
     }
 
     @Test func levelsAWindowByItsUseAndPace() {
@@ -277,6 +282,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(TimeText.ago(now.addingTimeInterval(-30), now: now) == "just now")
         #expect(TimeText.ago(now.addingTimeInterval(-4 * 60), now: now) == "4 min ago")
         #expect(TimeText.ago(now.addingTimeInterval(-2 * 3600), now: now) == "2 h ago")
+        #expect(TimeText.ago(now.addingTimeInterval(-47 * 3600), now: now) == "47 h ago")
+        #expect(TimeText.ago(now.addingTimeInterval(-3 * 86_400), now: now) == "3 days ago")
     }
 
     @Test func countsFreeResets() throws {
