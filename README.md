@@ -135,41 +135,11 @@ The code has two targets:
 
 ## Releasing
 
-`make release` builds the release bundle, signs it with your Developer ID,
-notarizes and staples it, puts it in a DMG, signs, notarizes and staples
-the DMG, and writes the Sparkle appcast. Both land in `.build/release-assets/`. It publishes
-nothing: it ends with the `gh release create` command that does. The app
-reads its appcast from the latest GitHub release, so each release carries
-the DMG and `appcast.xml`.
-
-Once per Mac:
-
-1. A **Developer ID Application** certificate in the login keychain, from
-   the [Apple Developer Program](https://developer.apple.com/support/developer-id/).
-2. A notarytool keychain profile named `aitokenusage`, made with an
-   [app-specific password](https://support.apple.com/en-us/102654):
-   `xcrun notarytool store-credentials aitokenusage --apple-id <Apple ID> --team-id <Team ID>`.
-   It prompts for the password and keeps it in the keychain. See
-   [Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
-   `NOTARY_PROFILE` picks another profile.
-3. Sparkle's EdDSA key, once for the app, not per Mac. After `swift build`,
-   `.build/artifacts/sparkle/Sparkle/bin/generate_keys` keeps the private
-   key in the login keychain and prints the public key. Add it to
-   `Resources/Info.plist` as `SUPublicEDKey`; `make release` refuses to run
-   without it. Back the private key up (`generate_keys -x <file>`) somewhere
-   safe such as a password manager, and never commit it: losing it means
-   no update can be signed. See [Sparkle's setup](https://sparkle-project.org/documentation/#3-segue-for-security-concerns).
-
-For each release:
-
-1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in
-   `Resources/Info.plist`, and merge that to `main`. Sparkle compares
-   `CFBundleVersion`.
-2. On a clean checkout of `main`:
-   `SIGN_IDENTITY="Developer ID Application: …" make release`. It builds
-   for Apple silicon and Intel.
-3. Run the `gh release create` command it prints. It tags the commit the
-   DMG was built from.
+Releases run in GitHub Actions: raise the version in `Resources/Info.plist`,
+merge, then run the **Release** workflow and approve it. It builds, signs,
+notarizes, publishes the GitHub release with the Sparkle appcast, and updates
+the Homebrew cask. [docs/RELEASING.md](docs/RELEASING.md) has the whole
+process, the secrets it needs, and how to release from a Mac instead.
 
 ## Website
 
@@ -181,12 +151,10 @@ cd website
 bun install
 bun run dev      # http://127.0.0.1:4321
 bun run check    # type check
-bun run build    # static files in website/dist
-bun run deploy   # build, then publish to Cloudflare (wrangler.jsonc)
 ```
 
-Its download button links to `AITokenUsage.dmg` in the latest release, which
-`make release` adds next to the versioned DMG.
+Cloudflare deploys it on each merge to `main` that changes `website/`; see
+[docs/RELEASING.md](docs/RELEASING.md#the-website).
 
 ## License
 
