@@ -199,6 +199,19 @@ private struct ToolsPane: View {
         SettingsForm {
             Section {
                 ToolsView(model: model, tools: model.tools)
+                ForEach(model.missingAddedPaths, id: \.self) { path in
+                    let shortPath = (path as NSString).abbreviatingWithTildeInPath
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(shortPath).font(.system(size: 12))
+                            Text("Not found, or no account signed in").font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Remove \(shortPath)", systemImage: "minus.circle") { model.remove(addedPath: path) }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            .help("Stop reading this folder")
+                    }
+                }
                 HStack {
                     if let refusedFolder {
                         Text("No Claude Code or Codex account is signed in to \(refusedFolder).")

@@ -58,7 +58,7 @@ package actor UsageReader {
             await progress(snapshot(previous.merging(done) { $1 }, false).snapshot)
         }
         let results = previous.merging(fresh) { $1 }
-        let (final, readings) = snapshot(results, true)
+        let (final, readings) = snapshot(results, !Task.isCancelled)
         // A read stopped for a newer one keeps nothing of its own.
         if !Task.isCancelled {
             lastReading = readings
@@ -170,9 +170,13 @@ package actor UsageReader {
         for folder in folders {
             var failure: String? = "it was not read"
             switch results[folder.url] {
-            case .success(let usage):
+            // A reading kept from an earlier read, or a sibling's, may name an
+            // account the folder has left since.
+            case .success(let usage) where accountID(folder).map { $0 == usage.id } ?? true:
                 readings[folder.url] = usage
                 failure = nil
+            case .success:
+                readings[folder.url] = nil
             case .failure(ProbeError.notSignedIn):
                 readings[folder.url] = nil
             case .failure(ProbeError.cliNotFound) where !folder.provider.hasConfigFolders:

@@ -69,8 +69,8 @@ package struct UsageAlert: Hashable, Sendable {
     /// still time to slow down.
     package static func fastPace(for accounts: [AccountUsage], at now: Date) -> [UsageAlert] {
         alerts(for: accounts) { account, window in
-            guard window.kind == .weekly, window.model == nil, let resetsAt = window.resetsAt,
-                let runsOutAt = window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt, resetsAt.timeIntervalSince(runsOutAt) > fastPaceLead
+            guard window.kind == .weekly, let resetsAt = window.resetsAt,
+                let runsOutAt = window.pace(at: now, measuredAt: account.checkedAt)?.runsOutAt, resetsAt.timeIntervalSince(runsOutAt) >= fastPaceLead
             else { return nil }
             return UsageAlert(
                 id: id(account, window, kind: "pace"), title: "\(account.folderName): the \(window.phrase) is running out early",

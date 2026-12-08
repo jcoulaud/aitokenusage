@@ -126,9 +126,15 @@ final class AppModel {
         return true
     }
 
-    func remove(added folder: ConfigFolder) {
-        preferences.addedFolderPaths.removeAll { $0 == folder.url.path }
-        preferences.hiddenFolderPaths.remove(folder.url.path)
+    func remove(addedPath path: String) {
+        preferences.addedFolderPaths.removeAll { $0 == path }
+        preferences.hiddenFolderPaths.remove(path)
+    }
+
+    /// The added folders the last read did not find, such as one on a drive
+    /// not connected, or one signed out since.
+    var missingAddedPaths: [String] {
+        preferences.addedFolderPaths.filter { path in !folders.contains { $0.url.path == path } }
     }
 
     /// Reads every tool, as the Refresh button asks.
@@ -194,14 +200,16 @@ final class AppModel {
         lastRefresh = now
         isRefreshing = false
         activity?.watch(snapshot.readFolders)
-        nextRead = [:]
-        for provider in Provider.allCases where !preferences.offTools.contains(provider) {
+        // A tool this read skipped keeps its time, which may be a reset read now due.
+        let read = providers ?? Set(Provider.allCases)
+        nextRead = nextRead.filter { !read.contains($0.key) && !preferences.offTools.contains($0.key) }
+        for provider in Provider.allCases where !preferences.offTools.contains(provider) && (read.contains(provider) || nextRead[provider] == nil) {
             nextRead[provider] = policy.next(
                 lastRead: lastRead[provider] ?? now, lastActivity: lastActivity[provider], failedRefreshes: failedRefreshes[provider, default: 0],
                 reset: accounts.filter { $0.provider == provider }.nextReset(after: now), now: now)
         }
         scheduleNext()
-        await sendAlerts(previous: previous)
+        await sendAlerts(previous: previous, read: read)
     }
 
     private func show(_ snapshot: UsageSnapshot) {
@@ -244,11 +252,12 @@ final class AppModel {
         if !isRefreshing { scheduleNext() }
     }
 
-    /// Posts the alerts the person wants, each once. `previous` is the
-    /// reading before this refresh, which still shows a window that reset.
-    private func sendAlerts(previous: [AccountUsage]) async {
+    /// Posts the alerts the person wants, each once, for the tools `read`
+    /// just now. `previous` is the reading before this refresh, which still
+    /// shows a window that reset.
+    private func sendAlerts(previous: [AccountUsage], read: Set<Provider>) async {
         let now = Date.now
-        let freshAccounts = accounts.filter { stale[$0.id] == nil }
+        let freshAccounts = accounts.filter { stale[$0.id] == nil && read.contains($0.provider) }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
         if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }

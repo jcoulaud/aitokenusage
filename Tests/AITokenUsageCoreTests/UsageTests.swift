@@ -180,6 +180,14 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(alerts.first?.id.hasSuffix("|pace") == true)
         // 55% runs out at 6.4 days, less than a day before the reset.
         #expect(UsageAlert.fastPace(for: [account("a", [(.weekly, 55, 3.5 * 86_400)])], at: now).isEmpty)
+        // 50% after 3 days runs out a day early exactly.
+        #expect(UsageAlert.fastPace(for: [account("a", [(.weekly, 50, 4 * 86_400)])], at: now).count == 1)
+        // A model's own week counts too.
+        let gemini = AccountUsage(
+            provider: .antigravity, accountID: "g", name: "Antigravity", folderName: "Antigravity", plan: nil,
+            windows: [UsageWindow(id: "g", kind: .weekly, model: "Gemini", usedPercent: 70, resetsAt: now.addingTimeInterval(3.5 * 86_400))],
+            checkedAt: now)
+        #expect(UsageAlert.fastPace(for: [gemini], at: now).count == 1)
     }
 
     @Test func namesAnAlertWithoutTrappingOnAFarReset() {

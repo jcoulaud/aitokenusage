@@ -292,6 +292,12 @@ private actor SeenStale {
         #expect(merged.passing == [Self.work.url])
     }
 
+    @Test func dropsAReadingKeptForAnAccountTheFolderLeft() {
+        let merged = merge([Self.work.url: .success(reading("a"))], last: [Self.work.url: reading("a")], accountID: "b")
+        #expect(merged.accounts.isEmpty)
+        #expect(merged.readings.isEmpty)
+    }
+
     @Test func dropsTheReadingOfAnotherAccount() {
         let merged = merge([Self.work.url: .failure(CLIError.timedOut)], last: [Self.work.url: reading("a")], accountID: "b")
         #expect(merged.accounts.isEmpty)
