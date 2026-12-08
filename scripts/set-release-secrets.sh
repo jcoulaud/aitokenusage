@@ -3,8 +3,8 @@
 # the GitHub repository. Run it in Terminal on the Mac that holds the Developer
 # ID certificate, after a certificate or password changes. See docs/RELEASING.md.
 #
-# Sets DEVELOPER_ID_P12 and DEVELOPER_ID_P12_PASSWORD from the login keychain
-# (macOS asks to allow the export), APPLE_ID and APPLE_APP_PASSWORD from the
+# Sets DEVELOPER_ID_P12 and DEVELOPER_ID_P12_PASSWORD from the keychain
+# (macOS may ask to allow the export), APPLE_ID and APPLE_APP_PASSWORD from the
 # 1Password item OP_ITEM, and SPARKLE_PRIVATE_KEY from the login keychain.
 # Nothing is written outside a temporary folder that is removed at the end.
 set -euo pipefail
@@ -14,7 +14,6 @@ repo=jcoulaud/aitokenusage
 identity="Developer ID Application: Julien Coulaud (46DR2RY722)"
 op_item="${OP_ITEM:-op://Personal/Apple notarytool - AI Token Usage}"
 secret() { gh secret set "$1" --env release --repo "$repo"; }
-# LibreSSL, whose .p12 files the keychain on the runner can import.
 openssl=/usr/bin/openssl
 
 # Read everything before setting anything, so a refused prompt sets nothing.
@@ -28,23 +27,44 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# The keychain exports every identity at once; keep only the Developer ID one.
+# Exports only the Developer ID identity: `security export -t identities`
+# takes every identity, and fails whole on one that cannot be exported.
 export P12_PASSWORD="$($openssl rand -hex 24)"
-security export -k login.keychain-db -t identities -f pkcs12 -P "$P12_PASSWORD" -o "$work/all.p12"
-$openssl pkcs12 -in "$work/all.p12" -passin env:P12_PASSWORD -nodes -out "$work/all.pem"
-python3 - "$work/all.pem" "$identity" > "$work/developer-id.pem" <<'PY'
-import re, sys
-text, identity = open(sys.argv[1]).read(), sys.argv[2]
-blocks = re.findall(r"Bag Attributes.*?-----END [A-Z ]+-----\n", text, re.S)
-key_id = lambda b: re.search(r"localKeyID: ([0-9A-F ]+)", b).group(1)
-certs = [b for b in blocks if "CERTIFICATE" in b and identity in b]
-if len(certs) != 1:
-    sys.exit(f"Found {len(certs)} certificates for {identity}: delete the expired ones in Keychain Access.")
-keys = [b for b in blocks if "PRIVATE KEY" in b and key_id(b) == key_id(certs[0])]
-if len(keys) != 1:
-    sys.exit(f"Found no private key for {identity}.")
-print(keys[0] + certs[0], end="")
-PY
+swift - "$identity" > "$work/export.p12" <<'SWIFT'
+import CryptoKit
+import Foundation
+import Security
+
+let name = CommandLine.arguments[1]
+let query: [CFString: Any] = [
+    kSecClass: kSecClassIdentity, kSecMatchLimit: kSecMatchLimitAll, kSecReturnRef: true,
+]
+var found: CFTypeRef?
+guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
+    let identities = found as? [SecIdentity]
+else { fatalError("No signing identities in the keychain.") }
+// The same certificate can sit in two keychains; a renewed one is a second certificate.
+var matches: [Data: SecIdentity] = [:]
+for identity in identities {
+    var certificate: SecCertificate?
+    guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate,
+        SecCertificateCopySubjectSummary(certificate) as String? == name
+    else { continue }
+    matches[Data(Insecure.SHA1.hash(data: SecCertificateCopyData(certificate) as Data))] = identity
+}
+guard matches.count == 1, let identity = matches.values.first else {
+    fatalError("Found \(matches.count) certificates for \(name): delete the expired ones in Keychain Access.")
+}
+let password = ProcessInfo.processInfo.environment["P12_PASSWORD"] ?? ""
+var parameters = SecItemImportExportKeyParameters()
+parameters.passphrase = Unmanaged.passUnretained(password as CFString)
+var exported: CFData?
+let status = SecItemExport(identity, .formatPKCS12, [], &parameters, &exported)
+guard status == errSecSuccess, let exported else { fatalError("The export failed (\(status)).") }
+FileHandle.standardOutput.write(exported as Data)
+SWIFT
+# Repacked with LibreSSL, whose .p12 files the keychain on the runner can import.
+$openssl pkcs12 -in "$work/export.p12" -passin env:P12_PASSWORD -nodes -out "$work/developer-id.pem"
 $openssl pkcs12 -export -in "$work/developer-id.pem" -passout env:P12_PASSWORD -out "$work/developer-id.p12"
 
 swift package resolve >/dev/null
