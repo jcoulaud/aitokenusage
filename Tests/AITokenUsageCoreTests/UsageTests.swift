@@ -172,6 +172,16 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(UsageAlert.reset(previous: before, fresh: [], at: now, percent: 80).isEmpty)
     }
 
+    @Test func warnsWhenAWeekRunsOutADayEarly() {
+        // 70% used 3.5 days into the week: it runs out at 5 days, 2 days before the reset.
+        let early = account("a", [(.weekly, 70, 3.5 * 86_400), (.session, 99, 3600)])
+        let alerts = UsageAlert.fastPace(for: [early], at: now)
+        #expect(alerts.map(\.title) == ["Claude Code · a: the week is running out early"])
+        #expect(alerts.first?.id.hasSuffix("|pace") == true)
+        // 55% runs out at 6.4 days, less than a day before the reset.
+        #expect(UsageAlert.fastPace(for: [account("a", [(.weekly, 55, 3.5 * 86_400)])], at: now).isEmpty)
+    }
+
     @Test func namesAnAlertWithoutTrappingOnAFarReset() {
         let far = AccountUsage(
             provider: .claude, accountID: "a", name: "a", folderName: "a", plan: nil,
@@ -203,7 +213,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 
     /// A monthly limit lasts the calendar month before its reset.
-    @Test(arguments: [("2026-03-01T12:00:00Z", 28.0), ("2026-02-01T12:00:00Z", 31.0), ("2026-05-01T12:00:00Z", 30.0)])
+    @Test(arguments: [("2026-03-01T00:00:00Z", 28.0), ("2026-02-01T00:00:00Z", 31.0), ("2026-05-01T00:00:00Z", 30.0), ("2026-04-01T12:00:00Z", 31.0)])
     func measuresAMonthByTheCalendar(reset: String, days: Double) throws {
         let resetsAt = try #require(ISO8601DateFormatter().date(from: reset))
         #expect(UsageWindow(id: "m", kind: .monthly, usedPercent: 10, resetsAt: resetsAt).duration == days * 86_400)
@@ -300,7 +310,31 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 }
 
+@Suite struct SummaryTests {
+    @Test func copiesTheLimitsAsText() {
+        let summary = account("a", [(.session, 24, 3600), (.weekly, 86, nil)]).summary(at: now, shown: .used, hidingEmail: false)
+        let lines = summary.split(separator: "\n")
+        #expect(lines.first == "Claude Code · a · a@example.com (Max 5x)")
+        #expect(lines[1].hasPrefix("Session: 24% used, resets "))
+        #expect(lines[2] == "Week: 86% used")
+    }
+
+    @Test func hidesTheEmailWhenAsked() {
+        let account = account("a", [(.session, 24, 3600)])
+        #expect(account.shownName(hidingEmail: false) == "a@example.com")
+        #expect(account.shownName(hidingEmail: true) == "Claude Code · a")
+        #expect(account.summary(at: now, shown: .left, hidingEmail: true).hasPrefix("Claude Code · a (Max 5x)\nSession: 76% left"))
+    }
+}
+
 @Suite struct TimeTextTests {
+    @Test func countsDownToAReset() {
+        #expect(TimeText.countdown(now.addingTimeInterval(30), now: now) == "<1m")
+        #expect(TimeText.countdown(now.addingTimeInterval(18 * 60), now: now) == "18m")
+        #expect(TimeText.countdown(now.addingTimeInterval(2 * 3600 + 41 * 60), now: now) == "2h 41m")
+        #expect(TimeText.countdown(now.addingTimeInterval(3 * 86_400 + 4 * 3600 + 60), now: now) == "3d 4h")
+    }
+
     @Test func tellsHowLongAgo() {
         #expect(TimeText.ago(now.addingTimeInterval(-30), now: now) == "just now")
         #expect(TimeText.ago(now.addingTimeInterval(-4 * 60), now: now) == "4 min ago")

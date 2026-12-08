@@ -27,6 +27,27 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the popover tells when a limit resets.
+enum ResetTimes: String, CaseIterable, Identifiable {
+    /// "23:59", "Thu 08:38".
+    case clock
+    /// "2h 41m", "3d 4h".
+    case countdown
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .clock: "Clock time"
+        case .countdown: "Countdown"
+        }
+    }
+
+    func text(_ date: Date, now: Date) -> String {
+        self == .clock ? TimeText.reset(date, now: now) : TimeText.countdown(date, now: now)
+    }
+}
+
 /// The person's choices, kept in the app's defaults.
 @MainActor
 @Observable
@@ -37,10 +58,15 @@ final class Preferences {
     var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
     var percentShown: PercentShown { didSet { defaults.set(percentShown == .left, forKey: Key.showsRemaining) } }
     var shortcut: GlobalShortcut { didSet { defaults.set(shortcut.rawValue, forKey: Key.shortcut) } }
+    var resetTimes: ResetTimes { didSet { defaults.set(resetTimes.rawValue, forKey: Key.resetTimes) } }
+    /// Shows config folder names instead of emails, as on a shared screen.
+    var hidesEmails: Bool { didSet { defaults.set(hidesEmails, forKey: Key.hidesEmails) } }
     var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
     /// The percent used that counts as near the limit, for its alert and the reset alert.
     var nearLimitPercent: Int { didSet { defaults.set(nearLimitPercent, forKey: Key.nearLimitPercent) } }
     var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
+    /// Warns when a week runs out a day or more before it resets.
+    var paceAlerts: Bool { didSet { defaults.set(paceAlerts, forKey: Key.paceAlerts) } }
     /// The tools turned off, whose CLIs never start.
     var offTools: Set<Provider> { didSet { defaults.set(offTools.map(\.rawValue).sorted(), forKey: Key.offTools) } }
     var hiddenFolderPaths: Set<String> { didSet { defaults.set(hiddenFolderPaths.sorted(), forKey: Key.hiddenFolderPaths) } }
@@ -69,9 +95,12 @@ final class Preferences {
         outageBadge = defaults.bool(forKey: Key.outageBadge)
         percentShown = defaults.bool(forKey: Key.showsRemaining) ? .left : .used
         shortcut = defaults.string(forKey: Key.shortcut).flatMap(GlobalShortcut.init) ?? .off
+        resetTimes = defaults.string(forKey: Key.resetTimes).flatMap(ResetTimes.init) ?? .clock
+        hidesEmails = defaults.bool(forKey: Key.hidesEmails)
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
         resetAlerts = defaults.bool(forKey: Key.resetAlerts)
+        paceAlerts = defaults.bool(forKey: Key.paceAlerts)
         offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
         hiddenFolderPaths = Set(defaults.stringArray(forKey: Key.hiddenFolderPaths) ?? [])
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
@@ -86,6 +115,9 @@ final class Preferences {
         static let outageBadge = "outageBadge"
         static let showsRemaining = "showsRemaining"
         static let shortcut = "shortcut"
+        static let resetTimes = "resetTimes"
+        static let hidesEmails = "hidesEmails"
+        static let paceAlerts = "paceAlerts"
         static let nearLimitAlerts = "nearLimitAlerts"
         static let nearLimitPercent = "nearLimitPercent"
         static let resetAlerts = "resetAlerts"

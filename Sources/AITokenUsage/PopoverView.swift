@@ -64,15 +64,34 @@ struct PopoverView: View {
         return Tile(vertical: 2) {
             ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                 if index > 0 { Theme.line.frame(height: 1) }
+                let actions = actions(for: account)
                 AccountSection(
-                    account: account, staleReason: model.stale[account.id], isPinned: account.id == model.preferences.pinnedAccountID,
-                    percentShown: model.preferences.percentShown, nearLimitPercent: nearLimit, labelWidth: labelWidth, now: now
+                    account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
+                    isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
+                    resetTimes: model.preferences.resetTimes, nearLimitPercent: nearLimit, labelWidth: labelWidth, actions: actions, now: now
                 )
-                .contextMenu {
-                    if account.provider.hasConfigFolders { Button("Hide Account") { model.hide(account) } }
-                }
+                .contextMenu { ForEach(actions) { Button($0.title, action: $0.perform) } }
             }
         }
+    }
+
+    /// What the person can do with an account, from its menu.
+    private func actions(for account: AccountUsage) -> [AccountAction] {
+        let preferences = model.preferences
+        let isPinned = account.id == preferences.pinnedAccountID
+        var actions = [
+            AccountAction(title: isPinned ? "Unpin from Menu Bar" : "Pin to Menu Bar") { preferences.pinnedAccountID = isPinned ? nil : account.id },
+            AccountAction(title: "Copy Limits") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(
+                    account.summary(at: .now, shown: preferences.percentShown, hidingEmail: preferences.hidesEmails), forType: .string)
+            },
+        ]
+        if account.provider.hasConfigFolders, let folder = model.folders(of: account).first {
+            actions.append(AccountAction(title: "Open Config Folder") { NSWorkspace.shared.open(folder.url) })
+            actions.append(AccountAction(title: "Hide Account") { model.hide(account) })
+        }
+        return actions
     }
 
     /// The width of the longest limit label, so every bar starts at one
@@ -170,24 +189,36 @@ private struct OutageTile: View {
     }
 }
 
+/// A command of an account's menu.
+private struct AccountAction: Identifiable {
+    let title: String
+    let perform: () -> Void
+    var id: String { title }
+}
+
 /// One account: its logo, name and plan, then a row for each limit.
 private struct AccountSection: View {
     let account: AccountUsage
+    /// The email, or the folder's name while emails are hidden.
+    let name: String
     /// Why the last refresh failed, when the account shows an older reading.
     let staleReason: String?
     /// True for the account the menu bar shows first.
     let isPinned: Bool
     let percentShown: PercentShown
+    let resetTimes: ResetTimes
     let nearLimitPercent: Double
     let labelWidth: CGFloat
+    let actions: [AccountAction]
     let now: Date
+    @State private var isHovered = false
 
     var body: some View {
         let groups = account.windowGroups
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 ProviderMark(provider: account.provider)
-                Text(account.name)
+                Text(name)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
@@ -203,6 +234,18 @@ private struct AccountSection: View {
                         .help("Shown first in the menu bar")
                         .accessibilityLabel("Pinned to the menu bar")
                 }
+                // The same commands as the right-click menu, in sight under the pointer.
+                Menu {
+                    ForEach(actions) { Button($0.title, action: $0.perform) }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(Theme.tertiaryInk)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .opacity(isHovered ? 1 : 0)
+                .help("Account actions")
+                .accessibilityLabel("Actions for \(name)")
             }
             .frame(minHeight: 22)
             .padding(.bottom, 2)
@@ -229,13 +272,15 @@ private struct AccountSection: View {
             }
         }
         .padding(.vertical, 8)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
     }
 
     private func limit(_ window: UsageWindow, label: String) -> some View {
         LimitRow(
             window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), measuredAt: account.checkedAt, percentShown: percentShown,
-            nearLimitPercent: nearLimitPercent, labelWidth: labelWidth, now: now)
+            resetTimes: resetTimes, nearLimitPercent: nearLimitPercent, labelWidth: labelWidth, now: now)
     }
 }
 
@@ -246,6 +291,7 @@ private struct LimitRow: View {
     let pace: Pace?
     let measuredAt: Date
     let percentShown: PercentShown
+    let resetTimes: ResetTimes
     let nearLimitPercent: Double
     let labelWidth: CGFloat
     let now: Date
@@ -254,7 +300,7 @@ private struct LimitRow: View {
     /// Wide enough for "100%".
     private static let percentWidth: CGFloat = 38
     private static let spacing: CGFloat = 8
-    /// The pace tick hides this early in a window, where it would read as the bar's end.
+    /// The pace tick hides this close to a window's start or end, where it would read as an end of the bar.
     private static let tickStart = 0.03
 
     var body: some View {
@@ -275,13 +321,13 @@ private struct LimitRow: View {
                 ZStack(alignment: .trailing) {
                     // The longest reset text sizes the column, so every row lines up.
                     ForEach(TimeText.resetSamples, id: \.self) { Text($0).hidden() }
-                    Text(window.resetsAt.map { $0 > now ? TimeText.reset($0, now: now) : "" } ?? "")
+                    Text(window.resetsAt.map { $0 > now ? resetTimes.text($0, now: now) : "" } ?? "")
                         .foregroundStyle(Theme.tertiaryInk)
                 }
                 .accessibilityElement(children: .combine)
             }
             if let runsOutAt = pace?.runsOutAt {
-                Text("Runs out \(TimeText.reset(runsOutAt, now: now))")
+                Text(resetTimes == .clock ? "Runs out \(TimeText.reset(runsOutAt, now: now))" : "Runs out in \(TimeText.countdown(runsOutAt, now: now))")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.warn)
                     .padding(.leading, labelWidth + Self.spacing)
@@ -311,10 +357,14 @@ private struct LimitRow: View {
     }
 
     /// "38% of the 5-hour session gone, 25% used".
+    /// The use, then the reset both as a time and as a countdown: "38% of
+    /// the 5-hour session gone, 25% used. Resets 23:59, in 2h 41m."
     private func help(_ percent: Double) -> String {
         let used = "\(Int(percent.rounded()))%"
-        guard let elapsed = pace?.elapsed else { return "\(used) of the \(window.longPhrase) used" }
-        return "\(Int((elapsed * 100).rounded()))% of the \(window.longPhrase) gone, \(used) used"
+        let use =
+            pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) gone, \(used) used" } ?? "\(used) of the \(window.longPhrase) used"
+        guard let resetsAt = window.resetsAt, resetsAt > now else { return use }
+        return "\(use). Resets \(TimeText.reset(resetsAt, now: now)), in \(TimeText.countdown(resetsAt, now: now))."
     }
 }
 
@@ -331,7 +381,7 @@ private struct Bar: View {
             // The track clips the fill, so a sliver of use stays as thin as the bar.
             ZStack(alignment: .leading) {
                 Theme.track
-                color.frame(width: geometry.size.width * min(max(fraction, 0), 1))
+                Capsule().fill(color).frame(width: geometry.size.width * min(max(fraction, 0), 1))
             }
             .clipShape(.capsule)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)

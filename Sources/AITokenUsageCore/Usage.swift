@@ -52,9 +52,15 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
-        self.duration =
-            duration ?? kind.usualDuration
-            ?? resetsAt.flatMap { reset in Calendar(identifier: .gregorian).date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) } }
+        self.duration = duration ?? kind.usualDuration ?? resetsAt.flatMap(Self.monthBefore)
+    }
+
+    /// The length of the calendar month before `reset`, in UTC, where the
+    /// providers' months turn: February before a reset on March 1.
+    private static func monthBefore(_ reset: Date) -> TimeInterval? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar.date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) }
     }
 
     /// The share of a window that must go by before a forecast means more than noise.
@@ -140,10 +146,10 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     package let id: String
     package let provider: Provider
     /// The account's email, or its config folder's name.
-    package let name: String
+    package private(set) var name: String
     /// Its config folder's name, such as "Claude Code · work", which names
     /// it where an email must not show.
-    let folderName: String
+    private(set) var folderName: String
     package let plan: String?
     package let windows: [UsageWindow]
     package let freeResets: FreeResets?
@@ -170,6 +176,33 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
 
     static func id(provider: Provider, accountID: String) -> ID {
         "\(provider.rawValue):\(accountID)"
+    }
+
+    /// This reading as `folder` shows it, though `original`, a folder signed
+    /// in to the same account, read it: under `folder`'s own name.
+    func read(through folder: ConfigFolder, insteadOf original: ConfigFolder) -> AccountUsage {
+        var usage = self
+        usage.folderName = folder.displayName
+        if name == original.accountName { usage.name = folder.accountName }
+        return usage
+    }
+
+    /// The account's email, or its config folder's name while emails are
+    /// hidden, as on a shared screen.
+    package func shownName(hidingEmail: Bool) -> String {
+        hidingEmail && name.contains("@") ? folderName : name
+    }
+
+    /// The account's limits as text to paste: its folder, email and plan,
+    /// then a line for each limit, then its extra usage.
+    package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool) -> String {
+        let name = shownName(hidingEmail: hidingEmail)
+        let title = (name.contains("@") ? "\(folderName) · \(name)" : folderName) + (plan.map { " (\($0))" } ?? "")
+        let limits = windows.map { window in
+            let reset = window.resetsAt.flatMap { $0 > date ? ", resets \(TimeText.reset($0, now: date))" : nil } ?? ""
+            return "\(window.label): \(shown.text(window.percent(at: date))) \(shown.rawValue)\(reset)"
+        }
+        return ([title] + limits + [extraUsage?.text()].compactMap(\.self)).joined(separator: "\n")
     }
 
     /// True when a limit shows a warning: used up, used to `nearLimit`

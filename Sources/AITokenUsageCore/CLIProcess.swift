@@ -262,7 +262,7 @@ private final class SpawnedProcess: @unchecked Sendable {
         // The group outlives its leader while a child, such as a language server, runs.
         let groupEnded = reaped && kill(-pid, 0) != 0
         guard !groupEnded, DispatchTime.now() < deadline else {
-            kill(-pid, SIGKILL)
+            if !groupEnded { kill(-pid, SIGKILL) }
             if !reaped { waitpid(pid, &status, 0) }
             _ = running.withLock { $0.removeValue(forKey: pid) }
             return

@@ -111,7 +111,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
         let limits = gauges.map {
             let percent = Int(percentShown.value($0.percent).rounded())
-            return "\($0.account.name) on \($0.account.provider.displayName), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
+            let name = $0.account.shownName(hidingEmail: model.preferences.hidesEmails)
+            return "\(name) on \($0.account.provider.displayName), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
         }
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
         let attention = model.toolsNeedingAttention.map(\.provider.displayName)

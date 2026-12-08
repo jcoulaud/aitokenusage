@@ -103,8 +103,13 @@ final class AppModel {
         preferences.outageBadge ? outages.filter { !preferences.offTools.contains($0.provider) } : []
     }
 
+    /// The config folders signed in to `account`.
+    func folders(of account: AccountUsage) -> [ConfigFolder] {
+        folders.filter { accountByFolder[$0.url]?.id == account.id }
+    }
+
     func hide(_ account: AccountUsage) {
-        preferences.hiddenFolderPaths.formUnion(folders.filter { accountByFolder[$0.url]?.id == account.id }.map(\.url.path))
+        preferences.hiddenFolderPaths.formUnion(folders(of: account).map(\.url.path))
         accounts.removeAll { $0.id == account.id }
     }
 
@@ -115,7 +120,10 @@ final class AppModel {
 
     /// Reads, when the popover opens, the tools read longer than `popoverRefreshAge` ago.
     func refreshIfOld() {
-        let old = Set(Provider.allCases.filter { lastRead[$0].map { $0.timeIntervalSinceNow < -Self.popoverRefreshAge } ?? true })
+        let old = Set(
+            Provider.allCases.filter {
+                !preferences.offTools.contains($0) && lastRead[$0].map { $0.timeIntervalSinceNow < -Self.popoverRefreshAge } ?? true
+            })
         if !old.isEmpty { read(only: old) }
     }
 
@@ -146,15 +154,16 @@ final class AppModel {
     /// account as soon as its CLI answers.
     private func refresh(only providers: Set<Provider>?) async {
         let previous = accounts
-        let snapshot = await reader.read(off: preferences.offTools, hidden: preferences.hiddenFolderPaths, only: providers) { [weak self] accounts, stale in
+        let snapshot = await reader.read(off: preferences.offTools, hidden: preferences.hiddenFolderPaths, only: providers) {
+            @MainActor [weak self] partial in
+            // Checked on the main actor: a read stopped for a newer one shows nothing more.
             guard !Task.isCancelled else { return }
-            await self?.show(accounts, stale: stale)
+            self?.show(partial)
         }
         guard !Task.isCancelled else { return }
-        show(snapshot.accounts, stale: snapshot.stale)
+        show(snapshot)
+        // A tool still reading would show as signed out, so the tools wait for every answer.
         tools = snapshot.tools
-        folders = snapshot.folders
-        accountByFolder = snapshot.accountByFolder
         otherTools = snapshot.otherTools
         let now = Date.now
         for provider in providers ?? Set(Provider.allCases) {
@@ -175,9 +184,11 @@ final class AppModel {
         await sendAlerts(previous: previous)
     }
 
-    private func show(_ accounts: [AccountUsage], stale: [AccountUsage.ID: String]) {
-        self.accounts = accounts
-        self.stale = stale
+    private func show(_ snapshot: UsageSnapshot) {
+        accounts = snapshot.accounts
+        stale = snapshot.stale
+        folders = snapshot.folders
+        accountByFolder = snapshot.accountByFolder
     }
 
     /// Waits for the soonest tool due.
@@ -222,6 +233,7 @@ final class AppModel {
         var due: [UsageAlert] = []
         if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }
         if preferences.resetAlerts { due += UsageAlert.reset(previous: previous, fresh: freshAccounts, at: now, percent: threshold) }
+        if preferences.paceAlerts { due += UsageAlert.fastPace(for: freshAccounts, at: now) }
         if preferences.unusedQuotaAlerts {
             due += UsageAlert.unused(
                 for: freshAccounts, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),

@@ -93,6 +93,8 @@ enum ClaudeProbe {
             guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
                 used.exponent == limit.exponent, let share = percent(used.amountMinor, of: limit.amountMinor)
             else { return nil }
+            // Amounts only from a currency code and a sane number of minor digits; the share alone otherwise.
+            guard (0...4).contains(used.exponent), used.currency.wholeMatch(of: /[A-Z]{3}/) != nil else { return ExtraUsage(percent: share) }
             let amount = { (money: Usage.Spend.Money) in Decimal(money.amountMinor) / pow(10, money.exponent) }
             return ExtraUsage(percent: share, spent: amount(used), budget: amount(limit), currency: used.currency)
         }

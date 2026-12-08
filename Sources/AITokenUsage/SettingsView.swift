@@ -2,6 +2,7 @@ import AITokenUsageCore
 import ServiceManagement
 import Sparkle
 import SwiftUI
+import UserNotifications
 
 /// The panes of the settings window, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
@@ -72,7 +73,7 @@ struct SettingsView: View {
         }
         // Taller for many tools and folders; the width fits every pane.
         .frame(width: Self.size.width)
-        .frame(minHeight: Self.size.height, maxHeight: .infinity)
+        .frame(minHeight: Self.size.height, idealHeight: Self.size.height, maxHeight: .infinity)
     }
 
     private var sidebar: some View {
@@ -123,7 +124,9 @@ private struct GeneralPane: View {
             }
             Picker("Account", selection: $preferences.pinnedAccountID) {
                 Text("The fullest").tag(String?.none)
-                ForEach(model.accounts) { Text("\($0.name) · \($0.provider.displayName)").tag(Optional($0.id)) }
+                ForEach(model.accounts) {
+                    Text("\($0.shownName(hidingEmail: preferences.hidesEmails)) · \($0.provider.displayName)").tag(Optional($0.id))
+                }
                 if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
                     Text("An account not read now").tag(Optional(pinned))
                 }
@@ -133,6 +136,13 @@ private struct GeneralPane: View {
             }
             .pickerStyle(.segmented)
             Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
+        }
+        Section("Popover") {
+            Picker("Reset times", selection: $preferences.resetTimes) {
+                ForEach(ResetTimes.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Toggle("Hide email addresses", isOn: $preferences.hidesEmails)
         }
         Section {
             Picker("Shortcut to open", selection: $preferences.shortcut) {
@@ -192,8 +202,21 @@ private struct ToolsPane: View {
 
 private struct NotificationsPane: View {
     @Bindable var preferences: Preferences
+    /// Off in System Settings, so no alert can show.
+    @State private var isDenied = false
 
     var body: some View {
+        if isDenied {
+            Section {
+                HStack {
+                    Text("Notifications are off for AI Token Usage in System Settings.").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    if let settings = Self.notificationSettings {
+                        Button("Open Notifications") { NSWorkspace.shared.open(settings) }.controlSize(.small)
+                    }
+                }
+            }
+        }
         Section("Almost used up") {
             Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
             Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
@@ -218,6 +241,22 @@ private struct NotificationsPane: View {
         } footer: {
             Text("For weekly and monthly limits.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
+        Section("Pace") {
+            Toggle("Warn when a week is on pace to run out a day early", isOn: $preferences.paceAlerts)
+        }
+        .task { await readAuthorization() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await readAuthorization() }
+        }
+    }
+
+    private static let notificationSettings = URL(
+        string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
+
+    private func readAuthorization() async {
+        // Notification Center needs an app bundle; a bare `swift run` has none.
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        isDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 }
 

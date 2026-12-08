@@ -180,8 +180,9 @@ import Testing
         let copy = home.appending(path: ".claude-copy", directoryHint: .isDirectory)
         #expect(FileManager.default.fileExists(atPath: home.appending(path: ".claude/asked").path))
         #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "asked").path))
-        // The folder not asked shows the account it shares.
+        // The folder not asked shows the account it shares, under its own name.
         #expect(snapshot.accountByFolder[copy]?.id == "claude:user:org")
+        #expect(snapshot.accountByFolder[copy]?.folderName == "Claude Code · copy")
 
         try Data().write(to: home.appending(path: ".claude/fail"))
         let next = await reader.read()
@@ -207,9 +208,32 @@ import Testing
         try installClaude()
         try installAgy(version: "1.5.22", delay: 2)
         let seen = Seen()
-        let snapshot = await reader().read { accounts, _ in await seen.add(accounts.map(\.provider)) }
+        let snapshot = await reader().read { partial in await seen.add(partial.accounts.map(\.provider)) }
         #expect(await seen.lists.first == [.claude])
         #expect(snapshot.accounts.map(\.provider) == [.claude, .antigravity])
+    }
+
+    /// A cold start where the first folder fails and its sibling answers: one account, no problem to tell.
+    @Test func coversAFailedFolderWithItsSiblingsReading() async throws {
+        try installClaude()
+        try Data().write(to: home.appending(path: ".claude/fail"))
+        let snapshot = await reader().read()
+        #expect(snapshot.accounts.map(\.id) == ["claude:user:org"])
+        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
+    }
+
+    /// While a slow tool probes again, its failed reading stays stale.
+    @Test func keepsAStaleReadingStaleWhileItsToolProbes() async throws {
+        try installClaude()
+        try installAgy(version: "1.5.22")
+        let reader = reader()
+        _ = await reader.read()
+        try installScript("agy", "[ \"$1\" = --version ] && { echo 'agy 1.5.22'; exit 0; }; exit 1")
+        _ = await reader.read()
+        try installAgy(version: "1.5.22", delay: 2)
+        let seen = SeenStale()
+        _ = await reader.read { partial in await seen.add(partial.stale.keys.contains { $0.hasPrefix("antigravity:") }) }
+        #expect(await seen.values.first == true)
     }
 
     @Test func readsOnlyTheToolsAskedAndKeepsTheOthers() async throws {
@@ -236,6 +260,12 @@ import Testing
 private actor Seen {
     var lists: [[Provider]] = []
     func add(_ list: [Provider]) { lists.append(list) }
+}
+
+/// Whether each progress of a read had a stale Antigravity account.
+private actor SeenStale {
+    var values: [Bool] = []
+    func add(_ value: Bool) { values.append(value) }
 }
 
 /// How a refresh merges its results with the last readings.

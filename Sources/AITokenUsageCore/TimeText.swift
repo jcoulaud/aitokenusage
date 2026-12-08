@@ -8,6 +8,15 @@ package enum TimeText {
         return date.formatted(left < 86_400 ? hourStyle : left <= 6 * 86_400 ? weekdayStyle : dayStyle)
     }
 
+    /// The time left until `date`: "18m", "2h 41m", "3d 4h", or "<1m".
+    package static func countdown(_ date: Date, now: Date) -> String {
+        let minutes = Int(date.timeIntervalSince(now) / 60)
+        if minutes < 1 { return "<1m" }
+        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 24 * 60 { return "\(minutes / 60)h \(minutes % 60)m" }
+        return "\(minutes / (24 * 60))d \(minutes / 60 % 24)h"
+    }
+
     /// Texts as wide as the longest `reset` gives in the person's locale,
     /// such as "Wed 10:58 PM", to size a column for it.
     package static let resetSamples: [String] = {

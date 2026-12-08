@@ -33,7 +33,7 @@ struct ToolsView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(folder.shortPath).font(.system(size: 12))
-                    if let email = model.accountByFolder[folder.url]?.name {
+                    if let email = model.accountByFolder[folder.url]?.shownName(hidingEmail: model.preferences.hidesEmails) {
                         Text(email).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
@@ -75,7 +75,8 @@ struct ToolsView: View {
 private struct ActionButton: View {
     let action: ToolAction
     let model: AppModel
-    @State private var copied = false
+    /// When the command was copied, until the button reads Copy again.
+    @State private var copiedAt: Date?
 
     var body: some View {
         Button {
@@ -83,20 +84,19 @@ private struct ActionButton: View {
             case .copy(let text):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
-                copied = true
+                copiedAt = .now
             case .open(let url): NSWorkspace.shared.open(url)
             case .retry: model.refreshNow()
             }
         } label: {
-            if copied { Label("Copied", systemImage: "checkmark") } else { Text(action.title) }
+            if case .copy = action, copiedAt != nil { Label("Copied", systemImage: "checkmark") } else { Text(action.title) }
         }
         .controlSize(.small)
         .help(action.help)
         // The button reads Copy again, for the next time.
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
+        .task(id: copiedAt) {
+            guard copiedAt != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            copiedAt = nil
         }
     }
 }

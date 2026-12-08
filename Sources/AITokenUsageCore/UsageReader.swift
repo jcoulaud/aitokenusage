@@ -34,38 +34,41 @@ package actor UsageReader {
     /// Probes every config folder of the providers that are not `off`,
     /// except the folders whose path is in `hidden`. With `only`, it probes
     /// the folders of those providers and the folders never read, and the
-    /// others keep what their last probe returned. `progress` gets the
-    /// accounts and stale reasons as each probe ends, so a fast CLI shows
-    /// before a slow one answers.
+    /// others keep what their last probe returned. `progress` gets a
+    /// snapshot as each probe ends, with the folders still probing as their
+    /// last probe left them, so a fast CLI shows before a slow one answers.
     package func read(
-        off: Set<Provider> = [], hidden: Set<String> = [], only: Set<Provider>? = nil,
-        progress: (@Sendable ([AccountUsage], [AccountUsage.ID: String]) async -> Void)? = nil
+        off: Set<Provider> = [], hidden: Set<String> = [], only: Set<Provider>? = nil, progress: (@Sendable (UsageSnapshot) async -> Void)? = nil
     ) async -> UsageSnapshot {
         context = context.rescanned()
         let folders = Provider.allCases.filter { !off.contains($0) }.flatMap { ConfigFolder.all($0, in: context.home) }
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
-        let probed = readFolders.filter { only?.contains($0.provider) ?? true || lastResults[$0.url] == nil }
-        let kept = lastResults.filter { url, _ in readFolders.contains { $0.url == url } && !probed.contains { $0.url == url } }
-        let accountID = { [context] (folder: ConfigFolder) in folder.accountID(home: context.home) }
+        let previous = lastResults.filter { url, _ in readFolders.contains { $0.url == url } }
+        let probed = readFolders.filter { only?.contains($0.provider) ?? true || previous[$0.url] == nil }
         let last = lastReading
+        let snapshot = { [context] (results: Results) in
+            Self.snapshot(results: results, last: last, folders: folders, readFolders: readFolders, off: off, context: context)
+        }
         try? context.prepare()
         let fresh = await probeAll(probed) { done in
-            guard let progress else { return }
-            // A folder still probing shows its last reading meanwhile.
-            let pending = probed.filter { done[$0.url] == nil }.compactMap { folder in
-                last[folder.url].map { (folder.url, Result<AccountUsage, any Error>.success($0)) }
-            }
-            let merged = Self.merge(
-                folders: readFolders, results: kept.merging(pending) { $1 }.merging(done) { $1 }, last: last, accountID: accountID)
-            await progress(merged.accounts, merged.stale)
+            guard let progress, !Task.isCancelled else { return }
+            await progress(snapshot(previous.merging(done) { $1 }).snapshot)
         }
-        let results = kept.merging(fresh) { $1 }
-        let merged = Self.merge(folders: readFolders, results: results, last: last, accountID: accountID)
+        let results = previous.merging(fresh) { $1 }
+        let (final, readings) = snapshot(results)
         // A read stopped for a newer one keeps nothing of its own.
         if !Task.isCancelled {
-            lastReading = merged.readings
+            lastReading = readings
             lastResults = results
         }
+        return final
+    }
+
+    /// What `results` show, over the `last` readings, and the reading each folder keeps.
+    private static func snapshot(
+        results: Results, last: [URL: AccountUsage], folders: [ConfigFolder], readFolders: [ConfigFolder], off: Set<Provider>, context: ProbeContext
+    ) -> (snapshot: UsageSnapshot, readings: [URL: AccountUsage]) {
+        let merged = merge(folders: readFolders, results: results, last: last) { $0.accountID(home: context.home) }
         let tools = Provider.allCases.map { provider in
             let own = readFolders.filter { $0.provider == provider }
             return off.contains(provider)
@@ -76,9 +79,10 @@ package actor UsageReader {
                     allHidden: own.isEmpty && folders.contains { $0.provider == provider },
                     isInstalled: context.executable(provider.executableName) != nil, hasApp: context.hasApp(provider))
         }
-        return UsageSnapshot(
+        let snapshot = UsageSnapshot(
             accounts: merged.accounts, stale: merged.stale, tools: tools, otherTools: OtherTool.installed(in: context), folders: folders,
             readFolders: readFolders, accountByFolder: merged.readings)
+        return (snapshot, merged.readings)
     }
 
     /// Probes `folders` at once, each Claude account once: folders signed in
@@ -104,20 +108,28 @@ package actor UsageReader {
             var results = Results()
             for await done in group {
                 results.merge(done) { $1 }
-                await each(results)
+                if !Task.isCancelled { await each(results) }
             }
             return results
         }
     }
 
-    /// The first of `siblings` to answer gives its result to every one of
-    /// them that has none; each one that failed before it keeps its failure.
+    /// The first of `siblings` to answer gives its reading, under each
+    /// one's own folder name, to every other one, but to a folder found
+    /// signed out or switched to another account meanwhile.
     private static func probe(_ siblings: [ConfigFolder], in context: ProbeContext) async -> Results {
         var results = Results()
         for folder in siblings {
             do {
                 let usage = try await probe(folder, in: context)
-                for sibling in siblings where results[sibling.url] == nil { results[sibling.url] = .success(usage) }
+                for sibling in siblings {
+                    if case .failure(let error) = results[sibling.url], let failure = error as? ProbeError,
+                        failure == .notSignedIn || failure == .accountChanged
+                    {
+                        continue
+                    }
+                    results[sibling.url] = .success(sibling == folder ? usage : usage.read(through: sibling, insteadOf: folder))
+                }
                 return results
             } catch {
                 results[folder.url] = .failure(error)

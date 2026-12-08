@@ -109,8 +109,10 @@ final class BenchTests {
             let clock = ContinuousClock.now
             let cpuStart = Self.cpuMilliseconds()
             let shown = Shown()
-            let snapshot = await reader.read { accounts, stale in
-                if accounts.contains(where: { $0.provider == .claude && stale[$0.id] == nil }) { await shown.mark(ContinuousClock.now - clock) }
+            let started = Date.now
+            let snapshot = await reader.read { partial in
+                // Only a reading taken by this read counts, not the last one shown meanwhile.
+                if partial.accounts.contains(where: { $0.provider == .claude && $0.checkedAt >= started }) { await shown.mark(ContinuousClock.now - clock) }
             }
             let elapsed = ContinuousClock.now - clock
             cpu.append(Self.cpuMilliseconds() - cpuStart)

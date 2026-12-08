@@ -42,13 +42,24 @@ line under Unreleased. -->
   the reset.
 - Bars get longer when your limits have short names, and long names such as
   a model's week no longer get cut.
-- A bar with a sliver of use stays flat, and bars slide to their new value
-  unless Reduce Motion is on.
+- A nearly empty bar stays inside its track, and bars slide to their new
+  value unless Reduce Motion is on.
 - The pinned account shows a pin in the popover.
 - The Settings window can be made taller, and About links to the changelog
   and to the issue tracker.
 - The Copy button in Settings › Tools reads Copy again two seconds after a
   copy.
+- Each account in the popover has a menu, under the pointer or on a right
+  click: pin it to the menu bar, copy its limits as text, open its config
+  folder, or hide it.
+- Settings › General can hide email addresses, for a shared screen, and can
+  show reset times as a countdown, such as "2h 41m".
+- Hover a limit to see its reset as a time and as a countdown.
+- A new alert warns when a week is on pace to run out a day or more before
+  it resets. Turn it on in Settings › Notifications.
+- Settings › Notifications tells you when macOS has notifications turned off
+  for the app, with a button to turn them on.
+- Clicking an alert opens the popover.
 
 ## 0.1.2 - 2026-12-08
 

@@ -69,6 +69,12 @@ import Testing
         #expect(spend.text == "Extra usage: ¥1,500 of ¥6,000 this month")
     }
 
+    @Test func tellsOnlyTheShareOfAnOddAmount() throws {
+        let odd = { (minor: Int) in #"{"amount_minor":\#(minor),"currency":"","exponent":-2}"# }
+        let spend = try read(extra: #""spend":{"enabled":true,"used":\#(odd(10)),"limit":\#(odd(40))}"#)
+        #expect(spend.text == "Extra usage: 25% of this month's budget spent")
+    }
+
     @Test func keepsTheLimitsWhenExtraUsageChangesShape() throws {
         let read = try read(extra: #""spend":{"enabled":"yes"}"#)
         #expect(read.limits == ["Week 100"])
