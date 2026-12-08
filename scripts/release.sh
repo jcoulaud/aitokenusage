@@ -41,21 +41,23 @@ rm -rf "$assets" "$staging"
 mkdir -p "$assets" "$staging"
 # Keeps the earlier releases in the appcast. Only a 404 means a first release:
 # any other failure would drop the earlier ones.
-status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
-  --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
-case "$status" in
-  200) mv "$assets/appcast.download" "$assets/appcast.xml" ;;
-  404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
-  *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
-esac
 # Sparkle offers an update only for a higher CFBundleVersion, and an older
 # version must never become the latest release.
 build="$(plist CFBundleVersion)"
-published="$(sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' "$assets/appcast.xml" 2>/dev/null | sort -n | tail -1)"
-if [ "${PUBLISH:-}" = 1 ] && [ -n "$published" ] && [ "$build" -le "$published" ]; then
-  echo "CFBundleVersion $build is not above the published $published. Raise it first." >&2
-  exit 1
-fi
+status="$(curl --silent --show-error --location --output "$assets/appcast.download" \
+  --write-out '%{http_code}' "$repo/releases/latest/download/appcast.xml")"
+case "$status" in
+  200)
+    mv "$assets/appcast.download" "$assets/appcast.xml"
+    published="$(sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' "$assets/appcast.xml" | sort -n | tail -1)"
+    if [ "${PUBLISH:-}" = 1 ] && [ -n "$published" ] && [ "$build" -le "$published" ]; then
+      echo "CFBundleVersion $build is not above the published $published. Raise it first." >&2
+      exit 1
+    fi
+    ;;
+  404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
+  *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
+esac
 
 scripts/bundle.sh release
 app=".build/AI Token Usage.app"
@@ -83,8 +85,10 @@ appcast_key=()
 "$tools/generate_appcast" ${appcast_key[@]+"${appcast_key[@]}"} \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo" "$assets"
 # Without a usable key, generate_appcast only warns and leaves the update unsigned.
-grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignature=' || {
-  echo "The appcast has no EdDSA signature for $(basename "$dmg"): check the Sparkle key against SUPublicEDKey." >&2
+# Checks the entry of this build, since an earlier one may share the DMG name.
+signed="//*[local-name()='item'][*[local-name()='version']='$build']/*[local-name()='enclosure']/@*[local-name()='edSignature']"
+xmllint --xpath "$signed" "$assets/appcast.xml" >/dev/null 2>&1 || {
+  echo "The appcast has no EdDSA signature for build $build: check the Sparkle key against SUPublicEDKey." >&2
   exit 1
 }
 # The website links to releases/latest/download/AITokenUsage.dmg. Kept out of
