@@ -178,7 +178,6 @@ final class AppModel {
     /// account as soon as its CLI answers.
     private func refresh(only providers: Set<Provider>?) async {
         let previous = accounts
-        let started = Date.now
         let snapshot = await reader.read(
             off: preferences.offTools, hidden: preferences.hiddenFolderPaths, added: preferences.addedFolderPaths.map { URL(filePath: $0) }, only: providers
         ) {
@@ -207,14 +206,14 @@ final class AppModel {
         for provider in Provider.allCases where !preferences.offTools.contains(provider) {
             // A tool this read skipped keeps its time, which may be a reset read now due,
             // unless an account it found just now resets sooner.
-            let own = accounts.filter { $0.provider == provider && (read.contains(provider) || $0.checkedAt >= started) }
+            let own = accounts.filter { $0.provider == provider && (read.contains(provider) || snapshot.readNow.contains($0.id)) }
             let next = policy.next(
                 lastRead: lastRead[provider] ?? now, lastActivity: lastActivity[provider], failedRefreshes: failedRefreshes[provider, default: 0],
                 reset: own.nextReset(after: now), now: now)
             nextRead[provider] = read.contains(provider) ? next : min(kept[provider] ?? next, next)
         }
         scheduleNext()
-        await sendAlerts(previous: previous, readSince: started)
+        await sendAlerts(previous: previous, readNow: snapshot.readNow)
     }
 
     private func show(_ snapshot: UsageSnapshot) {
@@ -257,12 +256,12 @@ final class AppModel {
         if !isRefreshing { scheduleNext() }
     }
 
-    /// Posts the alerts the person wants, each once, for the accounts read
-    /// since `readSince`. `previous` is the reading before this refresh,
-    /// which still shows a window that reset.
-    private func sendAlerts(previous: [AccountUsage], readSince: Date) async {
+    /// Posts the alerts the person wants, each once, for the accounts this
+    /// refresh read. `previous` is the reading before this refresh, which
+    /// still shows a window that reset.
+    private func sendAlerts(previous: [AccountUsage], readNow: Set<AccountUsage.ID>) async {
         let now = Date.now
-        let freshAccounts = accounts.filter { stale[$0.id] == nil && $0.checkedAt >= readSince }
+        let freshAccounts = accounts.filter { stale[$0.id] == nil && readNow.contains($0.id) }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
         if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }

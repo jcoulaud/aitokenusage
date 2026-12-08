@@ -261,6 +261,9 @@ import Testing
         let snapshot = await reader.read(only: [.antigravity])
         #expect(FileManager.default.fileExists(atPath: home.appending(path: ".claude-copy/asked").path))
         #expect(snapshot.accounts.filter { $0.provider == .claude }.count == 2)
+        // The first folder's account was kept, not read again.
+        #expect(snapshot.readNow.contains("claude:other"))
+        #expect(!snapshot.readNow.contains("claude:user:org"))
     }
 
     @Test func reportsTheAntigravityAppWithoutItsCLI() async throws {

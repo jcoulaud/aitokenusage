@@ -16,6 +16,9 @@ package struct UsageSnapshot: Sendable {
     package let readFolders: [ConfigFolder]
     /// The account each folder last read, by the folder's URL.
     package let accountByFolder: [URL: AccountUsage]
+    /// The accounts this refresh read, not kept from an earlier one; none
+    /// in a progress snapshot.
+    package var readNow: Set<AccountUsage.ID> = []
 }
 
 /// Reads every signed-in account's limits through its CLI.
@@ -47,10 +50,10 @@ package actor UsageReader {
         let folders = ConfigFolder.all(in: context.home, off: off, added: added)
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
         // A folder signed in to another account since its last read counts as never read.
-        let previous = lastResults.filter { url, result in
+        let previous = lastResults.filter { url, _ in
             guard let folder = readFolders.first(where: { $0.url == url }) else { return false }
-            guard case .success(let usage) = result, let current = folder.accountID(home: context.home) else { return true }
-            return usage.id == current
+            guard let current = folder.accountID(home: context.home), let last = lastReading[url] else { return true }
+            return last.id == current
         }
         let probed = readFolders.filter { only?.contains($0.provider) ?? true || previous[$0.url] == nil }
         let last = lastReading
@@ -63,7 +66,9 @@ package actor UsageReader {
             await progress(snapshot(previous.merging(done) { $1 }, false).snapshot)
         }
         let results = previous.merging(fresh) { $1 }
-        let (final, readings) = snapshot(results, !Task.isCancelled)
+        let (built, readings) = snapshot(results, !Task.isCancelled)
+        var final = built
+        final.readNow = Set(fresh.values.compactMap { try? $0.get().id })
         // A read stopped for a newer one keeps nothing of its own.
         if !Task.isCancelled {
             lastReading = readings
