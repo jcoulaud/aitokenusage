@@ -99,7 +99,7 @@ environment is ever recreated:
 
 To set or renew the first five, run this in Terminal on the Mac that has the
 certificate, from an up-to-date checkout of `main`. 1Password asks to share
-the login, then macOS asks to allow the keychain export. It reads everything
+the login, then macOS may ask to allow the keychain export. It reads everything
 before it sets anything:
 
 ```sh
