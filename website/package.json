@@ -6,10 +6,11 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "astro dev --host 127.0.0.1 --port 4321",
-    "build": "astro build",
-    "preview": "astro preview",
-    "check": "astro check"
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev --host 127.0.0.1 --port 4321",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
+    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "deploy": "bun run build && bunx wrangler deploy"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

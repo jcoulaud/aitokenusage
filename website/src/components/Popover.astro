@@ -1,0 +1,140 @@
+---
+import { Image } from "astro:assets";
+import type { Account } from "../sample";
+
+interface Props {
+  accounts: Account[];
+}
+const { accounts } = Astro.props;
+---
+
+<div class="pop">
+  {accounts.map((account, i) => (
+    <div class="acc">
+      <div class="h" data-target={i === 1 ? "account" : undefined}>
+        <Image class="logo" src={account.logo} alt={account.provider} width={36} height={36} loading="eager" />
+        <b>{account.name}</b>
+        {account.plan && <i>{account.plan}</i>}
+      </div>
+      {account.rows.map((row) => (
+        <div class:list={["r", { warn: row.used > row.pace }]}>
+          <span class="l">{row.label}</span>
+          <span class="bar"><b style={`width:${row.used}%`}></b><u style={`left:${row.pace}%`}></u></span>
+          <span class="p" data-target={i === 0 && row.runsOut ? "used" : undefined}>{row.used}%</span>
+          <span class="t">{row.resets}</span>
+          {row.runsOut && <span class="out" data-target={i === 0 ? "runs-out" : undefined}>{row.runsOut}</span>}
+        </div>
+      ))}
+    </div>
+  ))}
+</div>
+
+<style>
+  /* The app's own dark colors (Sources/AITokenUsage/Theme.swift). */
+  .pop {
+    --pop-ink: #f2f2f4;
+    --pop-2: #b4b6bd;
+    --pop-3: #9a9da6;
+    --pop-line: #383a40;
+    --pop-warn: #f2c14e;
+    --pop-bg: #1c1d21;
+    --pop-track: #3d3f46;
+    --pop-fill: #c4c6cc;
+    padding: 2px 14px;
+    background: var(--pop-bg);
+    border-radius: 16px;
+    font: 12px/16px -apple-system, BlinkMacSystemFont, var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.005em;
+    color: var(--pop-ink);
+  }
+  .acc {
+    padding: 9px 0 10px;
+  }
+  .acc + .acc {
+    border-top: 1px solid var(--pop-line);
+  }
+  .h {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .h b {
+    overflow: hidden;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .h i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--pop-3);
+    white-space: nowrap;
+  }
+  .logo {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    object-fit: contain;
+  }
+  .r {
+    display: grid;
+    grid-template-columns: 48px 1fr 32px 86px;
+    column-gap: 8px;
+    align-items: center;
+    margin-top: 7px;
+    white-space: nowrap;
+  }
+  .l {
+    color: var(--pop-2);
+  }
+  .bar {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--pop-track);
+  }
+  .bar b {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 3px;
+    background: var(--pop-fill);
+  }
+  /* The tick where an even pace would put the fill, cut out of the bar. */
+  .bar u {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--pop-ink);
+    box-shadow: 0 0 0 1.25px var(--pop-bg);
+  }
+  .warn .bar b {
+    background: linear-gradient(#f5b638, #e39212);
+  }
+  .p {
+    text-align: right;
+    font-weight: 600;
+  }
+  .warn .p,
+  .out {
+    color: var(--pop-warn);
+  }
+  .t {
+    text-align: right;
+    color: var(--pop-3);
+  }
+  .out {
+    grid-column: 2 / -1;
+    justify-self: start;
+    margin-top: 1px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+  }
+</style>

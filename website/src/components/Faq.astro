@@ -1,11 +1,10 @@
 ---
 import { repo } from "../links";
 
-// Every answer comes from the README or the Swift sources.
 const rows = [
   {
-    q: "Does it use my tokens?",
-    a: "No. Checking limits never runs a model.",
+    q: "Does checking my limits use tokens?",
+    a: "No. The app checks usage without running a model.",
   },
   {
     q: "Which plans work?",
@@ -13,7 +12,7 @@ const rows = [
   },
   {
     q: "What do I need?",
-    a: "macOS 14+ on Apple silicon or Intel. Install and sign in to <code>claude</code>, <code>codex</code> or <code>agy</code> (1.5.22+ for Antigravity).",
+    a: "macOS 14+ on Apple silicon or Intel. Sign in to <code>claude</code>, <code>codex</code> or <code>agy</code>. For Antigravity, you need version 1.5.22 or later.",
   },
   {
     q: "Who signs the download?",
@@ -21,7 +20,7 @@ const rows = [
   },
   {
     q: "Does it save my usage?",
-    a: "Usage stays in memory. The app saves only your settings.",
+    a: "Usage stays in memory. The app saves only your settings and which alerts it already showed, so none repeats.",
   },
 ];
 ---
@@ -32,7 +31,7 @@ const rows = [
       <h2 class="font-serif text-3xl leading-[1.06] font-semibold tracking-tight md:text-5xl">Questions</h2>
       <p class="hand">
         before you install
-        <svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 7 C 24 3, 41 10, 45 29 M36 21 L45 30 L52 19" /></svg>
+        <svg class="sketch" viewBox="0 0 60 34" aria-hidden="true"><path d="M4 7 C 24 3, 41 10, 45 29 M36 21 L45 30 L52 19" /></svg>
       </p>
     </div>
 
@@ -51,7 +50,7 @@ const rows = [
     </div>
 
     <p class="more">
-      anything else? <a href={repo} target="_blank" rel="noopener">it's all on GitHub</a>
+      more questions? <a href={repo} target="_blank" rel="noopener">read the README on GitHub</a>
     </p>
   </div>
 </section>
@@ -101,11 +100,9 @@ const rows = [
     width: 44px;
     height: 25px;
     margin-top: 8px;
-    fill: none;
-    stroke: currentColor;
+  }
+  .hand path {
     stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .rows {
     display: grid;
@@ -118,7 +115,6 @@ const rows = [
     background: var(--color-paper);
     transition: background-color 0.25s ease-out;
   }
-  /* The open row is the coral one. */
   details[open]:not(.closing) {
     background: var(--color-coral);
   }
@@ -139,6 +135,9 @@ const rows = [
     outline: 3px solid var(--color-coral-deep);
     outline-offset: 3px;
   }
+  details[open]:not(.closing) summary:focus-visible {
+    outline-color: var(--color-ink);
+  }
   h3 {
     font: 600 19px/1.25 var(--font-serif);
     letter-spacing: -0.01em;
@@ -158,7 +157,6 @@ const rows = [
     stroke-width: 2.5;
     stroke-linecap: round;
   }
-  /* The plus turns into a cross. */
   details[open]:not(.closing) .plus {
     rotate: 45deg;
   }

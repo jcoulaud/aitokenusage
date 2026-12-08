@@ -78,9 +78,9 @@ grep -F "$(basename "$dmg")" "$assets/appcast.xml" | grep -q 'sparkle:edSignatur
   echo "The appcast has no EdDSA signature for $(basename "$dmg")." >&2
   exit 1
 }
-# The website links to releases/latest/download/AITokenUsage.dmg. Copied after
-# generate_appcast, so the appcast lists only the versioned DMG.
-latest="$assets/AITokenUsage.dmg"
+# The website links to releases/latest/download/AITokenUsage.dmg. Kept out of
+# $assets, so the appcast lists only the versioned DMG.
+latest=.build/AITokenUsage.dmg
 cp "$dmg" "$latest"
 
 if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then

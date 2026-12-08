@@ -1,0 +1,14 @@
+---
+import { download } from "../links";
+
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<a href={download} class:list={["inline-block rounded-full bg-ink px-7 py-3.5 font-semibold text-blush transition hover:bg-black", className]}>
+   Download for Mac
+</a>
+<p class="mt-2.5 text-[13px] text-ink-soft">Free and open source · macOS 14+</p>
+<p class="mt-1 text-[13px] text-ink-soft">or <code class="select-all">brew install --cask jcoulaud/tap/aitokenusage</code></p>

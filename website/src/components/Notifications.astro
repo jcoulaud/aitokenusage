@@ -1,10 +1,10 @@
 ---
+import CurlyArrow from "./CurlyArrow.astro";
 import Logo from "./Logo.astro";
 
 type Moment = {
   when: string;
   nick: string;
-  // The limit's row in the popover at that moment.
   limit: string;
   used: number;
   pace?: number;
@@ -29,7 +29,7 @@ const moments: Moment[] = [
     warn: true,
     title: "Claude Code · work: 81% of the session is used",
     body: "It resets in 2 hours",
-    rule: "Get a heads-up at 80% and again at 100%. You can change the first threshold.",
+    rule: "Get an alert at 80% and again at 100%. You can change the first threshold.",
   },
   {
     when: "Monday, 11:54 PM",
@@ -49,7 +49,7 @@ const moments: Moment[] = [
     resets: "Fri 7:17 AM",
     title: "Claude Code · work (Max 5x): 59% of the week is unused",
     body: "It resets in 11 hours. The rest is lost then.",
-    rule: "By default, this appears when a weekly or monthly limit resets within 12 hours and over half is unused.",
+    rule: "By default, you get a reminder if a plan-wide weekly or monthly limit resets within 12 hours and over half is left.",
     star: true,
   },
 ];
@@ -59,7 +59,7 @@ const moments: Moment[] = [
   <div class="overflow-x-clip px-5 py-14 sm:px-8 sm:py-20 lg:py-24">
     <div class="mx-auto max-w-5xl">
       <h2 class="max-w-[19ch] font-serif text-3xl leading-[1.06] font-semibold tracking-tight text-balance md:text-5xl">
-        Limit alerts
+        When should it ping you?
       </h2>
       <p class="mt-4 max-w-[46ch] text-ink-soft md:text-lg">
         Choose which alerts you get in Settings.
@@ -80,7 +80,7 @@ const moments: Moment[] = [
               <span class="p">{m.used}%</span>
               <span class="t">{m.resets}</span>
             </div>
-            <svg class="then" viewBox="0 0 24 34" aria-hidden="true"><path d="M13 2 C 9 10, 15 18, 12 30 M6 23 L12 31 L18 24" /></svg>
+            <svg class="then sketch" viewBox="0 0 24 34" aria-hidden="true"><path d="M13 2 C 9 10, 15 18, 12 30 M6 23 L12 31 L18 24" /></svg>
 
             <div class="banner">
               <span class="icon"><Logo class="size-6" /></span>
@@ -93,8 +93,8 @@ const moments: Moment[] = [
 
             {i === 0 && (
               <p class="aside">
-                <svg viewBox="0 0 30 34" aria-hidden="true"><path d="M24 32 C 12 30, 6 20, 9 4 M3 11 L9 3 L16 9" /></svg>
-                your folder name, even on the lock screen
+                <CurlyArrow />
+                the name comes from your config folder
               </p>
             )}
             <p class="rule">{m.rule}</p>
@@ -106,7 +106,6 @@ const moments: Moment[] = [
 </section>
 
 <style>
-  /* A dashed timeline: down the left edge on phones, across the top from 900px. */
   .moments {
     margin-top: 3rem;
     border-left: 2px dashed rgb(59 23 16 / 0.35);
@@ -157,16 +156,8 @@ const moments: Moment[] = [
     stroke-width: 3.5;
     stroke-linecap: round;
   }
-  .then path,
-  .aside path {
-    fill: none;
-    stroke: var(--color-ink);
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
 
-  /* The limit's row, as the popover shows it (see Hero.astro). */
+  /* The limit's row, as the popover shows it (see Popover.astro). */
   .meter {
     --pop-ink: #0f1012;
     display: grid;
@@ -232,7 +223,6 @@ const moments: Moment[] = [
     margin: 0.4rem 0 0.4rem 2.5rem;
   }
 
-  /* A macOS notification banner. */
   .banner {
     display: flex;
     align-items: flex-start;
@@ -283,12 +273,6 @@ const moments: Moment[] = [
     max-width: 340px;
     margin: 0.7rem 0 0 1.25rem;
     font: 600 21px/1.05 var(--font-hand);
-  }
-  .aside svg {
-    flex: none;
-    width: 24px;
-    height: 28px;
-    margin-top: -6px;
   }
   .rule {
     max-width: 38ch;

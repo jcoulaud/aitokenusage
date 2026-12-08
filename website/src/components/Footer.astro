@@ -1,9 +1,10 @@
 ---
+import Download from "./Download.astro";
 import Logo from "./Logo.astro";
-import { download, repo } from "../links";
+import { repo } from "../links";
 
 const links = [
-  { label: "GitHub", href: repo },
+  { label: "Source on GitHub", href: repo },
   { label: "Release notes", href: `${repo}/releases` },
 ];
 ---
@@ -13,10 +14,7 @@ const links = [
     <div class="mx-auto flex max-w-5xl flex-col gap-8 md:flex-row md:items-center md:justify-between">
       <div>
         <p class="flex items-center gap-2.5 font-semibold"><Logo class="size-6" />AI Token Usage</p>
-        <a href={download} class="mt-5 inline-block rounded-full bg-ink px-7 py-3.5 font-semibold text-[#FBE4DA] transition hover:bg-black">
-           Download for Mac
-        </a>
-        <p class="mt-2.5 text-[13px] text-ink-faint">Free and open source · macOS 14+</p>
+        <Download class="mt-5" />
       </div>
       <nav aria-label="Footer" class="flex flex-wrap gap-x-7 gap-y-2 font-medium md:flex-col md:items-end">
         {links.map((link) => <a href={link.href} target="_blank" rel="noopener" class="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{link.label}</a>)}

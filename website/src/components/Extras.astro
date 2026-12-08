@@ -2,6 +2,7 @@
 import { Image } from "astro:assets";
 import claude from "../../../Resources/Logos/claude.svg";
 import codex from "../../../Resources/Logos/codex-light.png";
+import MenuItem from "./MenuItem.astro";
 
 // Each config folder and the name the app gives its account (Sources/AITokenUsageCore/ConfigFolder.swift).
 const folders = [
@@ -9,44 +10,39 @@ const folders = [
   { path: "~/.claude-work", name: "Claude Code · work", logo: claude },
   { path: "~/.codex_personal", name: "Codex · personal", logo: codex },
 ];
-// Refreshes over an hour: every 2 minutes for the first half, every 15 for the second.
-const busy = Array.from({ length: 16 }, (_, i) => 2 + i * 6.4);
-const idle = [143, 239];
+// Refreshes at their true spacing: half an hour of coding, then idle.
+const busy = Array.from({ length: 16 }, (_, i) => i * 2);
+const idle = [45, 60, 75];
+const ticks = [...busy, ...idle].map((minute) => 2 + minute * 3.2);
 ---
 
 <section id="extras" class="px-4 py-16 sm:px-8 sm:py-24">
   <div class="mx-auto max-w-5xl">
-    <h2 class="font-serif text-3xl leading-[1.06] font-semibold tracking-tight md:text-5xl">More menu bar features</h2>
+    <h2 class="font-serif text-3xl leading-[1.06] font-semibold tracking-tight md:text-5xl">Inside the menu bar</h2>
 
     <div class="mt-10 grid gap-4 md:grid-cols-2 lg:mt-14">
       <article class="tile">
-        <div class="vig">
+        <div class="vig" aria-hidden="true">
           <div class="outage">
-            <span class="mi">
-              <svg class="tri" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
-              <svg viewBox="0 0 100 100" aria-hidden="true">
-                <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
-                <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="41 100" transform="rotate(-90 50 50)"></circle>
-                <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="13"></circle>
-                <circle cx="50" cy="50" r="17" fill="none" stroke="currentColor" stroke-width="13" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 50 50)"></circle>
-              </svg>72%
-            </span>
+            <MenuItem percent={72} outer={41} inner={72}>
+              <svg class="tri sketch on-item" viewBox="0 0 24 22"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
+            </MenuItem>
             <p class="row">
-              <svg class="tri" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
+              <svg class="tri sketch" viewBox="0 0 24 22"><path d="M12 1.5 23 20.5H1Z" /><path d="M12 8v6M12 17v.5" /></svg>
               <span>Claude Code: Partial System Outage</span>
               <b>Status ↗</b>
             </p>
           </div>
         </div>
-        <h3>Outage warnings</h3>
+        <h3>Is Claude down?</h3>
         <p>
-          A warning icon flags Claude or OpenAI incidents. Open the menu for the status page.
+          If Claude or OpenAI reports an incident, a warning appears in the menu bar. Click through to the status page.
         </p>
       </article>
 
       <article class="tile">
-        <div class="vig">
-          <div class="keys" aria-label="Control Option U">
+        <div class="vig" aria-hidden="true">
+          <div class="keys">
             <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>
           </div>
         </div>
@@ -59,33 +55,32 @@ const idle = [143, 239];
       <article class="tile">
         <div class="vig">
           <div class="pace">
-            <svg viewBox="0 0 244 26" aria-hidden="true">
+            <svg class="sketch" viewBox="0 0 244 26" aria-hidden="true">
               <path class="base" d="M0 24H244" />
-              {busy.map((x) => <path d={`M${x} 5V24`} />)}
-              {idle.map((x) => <path d={`M${x} 5V24`} />)}
+              {ticks.map((x) => <path d={`M${x} 5V24`} />)}
             </svg>
             <p><span>active: every 2 min</span><span>idle: every 15 min</span></p>
           </div>
         </div>
         <h3>Faster refresh while you code</h3>
         <p>
-          Recent Claude Code or Codex session activity triggers faster checks. The app watches the log folders without opening the logs.
+          The app checks more often when Claude Code or Codex writes to a session log. It never opens the log.
         </p>
       </article>
 
       <article class="tile">
-        <div class="vig">
+        <div class="vig" aria-hidden="true">
           <ul class="folders">
             {folders.map((f) => (
               <li>
                 <code>{f.path}</code>
-                <svg viewBox="0 0 34 12" aria-hidden="true"><path d="M2 7 C 10 3, 20 9, 31 6 M25 2 L32 6 L26 10.5" /></svg>
+                <svg class="sketch" viewBox="0 0 34 12"><path d="M2 7 C 10 3, 20 9, 31 6 M25 2 L32 6 L26 10.5" /></svg>
                 <span><Image class="size-4" src={f.logo} alt="" width={32} height={32} />{f.name}</span>
               </li>
             ))}
           </ul>
         </div>
-        <h3>Work and personal accounts</h3>
+        <h3>See work and personal accounts together</h3>
         <p>
           The app finds Claude Code and Codex accounts in separate config folders. Pin one to the menu bar.
         </p>
@@ -114,25 +109,18 @@ const idle = [143, 239];
     line-height: 1.55;
     color: var(--color-ink-soft);
   }
-  /* The drawing at the top of a tile. */
   .vig {
     display: grid;
     place-items: center;
-    height: 148px;
-    padding: 0 0.75rem;
+    min-height: 148px;
+    padding: 1rem 0.75rem;
+    container-type: inline-size;
     border-radius: 14px;
     background: var(--color-coral);
   }
   .vig > * {
     min-width: 0;
     max-width: 100%;
-  }
-  path {
-    fill: none;
-    stroke: var(--color-ink);
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   .outage {
@@ -142,20 +130,12 @@ const idle = [143, 239];
     gap: 8px;
     width: min(100%, 330px);
   }
-  .mi {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+  .outage :global(.mi) {
     margin-right: 14px;
     padding: 3px 8px;
     border-radius: 6px;
     background: rgb(59 23 16 / 0.12);
     font-size: 12.5px;
-    font-weight: 600;
-  }
-  .mi svg {
-    width: 16px;
-    height: 16px;
   }
   .tri {
     flex: none;
@@ -170,10 +150,10 @@ const idle = [143, 239];
     stroke: #fff;
     stroke-width: 2.4;
   }
-  .mi .tri path:first-child {
+  .on-item path:first-child {
     fill: var(--color-ink);
   }
-  .mi .tri path:last-child {
+  .on-item path:last-child {
     stroke: var(--color-coral);
   }
   .row {
@@ -263,6 +243,20 @@ const idle = [143, 239];
   .folders svg {
     width: 28px;
     height: 10px;
+  }
+  @container (width < 340px) {
+    .folders {
+      grid-template-columns: auto;
+      gap: 10px;
+    }
+    .folders li {
+      display: grid;
+      justify-items: start;
+      gap: 4px;
+    }
+    .folders svg {
+      display: none;
+    }
   }
   .folders span {
     display: flex;

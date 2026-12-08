@@ -41,6 +41,15 @@ from its own config folder shows too, such as `~/.claude-work` or
   menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
   off until you turn them on there.
 
+## Install
+
+Download the DMG from the [latest release](https://github.com/jcoulaud/aitokenusage/releases/latest),
+or with Homebrew:
+
+```sh
+brew install --cask jcoulaud/tap/aitokenusage
+```
+
 ## Requirements
 
 - macOS 14 or later, on Apple silicon or Intel.
@@ -100,8 +109,9 @@ notarization. By default the bundle is signed ad hoc.
   check, which reads the appcast on GitHub releases when you ask, or once a
   day if you turn on automatic checks. Sparkle's system profiling is off, so
   the check sends nothing about the Mac.
-- **No telemetry, no analytics, no crash reporting.** Usage stays in memory;
-  only your settings are saved.
+- **No telemetry, no analytics, no crash reporting.** Usage stays in memory.
+  The app saves only your settings and which alerts it already showed (by
+  account id, limit, reset time and kind), so none repeats.
 
 ## Development
 
@@ -172,6 +182,7 @@ bun install
 bun run dev      # http://127.0.0.1:4321
 bun run check    # type check
 bun run build    # static files in website/dist
+bun run deploy   # build, then publish to Cloudflare (wrangler.jsonc)
 ```
 
 Its download button links to `AITokenUsage.dmg` in the latest release, which
