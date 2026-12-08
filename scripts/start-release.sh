@@ -58,7 +58,8 @@ gh pr create --title "Release $version" --body "$notes"
 
 echo "Waiting for CI to pass before merging…"
 for _ in $(seq 60); do
-  gh pr checks "$branch" 2>&1 | grep -q 'no checks reported' || break
+  out="$(gh pr checks "$branch" 2>&1)" || true
+  [[ $out == *'no checks reported'* ]] || break
   sleep 5
 done
 gh pr checks "$branch" --watch --fail-fast
