@@ -14,6 +14,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var settingsWindow: NSWindow?
     private let settingsRoute = SettingsRoute()
     private let popoverScreen = PopoverScreen()
+    /// The frame of the screen the popover opened on.
+    private var popoverScreenFrame: NSRect?
     /// Draws the item again when a limit resets, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
     /// What the item shows now, so a change elsewhere in the model draws nothing.
@@ -73,9 +75,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// pushes the item sideways off the screen; only the horizontal position
     /// counts, as a menu bar that hides itself moves the item up.
     @objc private func itemMoved(_ notification: Notification) {
-        guard popover.isShown, let window = statusItem.button?.window, notification.object as? NSWindow === window else { return }
-        let midX = window.frame.midX
-        if !NSScreen.screens.contains(where: { $0.frame.minX <= midX && midX <= $0.frame.maxX }) { popover.performClose(nil) }
+        guard popover.isShown, let screen = popoverScreenFrame, let window = statusItem.button?.window, notification.object as? NSWindow === window
+        else { return }
+        if !(screen.minX...screen.maxX).contains(window.frame.midX) { popover.performClose(nil) }
     }
 
     /// Registers the global shortcut, and again whenever the person changes it.
@@ -178,6 +180,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         if activating { NSApp.activate() }
         if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
+        popoverScreenFrame = button.window?.screen?.frame
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
