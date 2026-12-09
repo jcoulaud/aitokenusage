@@ -14,8 +14,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var settingsWindow: NSWindow?
     private let settingsRoute = SettingsRoute()
     private let popoverScreen = PopoverScreen()
-    /// The frame of the screen the popover opened on.
-    private var popoverScreenFrame: NSRect?
+    /// The display the popover opened on.
+    private var popoverDisplay: NSNumber?
     /// Draws the item again when a limit resets, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
     /// What the item shows now, so a change elsewhere in the model draws nothing.
@@ -75,7 +75,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// pushes the item sideways off the screen; only the horizontal position
     /// counts, as a menu bar that hides itself moves the item up.
     @objc private func itemMoved(_ notification: Notification) {
-        guard popover.isShown, let screen = popoverScreenFrame, let window = statusItem.button?.window, notification.object as? NSWindow === window
+        guard popover.isShown, let window = statusItem.button?.window, notification.object as? NSWindow === window,
+            let screen = NSScreen.screens.first(where: { $0.displayNumber == popoverDisplay })?.frame
         else { return }
         if !(screen.minX...screen.maxX).contains(window.frame.midX) { popover.performClose(nil) }
     }
@@ -180,7 +181,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         if activating { NSApp.activate() }
         if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
-        popoverScreenFrame = button.window?.screen?.frame
+        popoverDisplay = button.window?.screen?.displayNumber
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -219,4 +220,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
+}
+
+extension NSScreen {
+    /// The display's id, which stays the same when its resolution changes.
+    fileprivate var displayNumber: NSNumber? { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }
 }
