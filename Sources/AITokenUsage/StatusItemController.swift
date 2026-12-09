@@ -69,11 +69,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     /// A menu bar manager such as Ice or Bartender can hide the item while the
     /// popover is open. The popover would then stay on screen without its item,
-    /// and no click would close it, so it closes with the item.
+    /// and no click would close it, so it closes with the item. A manager
+    /// pushes the item sideways off the screen; only the horizontal position
+    /// counts, as a menu bar that hides itself moves the item up.
     @objc private func itemMoved(_ notification: Notification) {
         guard popover.isShown, let window = statusItem.button?.window, notification.object as? NSWindow === window else { return }
-        let center = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        if !NSScreen.screens.contains(where: { $0.frame.contains(center) }) { popover.performClose(nil) }
+        let midX = window.frame.midX
+        if !NSScreen.screens.contains(where: { $0.frame.minX <= midX && midX <= $0.frame.maxX }) { popover.performClose(nil) }
     }
 
     /// Registers the global shortcut, and again whenever the person changes it.
