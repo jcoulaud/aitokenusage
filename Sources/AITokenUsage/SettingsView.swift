@@ -49,7 +49,8 @@ struct SettingsView: View {
     let route: SettingsRoute
 
     private static let sidebarWidth: CGFloat = 190
-    private static let size = CGSize(width: 680, height: 432)
+    /// Tall enough for General and Notifications to show without scrolling.
+    private static let size = CGSize(width: 680, height: 600)
 
     var body: some View {
         HStack(spacing: 0) {

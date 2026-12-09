@@ -7,6 +7,7 @@ struct PopoverView: View {
     /// The height of the screen the popover opens on.
     let screen: PopoverScreen
     let openSettings: () -> Void
+    let showUpdate: () -> Void
 
     /// How often the times and percents catch up with the clock.
     private static let tick: TimeInterval = 30
@@ -23,6 +24,7 @@ struct PopoverView: View {
                         VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, tools: model.toolsNeedingAttention, showsSwitches: false) }
                     }
                 }
+                if let version = model.availableUpdate { UpdateTile(version: version, show: showUpdate) }
                 footer(now: timeline.date)
             }
             .padding(16)
@@ -183,6 +185,24 @@ private struct OutageTile: View {
                 Spacer()
                 Link("Status ↗", destination: status.page)
                     .foregroundStyle(Theme.ink)
+            }
+            .font(.system(size: 12))
+        }
+    }
+}
+
+/// The update a scheduled check found, and a button that opens it.
+private struct UpdateTile: View {
+    let version: String
+    let show: () -> Void
+
+    var body: some View {
+        Tile(vertical: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.ink)
+                Text("Version \(version) is available").foregroundStyle(Theme.secondaryInk)
+                Spacer()
+                Button("Update…", action: show).buttonStyle(.link).foregroundStyle(Theme.ink)
             }
             .font(.system(size: 12))
         }

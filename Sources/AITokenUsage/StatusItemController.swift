@@ -33,7 +33,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.model = model
         self.updates = updates
         super.init()
-        let content = NSHostingController(rootView: PopoverView(model: model, screen: popoverScreen) { [weak self] in self?.showSettings() })
+        let content = NSHostingController(
+            rootView: PopoverView(
+                model: model, screen: popoverScreen, openSettings: { [weak self] in self?.showSettings() }, showUpdate: { [weak self] in self?.showUpdate() }))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
@@ -62,6 +64,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         render()
         followShortcut()
+        NotificationCenter.default.addObserver(self, selector: #selector(itemMoved), name: NSWindow.didMoveNotification, object: nil)
+    }
+
+    /// A menu bar manager such as Ice or Bartender can hide the item while the
+    /// popover is open. The popover would then stay on screen without its item,
+    /// and no click would close it, so it closes with the item.
+    @objc private func itemMoved(_ notification: Notification) {
+        guard popover.isShown, let window = statusItem.button?.window, notification.object as? NSWindow === window else { return }
+        let center = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        if !NSScreen.screens.contains(where: { $0.frame.contains(center) }) { popover.performClose(nil) }
     }
 
     /// Registers the global shortcut, and again whenever the person changes it.
@@ -91,7 +103,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
             lines: shown.map { percentShown.text($0.percent) }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
-            needsAttention: !model.toolsNeedingAttention.isEmpty, tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
+            needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
+            tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
             summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
         if state != drawn {
             drawn = state
@@ -127,7 +140,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
         let attention = model.toolsNeedingAttention.map(\.provider.displayName)
         let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
-        return (limits + outages + [step].compactMap(\.self)).joined(separator: ". ")
+        let update = model.availableUpdate.map { "Version \($0) is available" }
+        return (limits + outages + [step, update].compactMap(\.self)).joined(separator: ". ")
     }
 
     /// A left click opens the popover; a right click or Control-click, the menu.
@@ -165,6 +179,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    /// Brings Sparkle's window for the update a scheduled check found to the front.
+    func showUpdate() {
+        popover.performClose(nil)
+        NSApp.activate()
+        updates.checkForUpdates(nil)
     }
 
     @objc private func refresh() { model.refreshNow() }

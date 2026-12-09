@@ -18,12 +18,16 @@ enum Main {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: StatusItemController?
+    /// Sparkle keeps a weak reference to it.
+    private var updateReminder: UpdateReminder?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = AppModel(reader: UsageReader(context: .current(appVersion: Bundle.main.appVersion)), preferences: Preferences())
+        let reminder = UpdateReminder(model: model)
+        updateReminder = reminder
         // Outside the bundle, as under `swift run`, Sparkle has no feed and would show an error.
         let updates = SPUStandardUpdaterController(
-            startingUpdater: Bundle.main.bundleIdentifier != nil, updaterDelegate: nil, userDriverDelegate: nil)
+            startingUpdater: Bundle.main.bundleIdentifier != nil, updaterDelegate: nil, userDriverDelegate: reminder)
         statusItem = StatusItemController(model: model, updates: updates)
         NSApp.mainMenu = Self.mainMenu()
         // Notification Center needs an app bundle; a bare `swift run` has none.
@@ -31,9 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         model.start()
     }
 
-    /// A click on an alert opens the popover with the limits it is about.
+    /// A click on an alert opens the popover with the limits it is about, or the update.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run { statusItem?.reopen() }
+        let isUpdate = response.notification.request.identifier == UpdateReminder.notificationID
+        await MainActor.run { isUpdate ? statusItem?.showUpdate() : statusItem?.reopen() }
     }
 
     /// The menu bar never shows it, but its shortcuts work in the settings
