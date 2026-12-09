@@ -8,6 +8,14 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- The popover closes when a menu bar manager such as Ice or Bartender hides
+  the app's icon, instead of staying open at the edge of the screen.
+- When the daily check finds a new version, the app tells you with a
+  notification, a dot on the menu bar icon and a line in the popover. Before,
+  the update window could open hidden behind your other apps.
+- The Settings window opens taller, so General and Notifications fit without
+  scrolling.
+
 ## 0.2.0 - 2026-12-08
 
 - An account the app could not refresh tells why and how old its numbers

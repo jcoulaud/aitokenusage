@@ -19,6 +19,8 @@ final class AppModel {
     private(set) var outages: [ServiceStatus] = []
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
+    /// The version a scheduled check found, until the person installs or skips it.
+    var availableUpdate: String?
     /// The chosen shortcut, when it could not be registered.
     var unavailableShortcut: GlobalShortcut?
     /// True while Settings records a new shortcut, which turns the current one off.

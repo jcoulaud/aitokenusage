@@ -2,8 +2,8 @@ import AppKit
 
 /// The menu bar image: the app icon's two nested rings, up to two percents
 /// beside them, stacked when there are two, a warning sign during an outage
-/// and a dot when a tool needs a step. It is a template image, so the menu
-/// bar colors it for any wallpaper, appearance and selection.
+/// and a dot when a tool needs a step or an update is out. It is a template
+/// image, so the menu bar colors it for any wallpaper, appearance and selection.
 @MainActor
 enum MenuBarIcon {
     typealias Rings = (outer: Double, inner: Double)
