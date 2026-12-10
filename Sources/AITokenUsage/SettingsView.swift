@@ -50,7 +50,7 @@ struct SettingsView: View {
 
     private static let sidebarWidth: CGFloat = 190
     /// Tall enough for General and Notifications to show without scrolling.
-    private static let size = CGSize(width: 680, height: 660)
+    private static let size = CGSize(width: 680, height: 590)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -326,7 +326,7 @@ private struct NotificationsPane: View {
             Section("Almost used up") {
                 Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
                 Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
-                Toggle("Warn when Claude's paid extra usage starts and nears its budget", isOn: $preferences.extraUsageAlerts)
+                Toggle("Warn about Claude's paid extra usage", isOn: $preferences.extraUsageAlerts)
                 Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
                     ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
                 }

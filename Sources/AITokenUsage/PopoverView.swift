@@ -260,7 +260,8 @@ private struct AccountSection: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let plan = account.plan {
+                // One line leaves the room to the name; the plan shows with the limits.
+                if !isCollapsed, let plan = account.plan {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Theme.tertiaryInk).fixedSize()
                 }
                 Spacer(minLength: 0)
