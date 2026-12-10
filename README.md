@@ -8,6 +8,8 @@ limits, the way their `/usage` and `/status` show them. Every account you run
 from its own config folder shows too, such as `~/.claude-work` or
 `~/.codex_personal`, and any other folder you add in Settings › Tools.
 
+![The menu bar item shows the fullest limit, 93%. Its popover lists each account's session and week limits, with when each resets and when it runs out at this pace.](docs/images/menu-bar.png)
+
 ## Features
 
 - **The fullest limit in the menu bar.** The app icon's two rings, filled with
@@ -52,6 +54,8 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Updates.** Check for Updates in Settings › About or the right-click
   menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
   off until you turn them on there.
+
+![Three notifications: a session 81% used, the session limit reset, and a week that resets in 11 hours with 59% unused.](docs/images/notifications.png)
 
 ## Install
 
