@@ -77,6 +77,30 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(gauges.map(\.percent) == [80, 50])
     }
 
+    @Test func showsTheTimeUntilAUsedUpLimitComesBack() {
+        let accounts = [account("a", [(.session, 100, 72 * 60)]), account("b", [(.session, 40, 3600)]), account("c", [(.weekly, 100, nil)])]
+        let gauges = accounts.gauges(at: now, pinned: "claude:a")
+        #expect(gauges.map { $0.menuBarText(at: now, shown: .left) } == ["1h 12m", "0%", "60%"])
+        #expect(gauges.map { $0.backAt(now) } == [now.addingTimeInterval(72 * 60), nil, nil])
+    }
+
+    @Test func tagsAnAccountByItsFolder() {
+        let codex = { (folder: String) in
+            AccountUsage(provider: .codex, accountID: folder, name: "c", folderName: folder, plan: nil, windows: [], checkedAt: now)
+        }
+        #expect([account("work", []), codex("Codex")].tags == ["Wo", "Co"])
+        // Two names that start alike tell their ends, and two folders named alike their tools.
+        #expect([account("work1", []), account("work2", []), account("personal", [])].tags == ["W1", "W2", "Pl"])
+        #expect([account("work", []), codex("Codex · work")].tags == ["Cl", "Co"])
+    }
+
+    @Test func countsDownToTheLaterOfTwoUsedUpLimits() {
+        let gauge = [account("a", [(.session, 100, 3600), (.weekly, 100, 86_400)])].gauges(at: now).first
+        #expect(gauge?.backAt(now) == now.addingTimeInterval(86_400))
+        // Under 100%, two limits as full show the shorter one, as before.
+        #expect([account("a", [(.session, 40, 3600), (.weekly, 40, 86_400)])].gauges(at: now).first?.window.kind == .session)
+    }
+
     @Test func putsThePinnedAccountFirst() {
         let accounts = [account("a", [(.session, 30, 3600)]), account("b", [(.session, 80, 3600)]), account("c", [(.session, 50, 3600)])]
         #expect(accounts.gauges(at: now, pinned: "claude:a").map(\.account.id) == ["claude:a", "claude:b", "claude:c"])
@@ -190,6 +214,67 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(UsageAlert.fastPace(for: [gemini], at: now).count == 1)
     }
 
+    @Test func alertsOnlyForTheLimitsOfItsScope() {
+        let accounts = [account("a", [(.session, 85, 3600), (.weekly, 90, 86400)])]
+        #expect(UsageAlert.nearLimit(for: accounts, at: now, percent: 80, scope: .sessions).map(\.title) == ["Claude Code · a: 85% of the session is used"])
+        #expect(UsageAlert.nearLimit(for: accounts, at: now, percent: 80, scope: .longer).map(\.title) == ["Claude Code · a: 90% of the week is used"])
+        let previous = [account("a", [(.session, 90, -60), (.weekly, 95, -60)], checkedAt: now.addingTimeInterval(-120))]
+        let resets = UsageAlert.reset(previous: previous, fresh: previous, at: now, percent: 80, scope: .longer)
+        #expect(resets.map(\.title) == ["Claude Code · a: the week limit reset"])
+    }
+
+    @Test func namesTheAccountWithRoomWhenALimitIsUsedUp() {
+        let full = account("a", [(.session, 100, 3600)])
+        let codex = AccountUsage(
+            provider: .codex, accountID: "c", name: "c", folderName: "Codex", plan: nil,
+            windows: [UsageWindow(id: "w", kind: .session, usedPercent: 5, resetsAt: nil)], checkedAt: now)
+        let others = [full, account("b", [(.session, 10, 3600), (.weekly, 35, 86400)]), account("d", [(.weekly, 90, 86400)]), codex]
+        // The same tool's account comes before one with more left, by its fullest limit.
+        let alert = UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: others).first
+        #expect(alert?.body.hasSuffix(". Claude Code · b has 65% of its week left.") == true)
+        #expect(others.withMostRoom(besides: others[1], at: now)?.account.id == "claude:d")
+        #expect([full, others[1], codex].withMostRoom(besides: others[1], at: now)?.account.id == "codex:c")
+        // An account with less than 1% left is no place to go.
+        #expect([full, account("e", [(.weekly, 99.8, 86400)])].withMostRoom(besides: full, at: now) == nil)
+        // No other account has room, and a limit only near its end names none.
+        #expect(UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: [full]).first?.body.contains("left") == false)
+        #expect(UsageAlert.nearLimit(for: [others[2]], at: now, percent: 80, others: others).first?.body.contains("left") == false)
+    }
+
+    @Test func warnsOnceAStepWhenExtraUsageIsSpent() {
+        let extra = { (percent: Double) in
+            AccountUsage(
+                provider: .claude, accountID: "a", name: "a", folderName: "Claude Code", plan: nil, windows: [],
+                extraUsage: ExtraUsage(percent: percent, spent: Decimal(percent) * 40 / 100, budget: 40, currency: "EUR"), checkedAt: now)
+        }
+        #expect(UsageAlert.extraUsage(for: [extra(0)], at: now, percent: 80).isEmpty)
+        let alerts = [3, 85, 100].map { UsageAlert.extraUsage(for: [extra($0)], at: now, percent: 80).first }
+        #expect(
+            alerts.map { $0?.title } == [
+                "Claude Code: extra usage started", "Claude Code: 85% of the extra usage budget is spent",
+                "Claude Code: the extra usage budget is used up",
+            ])
+        // One id per step of the month, remembered until the month ends: now is in January 2027.
+        #expect(Set(alerts.map { $0?.id }).count == 3)
+        // A later step covers the earlier ones, so a higher alert share never tells the start again.
+        #expect(alerts.map { $0?.covers.count } == [0, 1, 2])
+        #expect(alerts[2]?.covers.first == alerts[0]?.id)
+        // A reading from before the month turned tells nothing about the new month.
+        #expect(UsageAlert.extraUsage(for: [extra(50)], at: now.addingTimeInterval(20 * 86_400), percent: 80).isEmpty)
+        #expect(alerts.first??.id == "claude:a|extra|1798761600|started")
+        #expect(alerts.first??.expiresAt == Date(timeIntervalSince1970: 1_801_440_000))
+        #expect(alerts.first??.body.hasPrefix("Use past the plan's limits is now paid: ") == true)
+    }
+
+    @Test func warnsBeforeAFreeResetExpires() throws {
+        let resets = try #require(FreeResets([FreeResets.Grant(count: 2, endsAt: now.addingTimeInterval(6 * 3600))], at: now))
+        let usage = AccountUsage(
+            provider: .claude, accountID: "a", name: "a", folderName: "Claude Code", plan: nil, windows: [], freeResets: resets, checkedAt: now)
+        #expect(UsageAlert.freeResets(for: [usage], at: now, hoursBefore: 12).map(\.title) == ["Claude Code: a free reset expires soon"])
+        #expect(UsageAlert.freeResets(for: [usage], at: now, hoursBefore: 4).isEmpty)
+        #expect(UsageAlert.freeResets(for: [usage], at: now.addingTimeInterval(7 * 3600), hoursBefore: 12).isEmpty)
+    }
+
     @Test func namesAnAlertWithoutTrappingOnAFarReset() {
         let far = AccountUsage(
             provider: .claude, accountID: "a", name: "a", folderName: "a", plan: nil,
@@ -252,6 +337,32 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     @Test func showsAPercentUsedOrLeft() {
         #expect(PercentShown.used.text(37.6) == "38%")
         #expect(PercentShown.left.text(37.6) == "62%")
+    }
+
+    /// 40% two hours into a session runs out at the reset, but 35 of it came in the last hour.
+    @Test func forecastsFromARecentBurst() throws {
+        let reading = { (used: Double, minutesAgo: Double, hoursLeft: Double) in
+            [account("a", [(.session, used, hoursLeft * 3600)], checkedAt: now.addingTimeInterval(-minutesAgo * 60))]
+        }
+        var history = UsageHistory()
+        // The reading 90 minutes old is past the last hour, a fifth of the session.
+        _ = history.record(reading(1, 90, 3))
+        _ = history.record(reading(5, 60, 3))
+        // The reset time may move by a second between two readings.
+        let burst = try #require(history.record(reading(40, 0, 3 + 1.0 / 3600)).first?.windows[0].pace(at: now)?.runsOutAt)
+        #expect(abs(burst.timeIntervalSince(now) - 60 * 3600 / 35) < 1)
+        // A window that reset starts over: 45% in 2.1 hours runs out too close to the reset.
+        #expect(history.record(reading(45, 0, 2.9)).first?.windows[0].pace(at: now)?.runsOutAt == nil)
+
+        // A reading 20 minutes old tells too little.
+        var short = UsageHistory()
+        _ = short.record(reading(30, 20, 3))
+        #expect(short.record(reading(40, 0, 3)).first?.windows[0].pace(at: now)?.runsOutAt == nil)
+
+        // The pace since the window started still counts when it is the faster one.
+        var slowed = UsageHistory()
+        _ = slowed.record(reading(58, 60, 3))
+        #expect(slowed.record(reading(60, 0, 3)).first?.windows[0].pace(at: now)?.runsOutAt == now.addingTimeInterval(4 * 3600 / 3))
     }
 
     @Test func dropsAForecastThatHasPassed() {

@@ -16,7 +16,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let popoverScreen = PopoverScreen()
     /// The display the popover opened on.
     private var popoverDisplay: NSNumber?
-    /// Draws the item again when a limit resets, even if no refresh follows.
+    /// Draws the item again when a limit resets or a countdown moves, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
     /// What the item shows now, so a change elsewhere in the model draws nothing.
     private var drawn: Drawn?
@@ -105,12 +105,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
+        // What the tooltip tells, also with the icon alone.
+        let told = shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)
+        // Among every account, so one keeps its tag whichever two show.
+        let tags = shown.count > 1 ? Dictionary(zip(model.accounts.map(\.id), model.accounts.tags)) { first, _ in first } : [:]
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
-            lines: shown.map { percentShown.text($0.percent) }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
+            // Two bare percents do not tell their accounts apart, so each gets its account's tag.
+            lines: shown.map { gauge in (tags[gauge.account.id].map { "\($0) " } ?? "") + gauge.menuBarText(at: now, shown: percentShown) },
+            rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
-            tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
-            summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
+            tint: tint(of: told), summary: summary(of: told, at: now, percentShown: percentShown))
         if state != drawn {
             drawn = state
             button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
@@ -120,9 +125,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         resetRedraw?.cancel()
         resetRedraw = nil
-        guard let reset = model.accounts.nextReset(after: now) else { return }
+        // A countdown to a used-up limit's reset moves every minute.
+        let countdown = told.contains { $0.backAt(now) != nil } ? now.addingTimeInterval(30) : nil
+        guard let next = [model.accounts.nextReset(after: now), countdown].compactMap(\.self).min() else { return }
         resetRedraw = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow) + 1))
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 1))
             guard !Task.isCancelled else { return }
             self?.draw()
         }
@@ -136,10 +143,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
-    private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
+    private func summary(of gauges: [AccountGauge], at now: Date, percentShown: PercentShown) -> String {
         let limits = gauges.map {
             let percent = Int(percentShown.value($0.percent).rounded())
             let name = $0.account.nameWithTool(hidingEmail: model.preferences.hidesEmails)
+            if let back = $0.backAt(now) { return "\(name), \($0.window.phrase) used up, back in \(TimeText.countdown(back, now: now))" }
             return "\(name), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
         }
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }

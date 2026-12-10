@@ -50,7 +50,7 @@ struct SettingsView: View {
 
     private static let sidebarWidth: CGFloat = 190
     /// Tall enough for General and Notifications to show without scrolling.
-    private static let size = CGSize(width: 680, height: 600)
+    private static let size = CGSize(width: 680, height: 590)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -154,6 +154,7 @@ private struct GeneralPane: View {
                     ForEach(ResetTimes.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                Toggle("One line per account, with its limits a click away", isOn: $preferences.compactPopover)
                 Toggle("Hide email addresses", isOn: $preferences.hidesEmails)
             }
             Section {
@@ -325,8 +326,13 @@ private struct NotificationsPane: View {
             Section("Almost used up") {
                 Toggle("Warn when a limit is almost used up", isOn: $preferences.nearLimitAlerts)
                 Toggle("Tell me when that limit resets", isOn: $preferences.resetAlerts)
+                Toggle("Warn about Claude's paid extra usage", isOn: $preferences.extraUsageAlerts)
                 Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
                     ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
+                }
+                .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts && !preferences.extraUsageAlerts)
+                Picker("For", selection: $preferences.alertScope) {
+                    ForEach(UsageAlert.Scope.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
             }
@@ -344,7 +350,8 @@ private struct NotificationsPane: View {
             } header: {
                 Text("Unused limits")
             } footer: {
-                Text("For weekly and monthly limits.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("For weekly and monthly limits, and free resets about to expire.")
+                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Pace") {
                 Toggle("Warn when a week is on pace to run out a day early", isOn: $preferences.paceAlerts)
@@ -402,6 +409,16 @@ private struct AboutPane: View {
                 Text("Your limits come from the AI tools on this Mac: the app asks each one, as you would in Terminal.")
                 Text("It never reads a password, a token or the Keychain, and sends no analytics.")
             }
+        }
+    }
+}
+
+extension UsageAlert.Scope {
+    fileprivate var title: String {
+        switch self {
+        case .all: "Every limit"
+        case .sessions: "Sessions only"
+        case .longer: "Weeks and months only"
         }
     }
 }

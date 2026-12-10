@@ -29,6 +29,7 @@ final class AppModel {
 
     @ObservationIgnored private let reader: UsageReader
     @ObservationIgnored private let policy = RefreshPolicy()
+    @ObservationIgnored private var history = UsageHistory()
     @ObservationIgnored private var activity: ActivityMonitor?
     @ObservationIgnored private var lastRead: [Provider: Date] = [:]
     @ObservationIgnored private var lastActivity: [Provider: Date] = [:]
@@ -219,7 +220,7 @@ final class AppModel {
     }
 
     private func show(_ snapshot: UsageSnapshot) {
-        accounts = snapshot.accounts
+        accounts = history.record(snapshot.accounts)
         stale = snapshot.stale
         folders = snapshot.folders
         accountByFolder = snapshot.accountByFolder
@@ -266,18 +267,27 @@ final class AppModel {
         let freshAccounts = accounts.filter { stale[$0.id] == nil && readNow.contains($0.id) }
         let threshold = Double(preferences.nearLimitPercent)
         var due: [UsageAlert] = []
-        if preferences.nearLimitAlerts { due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold) }
-        if preferences.resetAlerts { due += UsageAlert.reset(previous: previous, fresh: freshAccounts, at: now, percent: threshold) }
+        let scope = preferences.alertScope
+        if preferences.nearLimitAlerts {
+            due += UsageAlert.nearLimit(for: freshAccounts, at: now, percent: threshold, scope: scope, others: accounts.filter { stale[$0.id] == nil })
+        }
+        if preferences.resetAlerts { due += UsageAlert.reset(previous: previous, fresh: freshAccounts, at: now, percent: threshold, scope: scope) }
+        if preferences.extraUsageAlerts { due += UsageAlert.extraUsage(for: freshAccounts, at: now, percent: threshold) }
         if preferences.paceAlerts { due += UsageAlert.fastPace(for: freshAccounts, at: now) }
         if preferences.unusedQuotaAlerts {
             due += UsageAlert.unused(
                 for: freshAccounts, at: now, hoursBeforeReset: Double(preferences.alertHoursBeforeReset),
                 maxUsedPercent: Double(preferences.alertMaxUsedPercent))
+            due += UsageAlert.freeResets(for: freshAccounts, at: now, hoursBefore: Double(preferences.alertHoursBeforeReset))
         }
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
         for alert in due where preferences.sentAlerts[alert.id] == nil {
             preferences.sentAlerts[alert.id] = alert.expiresAt
-            if await !Notifier.post(alert) { preferences.sentAlerts[alert.id] = nil }
+            if await Notifier.post(alert) {
+                for covered in alert.covers { preferences.sentAlerts[covered] = alert.expiresAt }
+            } else {
+                preferences.sentAlerts[alert.id] = nil
+            }
         }
     }
 

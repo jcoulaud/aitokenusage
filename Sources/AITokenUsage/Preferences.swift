@@ -68,12 +68,17 @@ final class Preferences {
     /// Colors the menu bar item orange near a limit and red once one is used up.
     var tintsMenuBar: Bool { didSet { defaults.set(tintsMenuBar, forKey: Key.tintsMenuBar) } }
     var resetTimes: ResetTimes { didSet { defaults.set(resetTimes.rawValue, forKey: Key.resetTimes) } }
+    /// Shows each account as one line, with its limits a click away.
+    var compactPopover: Bool { didSet { defaults.set(compactPopover, forKey: Key.compactPopover) } }
     /// Shows config folder names instead of emails, as on a shared screen.
     var hidesEmails: Bool { didSet { defaults.set(hidesEmails, forKey: Key.hidesEmails) } }
     var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
     /// The percent used that counts as near the limit, for its alert and the reset alert.
     var nearLimitPercent: Int { didSet { defaults.set(nearLimitPercent, forKey: Key.nearLimitPercent) } }
     var resetAlerts: Bool { didSet { defaults.set(resetAlerts, forKey: Key.resetAlerts) } }
+    /// The limits the near-limit and reset alerts are for.
+    var alertScope: UsageAlert.Scope { didSet { defaults.set(alertScope.rawValue, forKey: Key.alertScope) } }
+    var extraUsageAlerts: Bool { didSet { defaults.set(extraUsageAlerts, forKey: Key.extraUsageAlerts) } }
     /// Warns when a week runs out a day or more before it resets.
     var paceAlerts: Bool { didSet { defaults.set(paceAlerts, forKey: Key.paceAlerts) } }
     /// The tools turned off, whose CLIs never start.
@@ -97,6 +102,7 @@ final class Preferences {
             Key.nearLimitAlerts: true,
             Key.nearLimitPercent: 80,
             Key.resetAlerts: true,
+            Key.extraUsageAlerts: true,
             Key.unusedQuotaAlerts: true,
             Key.alertHoursBeforeReset: 12,
             Key.alertMaxUsedPercent: 50,
@@ -108,10 +114,13 @@ final class Preferences {
         shortcut = Self.shortcut(in: defaults)
         tintsMenuBar = defaults.bool(forKey: Key.tintsMenuBar)
         resetTimes = defaults.string(forKey: Key.resetTimes).flatMap(ResetTimes.init) ?? .clock
+        compactPopover = defaults.bool(forKey: Key.compactPopover)
         hidesEmails = defaults.bool(forKey: Key.hidesEmails)
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
         resetAlerts = defaults.bool(forKey: Key.resetAlerts)
+        alertScope = defaults.string(forKey: Key.alertScope).flatMap(UsageAlert.Scope.init) ?? .all
+        extraUsageAlerts = defaults.bool(forKey: Key.extraUsageAlerts)
         paceAlerts = defaults.bool(forKey: Key.paceAlerts)
         offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
         hiddenFolderPaths = Set(defaults.stringArray(forKey: Key.hiddenFolderPaths) ?? [])
@@ -144,7 +153,10 @@ final class Preferences {
         static let tintsMenuBar = "tintsMenuBar"
         static let addedFolderPaths = "addedFolderPaths"
         static let resetTimes = "resetTimes"
+        static let compactPopover = "compactPopover"
         static let hidesEmails = "hidesEmails"
+        static let alertScope = "alertScope"
+        static let extraUsageAlerts = "extraUsageAlerts"
         static let paceAlerts = "paceAlerts"
         static let nearLimitAlerts = "nearLimitAlerts"
         static let nearLimitPercent = "nearLimitPercent"
