@@ -155,7 +155,8 @@ struct PopoverView: View {
         .padding(.top, 2)
         // Quit is in the item's right-click menu; its shortcut works here too.
         .background {
-            Button("Quit AI Token Usage") { NSApp.terminate(nil) }.keyboardShortcut("q").opacity(0).accessibilityHidden(true)
+            Button("Quit AI Token Usage") { NSApp.terminate(nil) }.keyboardShortcut("q").opacity(0).frame(width: 0, height: 0)
+                .allowsHitTesting(false).focusable(false).accessibilityHidden(true)
         }
     }
 }
@@ -254,29 +255,11 @@ private struct AccountSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                ProviderMark(provider: account.provider)
-                Text(name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                // One line leaves the room to the name; the plan shows with the limits.
-                if !isCollapsed, let plan = account.plan {
-                    Text(plan).font(.system(size: 11)).foregroundStyle(Theme.tertiaryInk).fixedSize()
-                }
-                Spacer(minLength: 0)
-                if isCollapsed, let gauge = [account].gauges(at: now).first {
-                    if let staleReason {
-                        Image(systemName: "clock.badge.exclamationmark")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiaryInk)
-                            .help("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
-                            .accessibilityLabel("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
-                    }
-                    Text("\(gauge.window.label) \(percentShown.text(gauge.percent))")
-                        .font(.system(size: 12).monospacedDigit())
-                        .foregroundStyle(color(of: gauge.window) ?? Theme.secondaryInk)
-                        .fixedSize()
+                // The Menu stays out of the click that shows or hides the limits.
+                if let toggle {
+                    Button(action: toggle) { title.contentShape(.rect) }.buttonStyle(.plain)
+                } else {
+                    title
                 }
                 if isPinned {
                     Image(systemName: "pin.fill")
@@ -298,18 +281,20 @@ private struct AccountSection: View {
                 .help("Account actions")
                 // VoiceOver reaches the same commands as actions of the whole account.
                 .accessibilityHidden(true)
-                if toggle != nil {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Theme.tertiaryInk)
-                        .frame(width: 10)
-                        .accessibilityHidden(true)
+                if let toggle {
+                    Button(action: toggle) {
+                        Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.tertiaryInk)
+                            .frame(width: 10, height: 22)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                 }
             }
             .frame(minHeight: 22)
             .padding(.bottom, isCollapsed ? 0 : 2)
-            .contentShape(.rect)
-            .onTapGesture { toggle?() }
             if !isCollapsed { limits }
         }
         .padding(.vertical, 8)
@@ -319,6 +304,36 @@ private struct AccountSection: View {
         .accessibilityActions {
             if let toggle { Button(isCollapsed ? "Show Limits" : "Hide Limits", action: toggle) }
             ForEach(actions) { Button($0.title, action: $0.perform) }
+        }
+    }
+
+    /// The logo, name and plan, or the fullest limit while only this line shows.
+    private var title: some View {
+        HStack(spacing: 8) {
+            ProviderMark(provider: account.provider)
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            // One line leaves the room to the name; the plan shows with the limits.
+            if !isCollapsed, let plan = account.plan {
+                Text(plan).font(.system(size: 11)).foregroundStyle(Theme.tertiaryInk).fixedSize()
+            }
+            Spacer(minLength: 0)
+            if isCollapsed, let gauge = [account].gauges(at: now).first {
+                if let staleReason {
+                    Image(systemName: "clock.badge.exclamationmark")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.tertiaryInk)
+                        .help("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                        .accessibilityLabel("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                }
+                Text("\(gauge.window.label) \(percentShown.text(gauge.percent))")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(color(of: gauge.window) ?? Theme.secondaryInk)
+                    .fixedSize()
+            }
         }
     }
 

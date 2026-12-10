@@ -115,7 +115,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             lines: shown.map { gauge in (tags[gauge.account.id].map { "\($0) " } ?? "") + gauge.menuBarText(at: now, shown: percentShown) },
             rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
-            tint: tint(of: told), summary: summary(of: told, percentShown: percentShown))
+            tint: tint(of: told), summary: summary(of: told, at: now, percentShown: percentShown))
         if state != drawn {
             drawn = state
             button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
@@ -143,11 +143,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
-    private func summary(of gauges: [AccountGauge], percentShown: PercentShown) -> String {
+    private func summary(of gauges: [AccountGauge], at now: Date, percentShown: PercentShown) -> String {
         let limits = gauges.map {
             let percent = Int(percentShown.value($0.percent).rounded())
             let name = $0.account.nameWithTool(hidingEmail: model.preferences.hidesEmails)
-            if let back = $0.backAt(.now) { return "\(name), \($0.window.phrase) used up, back in \(TimeText.countdown(back, now: .now))" }
+            if let back = $0.backAt(now) { return "\(name), \($0.window.phrase) used up, back in \(TimeText.countdown(back, now: now))" }
             return "\(name), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
         }
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }

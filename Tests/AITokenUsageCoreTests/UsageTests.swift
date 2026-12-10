@@ -348,7 +348,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         // The reading 90 minutes old is past the last hour, a fifth of the session.
         _ = history.record(reading(1, 90, 3))
         _ = history.record(reading(5, 60, 3))
-        let burst = try #require(history.record(reading(40, 0, 3)).first?.windows[0].pace(at: now)?.runsOutAt)
+        // The reset time may move by a second between two readings.
+        let burst = try #require(history.record(reading(40, 0, 3 + 1.0 / 3600)).first?.windows[0].pace(at: now)?.runsOutAt)
         #expect(abs(burst.timeIntervalSince(now) - 60 * 3600 / 35) < 1)
         // A window that reset starts over: 45% in 2.1 hours runs out too close to the reset.
         #expect(history.record(reading(45, 0, 2.9)).first?.windows[0].pace(at: now)?.runsOutAt == nil)

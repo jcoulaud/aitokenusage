@@ -12,7 +12,7 @@ line under Unreleased. -->
   "1h 12m", and the popover says "Used up until 14:20".
 - While an account is used up, the popover and the alert name the account
   with the most room, such as "Claude Code · work has 65% of its week left".
-- The forecast follows a recent burst: a heavy hour now warns even after a
+- The forecast follows a recent burst: a heavy stretch now warns even after a
   quiet start of the session or the week.
 - New alerts tell you when Claude's paid extra usage starts, nears its budget
   and uses it up, and when a free reset is about to expire.

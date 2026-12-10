@@ -127,8 +127,11 @@ package struct UsageHistory: Sendable {
     /// hour of a 5-hour session, a day and a half of a week.
     static let lookback = 0.2
 
-    /// By account, window and reset, so a window that reset starts over.
-    private var readings: [String: [Reading]] = [:]
+    /// By account and window, with the reset they are of: a window that reset starts over.
+    private var readings: [String: (resetsAt: Date, readings: [Reading])] = [:]
+    /// How far a window's reset time may move between two readings of it,
+    /// as the CLIs do not always give the same second.
+    static let resetDrift: TimeInterval = 60
 
     package init() {}
 
@@ -136,16 +139,17 @@ package struct UsageHistory: Sendable {
     /// with each window's oldest reading of its lookback, once that one is
     /// at least half the lookback old: a shorter stretch tells too little.
     package mutating func record(_ accounts: [AccountUsage]) -> [AccountUsage] {
-        var kept: [String: [Reading]] = [:]
+        var kept: [String: (resetsAt: Date, readings: [Reading])] = [:]
         let recorded = accounts.map { account in
             var account = account
             account.windows = account.windows.map { window in
                 guard let resetsAt = window.resetsAt, let duration = window.duration else { return window }
-                let key = "\(account.id)|\(window.id)|\(resetsAt.timeIntervalSince1970)"
+                let key = "\(account.id)|\(window.id)"
                 let lookback = duration * Self.lookback
-                var own = (readings[key] ?? []).filter { $0.at >= account.checkedAt.addingTimeInterval(-lookback) }
+                let earlier = readings[key].flatMap { abs($0.resetsAt.timeIntervalSince(resetsAt)) <= Self.resetDrift ? $0.readings : nil } ?? []
+                var own = earlier.filter { $0.at >= account.checkedAt.addingTimeInterval(-lookback) }
                 if own.last.map({ $0.at < account.checkedAt }) ?? true { own.append(Reading(at: account.checkedAt, percent: window.usedPercent)) }
-                kept[key] = own
+                kept[key] = (resetsAt, own)
                 var window = window
                 window.earlier = own.first.flatMap { $0.at <= account.checkedAt.addingTimeInterval(-lookback / 2) ? $0 : nil }
                 return window

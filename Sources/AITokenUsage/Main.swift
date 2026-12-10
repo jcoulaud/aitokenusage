@@ -55,7 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         alert.addButton(withTitle: "Not Now")
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "Open at login"
+        // The app has no Dock icon to bring the prompt back from behind another app's window.
+        alert.window.level = .floating
         NSApp.activate()
+        // From now on the settings are not empty, so the prompt never shows again.
+        UserDefaults.standard.set(true, forKey: "welcomed")
         let wantsNotifications = alert.runModal() == .alertFirstButtonReturn
         if alert.suppressionButton?.state == .on { try? SMAppService.mainApp.register() }
         if wantsNotifications { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
