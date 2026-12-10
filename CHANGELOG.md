@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-10
+
 - Once a limit is used up, the menu bar counts down to its reset, such as
   "1h 12m", and the popover says "Used up until 14:20".
 - While an account is used up, the popover and the alert name the account
