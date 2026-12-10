@@ -15,6 +15,9 @@ line under Unreleased. -->
   the update window could open hidden behind your other apps.
 - The Settings window opens taller, so General and Notifications fit without
   scrolling.
+- The amber line under a limit now reads "At this pace, runs out …", so it
+  reads as a forecast. Hover over a limit to see what the tick on its bar
+  marks: the share of the window's time that has passed.
 
 ## 0.2.0 - 2026-12-08
 

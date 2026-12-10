@@ -353,7 +353,7 @@ private struct LimitRow: View {
                 .accessibilityElement(children: .combine)
             }
             if let runsOutAt = pace?.runsOutAt {
-                Text(resetTimes == .clock ? "Runs out \(TimeText.reset(runsOutAt, now: now))" : "Runs out in \(TimeText.countdown(runsOutAt, now: now))")
+                Text("At this pace, runs out \(resetTimes == .clock ? TimeText.reset(runsOutAt, now: now) : "in \(TimeText.countdown(runsOutAt, now: now))")")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.warn)
                     .padding(.leading, labelWidth + Self.spacing)
@@ -382,12 +382,14 @@ private struct LimitRow: View {
         return percentShown == .used ? elapsed : 1 - elapsed
     }
 
-    /// The use, then the reset both as a time and as a countdown: "38% of
-    /// the 5-hour session gone, 25% used. Resets 23:59, in 2h 41m."
+    /// The use, what the tick marks, then the reset both as a time and as a
+    /// countdown: "38% of the 5-hour session has passed, 25% used. The tick
+    /// marks the time passed. Resets 23:59, in 2h 41m."
     private func help(_ percent: Double) -> String {
         let used = "\(Int(percent.rounded()))%"
-        let use =
-            pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) gone, \(used) used" } ?? "\(used) of the \(window.longPhrase) used"
+        let tickNote = tick(percent) == nil ? "" : ". The tick marks the time passed"
+        let passed = pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) has passed, \(used) used\(tickNote)" }
+        let use = passed ?? "\(used) of the \(window.longPhrase) used"
         guard let resetsAt = window.resetsAt, resetsAt > now else { return use }
         return "\(use). Resets \(TimeText.reset(resetsAt, now: now)), in \(TimeText.countdown(resetsAt, now: now))."
     }

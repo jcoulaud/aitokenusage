@@ -13,7 +13,7 @@ export const accounts: Account[] = [
     plan: "Max 5x",
     logo: claude,
     rows: [
-      { label: "Session", used: 72, resets: "11:53 PM", pace: 56, runsOut: "Runs out 10:46 PM" },
+      { label: "Session", used: 72, resets: "11:53 PM", pace: 56, runsOut: "At this pace, runs out 10:46 PM" },
       { label: "Week", used: 41, resets: "Fri 7:17 AM", pace: 51 },
     ],
   },
@@ -24,7 +24,7 @@ export const accounts: Account[] = [
     logo: codex,
     rows: [
       { label: "Session", used: 18, resets: "1:28 AM", pace: 24 },
-      { label: "Week", used: 93, resets: "Wed 12:05 PM", pace: 77, runsOut: "Runs out Tue 7:26 AM" },
+      { label: "Week", used: 93, resets: "Wed 12:05 PM", pace: 77, runsOut: "At this pace, runs out Tue 7:26 AM" },
     ],
   },
   { provider: "Antigravity", name: "Antigravity", logo: antigravity, rows: [{ label: "Gemini", used: 34, resets: "3:12 AM", pace: 45 }] },
