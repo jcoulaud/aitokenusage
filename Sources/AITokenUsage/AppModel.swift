@@ -283,8 +283,11 @@ final class AppModel {
         preferences.sentAlerts = preferences.sentAlerts.filter { $0.value > now }
         for alert in due where preferences.sentAlerts[alert.id] == nil {
             preferences.sentAlerts[alert.id] = alert.expiresAt
-            for covered in alert.covers { preferences.sentAlerts[covered] = alert.expiresAt }
-            if await !Notifier.post(alert) { preferences.sentAlerts[alert.id] = nil }
+            if await Notifier.post(alert) {
+                for covered in alert.covers { preferences.sentAlerts[covered] = alert.expiresAt }
+            } else {
+                preferences.sentAlerts[alert.id] = nil
+            }
         }
     }
 

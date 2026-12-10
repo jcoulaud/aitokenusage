@@ -252,12 +252,6 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         return shown == tool || shown.hasPrefix("\(tool) · ") ? shown : "\(shown) · \(tool)"
     }
 
-    /// Two letters that tell the account beside its percent in the menu
-    /// bar: "Wo" for "Claude Code · work", "Co" for "Codex".
-    package var tag: String {
-        String((folderName.split(separator: " · ").last ?? Substring(folderName)).prefix(2)).capitalized
-    }
-
     /// The account's limits as text to paste: its folder, email and plan,
     /// then a line for each limit, then its extra usage.
     package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool) -> String {
@@ -350,34 +344,40 @@ package struct AccountGauge: Hashable, Sendable {
 }
 
 extension Array where Element == AccountUsage {
-    /// Each account's fullest window, of two as full the one that resets
+    /// Each account's fullest window, of two used up the one that resets
     /// later, which holds the account back longer: the `pinned` account
     /// first, then the fullest, so the menu bar shows the account closest to
     /// its limit. A pinned account not read now leaves the fullest first.
     package func gauges(at date: Date, pinned: AccountUsage.ID? = nil) -> [AccountGauge] {
-        compactMap { account in
+        let rank = { (gauge: AccountGauge) in (gauge.percent, gauge.backAt(date) ?? .distantPast) }
+        return compactMap { account in
             account.windows
                 .map { AccountGauge(account: account, window: $0, percent: $0.percent(at: date)) }
-                .max { ($0.percent, $0.window.resetsAt ?? .distantPast) < ($1.percent, $1.window.resetsAt ?? .distantPast) }
+                .max { rank($0) < rank($1) }
         }
         .sorted { ($0.account.id == pinned ? 1 : 0, $0.percent) > ($1.account.id == pinned ? 1 : 0, $1.percent) }
     }
 
     /// The account to use while `account` is used up: of the others with
-    /// no limit used up, one of the same tool first, then the one with the
-    /// most left.
+    /// 1% or more of every limit left, one of the same tool first, then the
+    /// one with the most left.
     package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
         gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent < 100 }
+            .filter { $0.account.id != account.id && $0.percent < 99.5 }
             .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
     }
 
-    /// Each account's tag for the menu bar, or two letters of its tool
-    /// where two tags would read the same, as for `~/.claude-work` and
-    /// `~/.codex-work`.
+    /// Two letters that tell each account beside its percent in the menu
+    /// bar: the start of its folder's name, "Wo" for "Claude Code · work"
+    /// and "Co" for "Codex". Where two would read the same, the name's first
+    /// and last letters, "W1" and "W2", else the start of each tool's name.
     package var tags: [String] {
-        let tags = map(\.tag)
-        return Set(tags).count == count ? tags : map { String($0.provider.displayName.prefix(2)) }
+        let names = map { $0.folderName.split(separator: " · ").last.map(String.init) ?? $0.folderName }
+        let choices = [
+            names.map { String($0.prefix(2)).capitalized }, names.map { "\($0.prefix(1))\($0.suffix(1))".capitalized },
+            map { String($0.provider.displayName.prefix(2)) },
+        ]
+        return choices.first { Set($0).count == count } ?? choices[0]
     }
 
     /// The soonest reset after `date` of a window with use, when the

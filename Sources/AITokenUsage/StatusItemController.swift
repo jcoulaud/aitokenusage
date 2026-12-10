@@ -105,6 +105,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
+        // What the tooltip tells, also with the icon alone.
+        let told = shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)
         let tags = shown.count > 1 ? shown.map(\.account).tags : []
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
@@ -112,8 +114,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             lines: shown.enumerated().map { index, gauge in (tags.isEmpty ? "" : "\(tags[index]) ") + gauge.menuBarText(at: now, shown: percentShown) },
             rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
-            tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
-            summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
+            tint: tint(of: told), summary: summary(of: told, percentShown: percentShown))
         if state != drawn {
             drawn = state
             button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
@@ -124,7 +125,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         resetRedraw?.cancel()
         resetRedraw = nil
         // A countdown to a used-up limit's reset moves every minute.
-        let countdown = shown.contains { $0.backAt(now) != nil } ? now.addingTimeInterval(30) : nil
+        let countdown = told.contains { $0.backAt(now) != nil } ? now.addingTimeInterval(30) : nil
         guard let next = [model.accounts.nextReset(after: now), countdown].compactMap(\.self).min() else { return }
         resetRedraw = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 1))

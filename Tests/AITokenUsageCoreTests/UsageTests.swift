@@ -89,13 +89,16 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
             AccountUsage(provider: .codex, accountID: folder, name: "c", folderName: folder, plan: nil, windows: [], checkedAt: now)
         }
         #expect([account("work", []), codex("Codex")].tags == ["Wo", "Co"])
-        // Two folders named alike tell their tools instead.
+        // Two names that start alike tell their ends, and two folders named alike their tools.
+        #expect([account("work1", []), account("work2", [])].tags == ["W1", "W2"])
         #expect([account("work", []), codex("Codex · work")].tags == ["Cl", "Co"])
     }
 
     @Test func countsDownToTheLaterOfTwoUsedUpLimits() {
         let gauge = [account("a", [(.session, 100, 3600), (.weekly, 100, 86_400)])].gauges(at: now).first
         #expect(gauge?.backAt(now) == now.addingTimeInterval(86_400))
+        // Under 100%, two limits as full show the shorter one, as before.
+        #expect([account("a", [(.session, 40, 3600), (.weekly, 40, 86_400)])].gauges(at: now).first?.window.kind == .session)
     }
 
     @Test func putsThePinnedAccountFirst() {
@@ -231,6 +234,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(alert?.body.hasSuffix(". Claude Code · b has 65% of its week left.") == true)
         #expect(others.withMostRoom(besides: others[1], at: now)?.account.id == "claude:d")
         #expect([full, others[1], codex].withMostRoom(besides: others[1], at: now)?.account.id == "codex:c")
+        // An account with less than 1% left is no place to go.
+        #expect([full, account("e", [(.weekly, 99.8, 86400)])].withMostRoom(besides: full, at: now) == nil)
         // No other account has room, and a limit only near its end names none.
         #expect(UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: [full]).first?.body.contains("left") == false)
         #expect(UsageAlert.nearLimit(for: [others[2]], at: now, percent: 80, others: others).first?.body.contains("left") == false)
