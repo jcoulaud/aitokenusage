@@ -16,7 +16,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let popoverScreen = PopoverScreen()
     /// The display the popover opened on.
     private var popoverDisplay: NSNumber?
-    /// Draws the item again when a limit resets, even if no refresh follows.
+    /// Draws the item again when a limit resets or a countdown moves, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
     /// What the item shows now, so a change elsewhere in the model draws nothing.
     private var drawn: Drawn?
@@ -107,7 +107,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let percentShown = model.preferences.percentShown
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
-            lines: shown.map { percentShown.text($0.percent) }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
+            lines: shown.map { gauge in
+                // Two bare percents do not tell their accounts apart.
+                (shown.count > 1 ? "\(gauge.account.tag) " : "") + gauge.menuBarText(at: now, shown: percentShown)
+            }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
             tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
             summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
@@ -120,9 +123,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         resetRedraw?.cancel()
         resetRedraw = nil
-        guard let reset = model.accounts.nextReset(after: now) else { return }
+        // A countdown to a used-up limit's reset moves every minute.
+        let countdown = shown.contains { $0.backAt(now) != nil } ? now.addingTimeInterval(30) : nil
+        guard let next = [model.accounts.nextReset(after: now), countdown].compactMap(\.self).min() else { return }
         resetRedraw = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow) + 1))
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 1))
             guard !Task.isCancelled else { return }
             self?.draw()
         }

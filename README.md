@@ -12,25 +12,31 @@ from its own config folder shows too, such as `~/.claude-work` or
 
 - **The fullest limit in the menu bar.** The app icon's two rings, filled with
   the week and the session, beside the percent of the limit closest to full.
-  Show the icon only, the fullest limit, or the two fullest accounts. Pin an
-  account to always show it first. The item can turn orange near a limit and
+  Show the icon only, the fullest limit, or the two fullest accounts, each
+  with two letters of its account. Once a limit is used up, the percent
+  becomes the time until it resets. Pin an account to always show it first. The item can turn orange near a limit and
   red once one is used up.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
   while it is on. Each account's menu pins it, copies its limits, opens its
-  config folder or hides it. Right-click the item for Refresh, Settings,
+  config folder or hides it. While an account is used up, it names the
+  account with the most room. Settings can show one line per account, with
+  its limits a click away. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.
 - **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
   session, every 15 minutes while it is idle, when the Mac wakes, and right
   after a limit in use resets.
 - **Pace at a glance.** A tick on each bar marks an even pace. A limit turns
   amber near your alert share or when it runs out before it resets at the
-  pace so far, with the time it runs out under it, and red once used up.
+  pace so far or the pace of the last stretch, whichever is faster, with the
+  time it runs out under it, and red once used up.
   Accounts that need care come first.
 - **Notifications.** When a limit reaches 80% (or the share you pick) and when
   it is used up; when a limit used that much resets; and when a weekly or
   monthly limit resets soon with most of it unused, so you can spend it first.
-  Optionally, when a week is on pace to run out a day early.
+  When Claude's paid extra usage starts and nears its budget, and when a
+  free reset is about to expire. Optionally, when a week is on pace to run
+  out a day early. The alerts can be for sessions only, or weeks and months.
 - **Used or left.** Show percents used or left, in the menu bar and the
   popover. Open the popover from any app with a shortcut you record, such as
   ⌃⌥U.

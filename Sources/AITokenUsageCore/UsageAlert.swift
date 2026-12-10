@@ -12,32 +12,89 @@ package struct UsageAlert: Hashable, Sendable {
     /// How long a reset alert's id is remembered.
     static let resetAlertLifetime: TimeInterval = 24 * 3600
 
-    /// Limits used up to `percent` or more, and used up entirely. Titles name
-    /// the config folder, never the email: notifications can show on a
-    /// locked or shared screen.
-    package static func nearLimit(for accounts: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
+    /// The limits an alert is for.
+    package enum Scope: String, CaseIterable, Sendable {
+        case all, sessions, longer
+
+        func includes(_ window: UsageWindow) -> Bool {
+            switch self {
+            case .all: true
+            case .sessions: window.kind == .session
+            case .longer: window.kind != .session
+            }
+        }
+    }
+
+    /// Limits of `scope` used up to `percent` or more, and used up entirely.
+    /// A used-up limit names the one of `others` with the most room, the
+    /// account to use meanwhile. Titles name the config folder, never the
+    /// email: notifications can show on a locked or shared screen.
+    package static func nearLimit(
+        for accounts: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all, others: [AccountUsage] = []
+    ) -> [UsageAlert] {
         alerts(for: accounts) { account, window in
             let percent = window.percent(at: now)
-            guard percent >= threshold, let resetsAt = window.resetsAt else { return nil }
+            guard scope.includes(window), percent >= threshold, let resetsAt = window.resetsAt else { return nil }
             let isFull = percent >= 100
+            let room = isFull ? others.withMostRoom(besides: account, at: now, nearLimit: threshold).map { roomText($0, name: $0.account.folderName) } : nil
             return UsageAlert(
                 id: id(account, window, kind: isFull ? "full" : "near"),
                 title: isFull
                     ? "\(account.folderName): the \(window.phrase) limit is used up"
                     : "\(account.folderName): \(Int(percent.rounded()))% of the \(window.phrase) is used",
-                body: "It resets \(relative(resetsAt, to: now))", expiresAt: resetsAt)
+                body: "It resets \(relative(resetsAt, to: now))" + (room.map { ". \($0)." } ?? ""), expiresAt: resetsAt)
         }
     }
 
-    /// Limits of the `previous` reading that were used to `percent` or more
+    /// "Claude Code · work has 65% of its week left": the room of an
+    /// account by its fullest limit, under `name`.
+    package static func roomText(_ gauge: AccountGauge, name: String) -> String {
+        "\(name) has \(PercentShown.left.text(gauge.percent)) of its \(gauge.window.phrase) left"
+    }
+
+    /// Extra usage, once per month and step: when the first of it is spent,
+    /// at `percent` of the budget, and when the budget is used up.
+    package static func extraUsage(for accounts: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let month = calendar.dateInterval(of: .month, for: now) else { return [] }
+        return accounts.compactMap { account in
+            guard let extra = account.extraUsage, extra.percent > 0 else { return nil }
+            let (kind, title) =
+                extra.percent >= 100
+                ? ("full", "the extra usage budget is used up")
+                : extra.percent >= threshold
+                    ? ("near", "\(Int(extra.percent.rounded()))% of the extra usage budget is spent")
+                    : ("started", "extra usage started")
+            return UsageAlert(
+                id: "\(account.id)|extra|\(Int(month.start.timeIntervalSince1970))|\(kind)", title: "\(account.folderName): \(title)",
+                body: kind == "started" ? "Use past the plan's limits is now paid: \(extra.amountText())." : "\(extra.amountText()).",
+                expiresAt: month.end)
+        }
+    }
+
+    /// Free resets that expire within `hoursBefore`, to spend before they are lost.
+    package static func freeResets(for accounts: [AccountUsage], at now: Date, hoursBefore: Double) -> [UsageAlert] {
+        accounts.compactMap { account in
+            guard let endsAt = account.freeResets?.left(at: now)?.firstEndsAt, endsAt.timeIntervalSince(now) <= hoursBefore * 3600 else { return nil }
+            return UsageAlert(
+                id: "\(account.id)|freeReset|\(Int(endsAt.timeIntervalSince1970))|expires", title: "\(account.folderName): a free reset expires soon",
+                body: "It expires \(relative(endsAt, to: now)). Spend it to empty a limit before then.", expiresAt: endsAt)
+        }
+    }
+
+    /// Limits of `scope` in the `previous` reading that were used to `percent` or more
     /// and reset since that reading was taken, for the accounts that `fresh`
     /// read again just now. A failed read in between keeps the last good
     /// reading, so its reset is still told. The fresh reading may still show
     /// the old window, since the CLIs report nothing new until the next use.
-    package static func reset(previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
+    package static func reset(
+        previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all
+    ) -> [UsageAlert] {
         let freshIDs = Set(fresh.map(\.id))
         return alerts(for: previous.filter { freshIDs.contains($0.id) }) { account, window in
-            guard window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > account.checkedAt, resetsAt <= now else { return nil }
+            guard scope.includes(window), window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > account.checkedAt, resetsAt <= now
+            else { return nil }
             return UsageAlert(
                 id: id(account, window, kind: "reset"), title: "\(account.folderName): the \(window.phrase) limit reset",
                 body: "All of it is available again.", expiresAt: now.addingTimeInterval(resetAlertLifetime))

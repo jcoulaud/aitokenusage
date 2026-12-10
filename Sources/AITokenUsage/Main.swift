@@ -1,5 +1,6 @@
 import AITokenUsageCore
 import AppKit
+import ServiceManagement
 import Sparkle
 import UserNotifications
 
@@ -22,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var updateReminder: UpdateReminder?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before anything saves a setting: a first launch has none.
+        let isFirstLaunch = Bundle.main.bundleIdentifier.map { UserDefaults.standard.persistentDomain(forName: $0)?.isEmpty ?? true } ?? false
         let model = AppModel(reader: UsageReader(context: .current(appVersion: Bundle.main.appVersion)), preferences: Preferences())
         let reminder = UpdateReminder(model: model)
         updateReminder = reminder
@@ -33,6 +36,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Notification Center needs an app bundle; a bare `swift run` has none.
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
         model.start()
+        if isFirstLaunch { Task { await welcome() } }
+    }
+
+    /// On the first launch, says where the app lives, and asks for
+    /// notifications and the login item here, not at the first alert.
+    private func welcome() async {
+        let alert = NSAlert()
+        alert.messageText = "AI Token Usage is in your menu bar"
+        alert.informativeText =
+            "It reads your limits from the AI tools on this Mac. Notifications tell you before a limit runs out, and when it resets."
+        alert.addButton(withTitle: "Turn On Notifications")
+        alert.addButton(withTitle: "Not Now")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Open at login"
+        NSApp.activate()
+        let wantsNotifications = alert.runModal() == .alertFirstButtonReturn
+        if alert.suppressionButton?.state == .on { try? SMAppService.mainApp.register() }
+        if wantsNotifications { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        statusItem?.reopen()
     }
 
     /// A click on an alert opens the popover with the limits it is about, or the update.

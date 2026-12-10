@@ -33,6 +33,8 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     /// The window's length: 5 hours for a session, a week for a week, and
     /// the calendar month before the reset for a month, unless the CLI says otherwise.
     let duration: TimeInterval?
+    /// An earlier reading of this window, which tells the recent pace.
+    var earlier: UsageHistory.Reading?
 
     /// Such as "Session" or "Week".
     package var period: String { kind.name.capitalized }
@@ -70,14 +72,20 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     static let forecastMargin = 0.1
 
     /// How far into the window `date` is, and when the limit runs out if use
-    /// goes on at the pace it had at `measuredAt`, when the percent was read.
-    /// Nil without a reset time and length.
+    /// goes on at the pace it had at `measuredAt`, when the percent was read:
+    /// the faster of the pace since the window started and the pace since
+    /// the `earlier` reading, so a recent burst counts. Nil without a reset
+    /// time and length.
     package func pace(at date: Date, measuredAt: Date? = nil) -> Pace? {
         guard let resetsAt, let duration, duration > 0, resetsAt > date else { return nil }
         let start = resetsAt.addingTimeInterval(-duration)
         let elapsed = min(max(date.timeIntervalSince(start) / duration, 0), 1)
-        guard elapsed >= Self.forecastStart, usedPercent > 0, usedPercent < 100 else { return Pace(elapsed: elapsed, runsOutAt: nil) }
-        let runsOutAt = start.addingTimeInterval((measuredAt ?? date).timeIntervalSince(start) * 100 / usedPercent)
+        let measured = measuredAt ?? date
+        guard elapsed >= Self.forecastStart, usedPercent > 0, usedPercent < 100, measured > start else { return Pace(elapsed: elapsed, runsOutAt: nil) }
+        // Percents per second.
+        var rate = usedPercent / measured.timeIntervalSince(start)
+        if let earlier, measured > earlier.at { rate = max(rate, (usedPercent - earlier.percent) / measured.timeIntervalSince(earlier.at)) }
+        let runsOutAt = measured.addingTimeInterval((100 - usedPercent) / rate)
         return Pace(elapsed: elapsed, runsOutAt: runsOutAt > date && runsOutAt < resetsAt.addingTimeInterval(-duration * Self.forecastMargin) ? runsOutAt : nil)
     }
 
@@ -104,6 +112,48 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     package func percent(at date: Date) -> Double {
         if let resetsAt, resetsAt <= date { return 0 }
         return usedPercent
+    }
+}
+
+/// The readings of each limit over the last fifth of its window, kept in
+/// memory, from which a forecast follows the recent pace.
+package struct UsageHistory: Sendable {
+    struct Reading: Hashable, Sendable {
+        let at: Date
+        let percent: Double
+    }
+
+    /// The share of a window's length the recent pace looks back over: an
+    /// hour of a 5-hour session, a day and a half of a week.
+    static let lookback = 0.2
+
+    /// By account, window and reset, so a window that reset starts over.
+    private var readings: [String: [Reading]] = [:]
+
+    package init() {}
+
+    /// Keeps the reading of each window of `accounts`, and returns them
+    /// with each window's oldest reading of its lookback, once that one is
+    /// at least half the lookback old: a shorter stretch tells too little.
+    package mutating func record(_ accounts: [AccountUsage]) -> [AccountUsage] {
+        var kept: [String: [Reading]] = [:]
+        let recorded = accounts.map { account in
+            var account = account
+            account.windows = account.windows.map { window in
+                guard let resetsAt = window.resetsAt, let duration = window.duration else { return window }
+                let key = "\(account.id)|\(window.id)|\(resetsAt.timeIntervalSince1970)"
+                let lookback = duration * Self.lookback
+                var own = (readings[key] ?? []).filter { $0.at >= account.checkedAt.addingTimeInterval(-lookback) }
+                if own.last.map({ $0.at < account.checkedAt }) ?? true { own.append(Reading(at: account.checkedAt, percent: window.usedPercent)) }
+                kept[key] = own
+                var window = window
+                window.earlier = own.first.flatMap { $0.at <= account.checkedAt.addingTimeInterval(-lookback / 2) ? $0 : nil }
+                return window
+            }
+            return account
+        }
+        readings = kept
+        return recorded
     }
 }
 
@@ -151,7 +201,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     /// it where an email must not show.
     private(set) var folderName: String
     package let plan: String?
-    package let windows: [UsageWindow]
+    package internal(set) var windows: [UsageWindow]
     package let freeResets: FreeResets?
     /// The extra usage spent this month, while it is on.
     package let extraUsage: ExtraUsage?
@@ -200,6 +250,12 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         let shown = shownName(hidingEmail: hidingEmail)
         let tool = provider.displayName
         return shown == tool || shown.hasPrefix("\(tool) · ") ? shown : "\(shown) · \(tool)"
+    }
+
+    /// Two letters that tell the account beside its percent in the menu
+    /// bar: "Wo" for "Claude Code · work", "Co" for "Codex".
+    package var tag: String {
+        String((folderName.split(separator: " · ").last ?? Substring(folderName)).prefix(2)).capitalized
     }
 
     /// The account's limits as text to paste: its folder, email and plan,
@@ -264,9 +320,14 @@ package struct ExtraUsage: Hashable, Sendable {
     /// "Extra usage: €10.00 of €40.00 this month", or "Extra usage: 25% of
     /// this month's budget spent" without amounts.
     package func text(locale: Locale = .current) -> String {
-        guard let spent, let budget, let currency else { return "Extra usage: \(Int(percent.rounded()))% of this month's budget spent" }
+        "Extra usage: \(amountText(locale: locale))"
+    }
+
+    /// "€10.00 of €40.00 this month", or "25% of this month's budget spent".
+    func amountText(locale: Locale = .current) -> String {
+        guard let spent, let budget, let currency else { return "\(Int(percent.rounded()))% of this month's budget spent" }
         let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
-        return "Extra usage: \(spent.formatted(style)) of \(budget.formatted(style)) this month"
+        return "\(spent.formatted(style)) of \(budget.formatted(style)) this month"
     }
 }
 
@@ -275,6 +336,17 @@ package struct AccountGauge: Hashable, Sendable {
     package let account: AccountUsage
     package let window: UsageWindow
     package let percent: Double
+
+    /// When the window comes back, while it is used up at `date`.
+    package func backAt(_ date: Date) -> Date? {
+        percent >= 100 ? window.resetsAt.flatMap { $0 > date ? $0 : nil } : nil
+    }
+
+    /// What the menu bar shows: the percent as `shown`, or the time until
+    /// the reset once the limit is used up, such as "1h 12m".
+    package func menuBarText(at date: Date, shown: PercentShown) -> String {
+        backAt(date).map { TimeText.countdown($0, now: date) } ?? shown.text(percent)
+    }
 }
 
 extension Array where Element == AccountUsage {
@@ -288,6 +360,15 @@ extension Array where Element == AccountUsage {
                 .max { $0.percent < $1.percent }
         }
         .sorted { ($0.account.id == pinned ? 1 : 0, $0.percent) > ($1.account.id == pinned ? 1 : 0, $1.percent) }
+    }
+
+    /// The account to use while `account` is used up: of the others whose
+    /// fullest limit is under `nearLimit` percent, one of the same tool
+    /// first, then the one with the most left.
+    package func withMostRoom(besides account: AccountUsage, at date: Date, nearLimit: Double) -> AccountGauge? {
+        gauges(at: date)
+            .filter { $0.account.id != account.id && $0.percent < nearLimit }
+            .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
     }
 
     /// The soonest reset after `date` of a window with use, when the
