@@ -107,11 +107,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let percentShown = model.preferences.percentShown
         // What the tooltip tells, also with the icon alone.
         let told = shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)
-        let tags = shown.count > 1 ? shown.map(\.account).tags : []
+        // Among every account, so one keeps its tag whichever two show.
+        let tags = shown.count > 1 ? Dictionary(zip(model.accounts.map(\.id), model.accounts.tags)) { first, _ in first } : [:]
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
             // Two bare percents do not tell their accounts apart, so each gets its account's tag.
-            lines: shown.enumerated().map { index, gauge in (tags.isEmpty ? "" : "\(tags[index]) ") + gauge.menuBarText(at: now, shown: percentShown) },
+            lines: shown.map { gauge in (tags[gauge.account.id].map { "\($0) " } ?? "") + gauge.menuBarText(at: now, shown: percentShown) },
             rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
             tint: tint(of: told), summary: summary(of: told, percentShown: percentShown))

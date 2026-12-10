@@ -363,7 +363,7 @@ extension Array where Element == AccountUsage {
     /// one with the most left.
     package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
         gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent < 99.5 }
+            .filter { $0.account.id != account.id && $0.percent <= 99.5 }
             .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
     }
 

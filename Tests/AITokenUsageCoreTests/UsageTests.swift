@@ -90,7 +90,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         }
         #expect([account("work", []), codex("Codex")].tags == ["Wo", "Co"])
         // Two names that start alike tell their ends, and two folders named alike their tools.
-        #expect([account("work1", []), account("work2", [])].tags == ["W1", "W2"])
+        #expect([account("work1", []), account("work2", []), account("personal", [])].tags == ["W1", "W2", "Pl"])
         #expect([account("work", []), codex("Codex · work")].tags == ["Cl", "Co"])
     }
 
