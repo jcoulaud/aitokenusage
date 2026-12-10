@@ -353,7 +353,7 @@ private struct LimitRow: View {
                 .accessibilityElement(children: .combine)
             }
             if let runsOutAt = pace?.runsOutAt {
-                Text(resetTimes == .clock ? "At this pace, runs out \(TimeText.reset(runsOutAt, now: now))" : "At this pace, runs out in \(TimeText.countdown(runsOutAt, now: now))")
+                Text("At this pace, runs out \(resetTimes == .clock ? TimeText.reset(runsOutAt, now: now) : "in \(TimeText.countdown(runsOutAt, now: now))")")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.warn)
                     .padding(.leading, labelWidth + Self.spacing)
@@ -388,8 +388,8 @@ private struct LimitRow: View {
     private func help(_ percent: Double) -> String {
         let used = "\(Int(percent.rounded()))%"
         let tickNote = tick(percent) == nil ? "" : ". The tick marks the time passed"
-        let use =
-            pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) has passed, \(used) used\(tickNote)" } ?? "\(used) of the \(window.longPhrase) used"
+        let passed = pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) has passed, \(used) used\(tickNote)" }
+        let use = passed ?? "\(used) of the \(window.longPhrase) used"
         guard let resetsAt = window.resetsAt, resetsAt > now else { return use }
         return "\(use). Resets \(TimeText.reset(resetsAt, now: now)), in \(TimeText.countdown(resetsAt, now: now))."
     }
