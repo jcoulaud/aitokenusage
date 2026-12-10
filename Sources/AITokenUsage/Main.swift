@@ -35,12 +35,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.mainMenu = Self.mainMenu()
         // Notification Center needs an app bundle; a bare `swift run` has none.
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
-        model.start()
-        if isFirstLaunch { Task { await welcome() } }
+        // The first read may post an alert, which asks macOS for notifications: the welcome asks first.
+        Task {
+            if isFirstLaunch { await welcome() }
+            model.start()
+            if isFirstLaunch { statusItem?.reopen() }
+        }
     }
 
-    /// On the first launch, says where the app lives, and asks for
-    /// notifications and the login item here, not at the first alert.
+    /// On the first launch, says where the app lives, and offers
+    /// notifications and the login item. After "Not Now", macOS asks at the
+    /// first alert, as it always did.
     private func welcome() async {
         let alert = NSAlert()
         alert.messageText = "AI Token Usage is in your menu bar"
@@ -54,7 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let wantsNotifications = alert.runModal() == .alertFirstButtonReturn
         if alert.suppressionButton?.state == .on { try? SMAppService.mainApp.register() }
         if wantsNotifications { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-        statusItem?.reopen()
     }
 
     /// A click on an alert opens the popover with the limits it is about, or the update.

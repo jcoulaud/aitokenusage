@@ -105,12 +105,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
         let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
         let percentShown = model.preferences.percentShown
+        let tags = shown.count > 1 ? shown.map(\.account).tags : []
         let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
         let state = Drawn(
-            lines: shown.map { gauge in
-                // Two bare percents do not tell their accounts apart.
-                (shown.count > 1 ? "\(gauge.account.tag) " : "") + gauge.menuBarText(at: now, shown: percentShown)
-            }, rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
+            // Two bare percents do not tell their accounts apart, so each gets its account's tag.
+            lines: shown.enumerated().map { index, gauge in (tags.isEmpty ? "" : "\(tags[index]) ") + gauge.menuBarText(at: now, shown: percentShown) },
+            rings: [rings.0, rings.1], hasOutage: !model.visibleOutages.isEmpty,
             needsAttention: !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
             tint: tint(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)),
             summary: summary(of: shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown), percentShown: percentShown))
@@ -145,6 +145,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let limits = gauges.map {
             let percent = Int(percentShown.value($0.percent).rounded())
             let name = $0.account.nameWithTool(hidingEmail: model.preferences.hidesEmails)
+            if let back = $0.backAt(.now) { return "\(name), \($0.window.phrase) used up, back in \(TimeText.countdown(back, now: .now))" }
             return "\(name), \($0.window.phrase) \(percent) percent \(percentShown.rawValue)"
         }
         let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }

@@ -16,14 +16,14 @@ line under Unreleased. -->
   quiet start of the session or the week.
 - New alerts tell you when Claude's paid extra usage starts, nears its budget
   and uses it up, and when a free reset is about to expire.
-- Settings › Notifications can keep the alerts to sessions only, or to weeks
-  and months only.
+- Settings › Notifications can keep the alerts for a limit almost used up
+  and for its reset to sessions only, or to weeks and months only.
 - Settings › General can show one line per account in the popover, with its
   limits a click away.
 - With two accounts in the menu bar, each percent shows two letters of its
   account, such as "Wo 82%".
-- The first launch asks once for notifications and the login item, instead
-  of at the first alert.
+- The first launch offers notifications and the login item up front. Before,
+  macOS asked for notifications only at the first alert.
 - Quit left the popover: it is in the right-click menu, and ⌘Q still works.
 - The popover closes when a menu bar manager such as Ice or Bartender hides
   the app's icon, instead of staying open at the edge of the screen.

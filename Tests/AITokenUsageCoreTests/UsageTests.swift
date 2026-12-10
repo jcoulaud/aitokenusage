@@ -85,8 +85,17 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     }
 
     @Test func tagsAnAccountByItsFolder() {
-        #expect(account("work", []).tag == "Wo")
-        #expect(AccountUsage(provider: .codex, accountID: "c", name: "c", folderName: "Codex", plan: nil, windows: [], checkedAt: now).tag == "Co")
+        let codex = { (folder: String) in
+            AccountUsage(provider: .codex, accountID: folder, name: "c", folderName: folder, plan: nil, windows: [], checkedAt: now)
+        }
+        #expect([account("work", []), codex("Codex")].tags == ["Wo", "Co"])
+        // Two folders named alike tell their tools instead.
+        #expect([account("work", []), codex("Codex · work")].tags == ["Cl", "Co"])
+    }
+
+    @Test func countsDownToTheLaterOfTwoUsedUpLimits() {
+        let gauge = [account("a", [(.session, 100, 3600), (.weekly, 100, 86_400)])].gauges(at: now).first
+        #expect(gauge?.backAt(now) == now.addingTimeInterval(86_400))
     }
 
     @Test func putsThePinnedAccountFirst() {
@@ -220,9 +229,10 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         // The same tool's account comes before one with more left, by its fullest limit.
         let alert = UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: others).first
         #expect(alert?.body.hasSuffix(". Claude Code · b has 65% of its week left.") == true)
-        #expect(others.withMostRoom(besides: others[1], at: now, nearLimit: 80)?.account.id == "codex:c")
-        // No account has room, and a limit only near its end names none.
-        #expect(UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: [full, others[2]]).first?.body.contains("left") == false)
+        #expect(others.withMostRoom(besides: others[1], at: now)?.account.id == "claude:d")
+        #expect([full, others[1], codex].withMostRoom(besides: others[1], at: now)?.account.id == "codex:c")
+        // No other account has room, and a limit only near its end names none.
+        #expect(UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: [full]).first?.body.contains("left") == false)
         #expect(UsageAlert.nearLimit(for: [others[2]], at: now, percent: 80, others: others).first?.body.contains("left") == false)
     }
 
@@ -241,6 +251,11 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
             ])
         // One id per step of the month, remembered until the month ends: now is in January 2027.
         #expect(Set(alerts.map { $0?.id }).count == 3)
+        // A later step covers the earlier ones, so a higher alert share never tells the start again.
+        #expect(alerts.map { $0?.covers.count } == [0, 1, 2])
+        #expect(alerts[2]?.covers.first == alerts[0]?.id)
+        // A reading from before the month turned tells nothing about the new month.
+        #expect(UsageAlert.extraUsage(for: [extra(50)], at: now.addingTimeInterval(20 * 86_400), percent: 80).isEmpty)
         #expect(alerts.first??.id == "claude:a|extra|1798761600|started")
         #expect(alerts.first??.expiresAt == Date(timeIntervalSince1970: 1_801_440_000))
         #expect(alerts.first??.body.hasPrefix("Use past the plan's limits is now paid: ") == true)

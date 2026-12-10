@@ -36,7 +36,8 @@ from its own config folder shows too, such as `~/.claude-work` or
   monthly limit resets soon with most of it unused, so you can spend it first.
   When Claude's paid extra usage starts and nears its budget, and when a
   free reset is about to expire. Optionally, when a week is on pace to run
-  out a day early. The alerts can be for sessions only, or weeks and months.
+  out a day early. The alerts for a limit almost used up and for its reset
+  can be for sessions only, or for weeks and months only.
 - **Used or left.** Show percents used or left, in the menu bar and the
   popover. Open the popover from any app with a shortcut you record, such as
   ⌃⌥U.

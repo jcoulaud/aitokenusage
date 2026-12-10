@@ -350,25 +350,34 @@ package struct AccountGauge: Hashable, Sendable {
 }
 
 extension Array where Element == AccountUsage {
-    /// Each account's fullest window: the `pinned` account first, then the
-    /// fullest, so the menu bar shows the account closest to its limit. A
-    /// pinned account not read now leaves the fullest first.
+    /// Each account's fullest window, of two as full the one that resets
+    /// later, which holds the account back longer: the `pinned` account
+    /// first, then the fullest, so the menu bar shows the account closest to
+    /// its limit. A pinned account not read now leaves the fullest first.
     package func gauges(at date: Date, pinned: AccountUsage.ID? = nil) -> [AccountGauge] {
         compactMap { account in
             account.windows
                 .map { AccountGauge(account: account, window: $0, percent: $0.percent(at: date)) }
-                .max { $0.percent < $1.percent }
+                .max { ($0.percent, $0.window.resetsAt ?? .distantPast) < ($1.percent, $1.window.resetsAt ?? .distantPast) }
         }
         .sorted { ($0.account.id == pinned ? 1 : 0, $0.percent) > ($1.account.id == pinned ? 1 : 0, $1.percent) }
     }
 
-    /// The account to use while `account` is used up: of the others whose
-    /// fullest limit is under `nearLimit` percent, one of the same tool
-    /// first, then the one with the most left.
-    package func withMostRoom(besides account: AccountUsage, at date: Date, nearLimit: Double) -> AccountGauge? {
+    /// The account to use while `account` is used up: of the others with
+    /// no limit used up, one of the same tool first, then the one with the
+    /// most left.
+    package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
         gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent < nearLimit }
+            .filter { $0.account.id != account.id && $0.percent < 100 }
             .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
+    }
+
+    /// Each account's tag for the menu bar, or two letters of its tool
+    /// where two tags would read the same, as for `~/.claude-work` and
+    /// `~/.codex-work`.
+    package var tags: [String] {
+        let tags = map(\.tag)
+        return Set(tags).count == count ? tags : map { String($0.provider.displayName.prefix(2)) }
     }
 
     /// The soonest reset after `date` of a window with use, when the

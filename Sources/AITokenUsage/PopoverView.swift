@@ -72,7 +72,7 @@ struct PopoverView: View {
                 if index > 0 { Theme.line.frame(height: 1) }
                 let actions = actions(for: account)
                 // While a limit is used up, the account to use meanwhile.
-                let room = account.windows.contains { $0.percent(at: now) >= 100 } ? fresh.withMostRoom(besides: account, at: now, nearLimit: nearLimit) : nil
+                let room = account.windows.contains { $0.percent(at: now) >= 100 } ? fresh.withMostRoom(besides: account, at: now) : nil
                 AccountSection(
                     account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
                     isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
@@ -265,6 +265,13 @@ private struct AccountSection: View {
                 }
                 Spacer(minLength: 0)
                 if isCollapsed, let gauge = [account].gauges(at: now).first {
+                    if let staleReason {
+                        Image(systemName: "clock.badge.exclamationmark")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.tertiaryInk)
+                            .help("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                            .accessibilityLabel("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                    }
                     Text("\(gauge.window.label) \(percentShown.text(gauge.percent))")
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(color(of: gauge.window) ?? Theme.secondaryInk)
@@ -397,7 +404,8 @@ private struct LimitRow: View {
                 ZStack(alignment: .trailing) {
                     // The longest reset text sizes the column, so every row lines up.
                     ForEach(TimeText.resetSamples, id: \.self) { Text($0).hidden() }
-                    Text(window.resetsAt.map { $0 > now ? resetTimes.text($0, now: now) : "" } ?? "")
+                    // The note under a used-up limit already tells its reset.
+                    Text(window.resetsAt.map { $0 > now && percent < 100 ? resetTimes.text($0, now: now) : "" } ?? "")
                         .foregroundStyle(Theme.tertiaryInk)
                 }
                 .accessibilityElement(children: .combine)

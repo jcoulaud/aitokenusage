@@ -8,6 +8,8 @@ package struct UsageAlert: Hashable, Sendable {
     package let body: String
     /// Until when the id must be remembered to show the alert once.
     package let expiresAt: Date
+    /// The ids of the alerts this one makes pointless, remembered with it.
+    package var covers: [String] = []
 
     /// How long a reset alert's id is remembered.
     static let resetAlertLifetime: TimeInterval = 24 * 3600
@@ -36,7 +38,7 @@ package struct UsageAlert: Hashable, Sendable {
             let percent = window.percent(at: now)
             guard scope.includes(window), percent >= threshold, let resetsAt = window.resetsAt else { return nil }
             let isFull = percent >= 100
-            let room = isFull ? others.withMostRoom(besides: account, at: now, nearLimit: threshold).map { roomText($0, name: $0.account.folderName) } : nil
+            let room = isFull ? others.withMostRoom(besides: account, at: now).map { roomText($0, name: $0.account.folderName) } : nil
             return UsageAlert(
                 id: id(account, window, kind: isFull ? "full" : "near"),
                 title: isFull
@@ -53,23 +55,24 @@ package struct UsageAlert: Hashable, Sendable {
     }
 
     /// Extra usage, once per month and step: when the first of it is spent,
-    /// at `percent` of the budget, and when the budget is used up.
+    /// at `percent` of the budget, and when the budget is used up. A later
+    /// step covers the earlier ones, so none shows after it.
     package static func extraUsage(for accounts: [AccountUsage], at now: Date, percent threshold: Double) -> [UsageAlert] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        guard let month = calendar.dateInterval(of: .month, for: now) else { return [] }
         return accounts.compactMap { account in
-            guard let extra = account.extraUsage, extra.percent > 0 else { return nil }
-            let (kind, title) =
-                extra.percent >= 100
-                ? ("full", "the extra usage budget is used up")
-                : extra.percent >= threshold
-                    ? ("near", "\(Int(extra.percent.rounded()))% of the extra usage budget is spent")
-                    : ("started", "extra usage started")
+            // The month of the reading: one taken just before the month turned tells the old month's spending.
+            guard let extra = account.extraUsage, extra.percent > 0, let month = calendar.dateInterval(of: .month, for: account.checkedAt), month.end > now
+            else { return nil }
+            let titles = [
+                "extra usage started", "\(Int(extra.percent.rounded()))% of the extra usage budget is spent", "the extra usage budget is used up",
+            ]
+            let step = extra.percent >= 100 ? 2 : extra.percent >= threshold ? 1 : 0
+            let ids = ["started", "near", "full"].map { "\(account.id)|extra|\(Int(month.start.timeIntervalSince1970))|\($0)" }
             return UsageAlert(
-                id: "\(account.id)|extra|\(Int(month.start.timeIntervalSince1970))|\(kind)", title: "\(account.folderName): \(title)",
-                body: kind == "started" ? "Use past the plan's limits is now paid: \(extra.amountText())." : "\(extra.amountText()).",
-                expiresAt: month.end)
+                id: ids[step], title: "\(account.folderName): \(titles[step])",
+                body: step == 0 ? "Use past the plan's limits is now paid: \(extra.amountText())." : "\(extra.amountText()).",
+                expiresAt: month.end, covers: Array(ids[..<step]))
         }
     }
 
