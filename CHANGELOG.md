@@ -8,6 +8,9 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- The popover shows one bar per tool, with the average across accounts
+  and the number of free resets. Click a tool to see each account’s limits.
+
 ## 0.4.0 - 2026-12-12
 
 - Forecasts use only your current reading and the time since the limit

@@ -8,7 +8,7 @@ limits, the way their `/usage` and `/status` show them. Every account you run
 from its own config folder shows too, such as `~/.claude-work` or
 `~/.codex_personal`, and any other folder you add in Settings › Tools.
 
-![The menu bar item shows the fullest limit, 93%. Its popover lists each account's session and week limits, with when each resets and when it runs out at this pace.](docs/images/menu-bar.png)
+![The menu bar item shows the fullest limit, 93%. Expand a tool in the popover for each account's session and week limits, with when each resets and when it runs out at this pace.](docs/images/menu-bar.png)
 
 ## Features
 
@@ -28,6 +28,12 @@ from its own config folder shows too, such as `~/.claude-work` or
   account with the most room. Settings can show one line per account, with
   its limits a click away. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.
+- **One bar per tool.** Click a card to see its accounts. The bar averages
+  the fullest limit of each account, giving each account equal weight.
+  The card counts available accounts and unexpired free resets. An ≈ marks
+  an average that excludes a stale reading or includes an estimated reset
+  on a contributing limit. If all readings are stale, it shows “Unknown”.
+  When a tool reports only model limits, the card names the fullest one.
 - **Refresh times.** Claude Code and Codex refresh every 2 minutes while
   they write session logs. Idle tools and Antigravity refresh every 15
   minutes. The app also checks after wake and just after a limit resets.
