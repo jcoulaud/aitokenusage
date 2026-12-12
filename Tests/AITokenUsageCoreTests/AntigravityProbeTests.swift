@@ -31,6 +31,12 @@ import Testing
         #expect(usage.windows[1].resetsAt == nil)
     }
 
+    @Test func ignoresUnrelatedResponseDataOnSuccess() throws {
+        let reading = try usage(
+            #"{"status":"SUCCESS","response":{},"command":{"data":{"groups":[{"buckets":[{"remaining_fraction":0.5}]}]}}}"#)
+        #expect(reading.windows.first?.usedPercent == 50)
+    }
+
     @Test func readsTheVersion() {
         #expect(AntigravityProbe.version(in: "agy version 1.2.3 (abc)\n") == [1, 2, 3])
         #expect(AntigravityProbe.version(in: "unknown") == nil)
@@ -47,10 +53,13 @@ import Testing
 
     @Test func tellsASignedOutCLI() {
         #expect(throws: ProbeError.notSignedIn) { try usage(#"{"status":"ERROR","response":"Sign in to continue"}"#) }
+        #expect(throws: ProbeError.notSignedIn) { try usage(#"{"status":"LOGIN_REQUIRED"}"#) }
         #expect(throws: ProbeError.noLimits) { try usage("oops") }
     }
 
     @Test func keepsAFailedReportApartFromASignOut() {
+        #expect(throws: ProbeError.noLimits) { try usage(#"{"status":"ERROR","response":"Login service unavailable","debug":"Sign in to continue"}"#) }
+        #expect(throws: ProbeError.noLimits) { try usage(#"{"status":"ERROR","response":"Authentication service unavailable"}"#) }
         #expect(throws: ProbeError.noLimits) { try usage(#"{"status":"ERROR","response":"Could not reach the quota service"}"#) }
         #expect(throws: ProbeError.noLimits) { try usage(#"{"status":"INTERRUPTED"}"#) }
     }

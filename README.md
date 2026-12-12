@@ -1,7 +1,7 @@
 # AI Token Usage
 
-Your Claude Code, Codex and Antigravity plan limits in the macOS menu bar. No sign-in, no
-tokens to paste, no telemetry.
+See your Claude Code, Codex and Antigravity plan limits in the macOS menu bar.
+Sign in with the CLI you use. The app needs no separate login or tokens.
 
 It asks the `claude`, `codex` and `agy` CLIs you already use for their
 limits, the way their `/usage` and `/status` show them. Every account you run
@@ -15,7 +15,10 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **The fullest limit in the menu bar.** The app icon's two rings, filled with
   the week and the session, beside the percent of the limit closest to full.
   Show the icon only, the fullest limit, or the two fullest accounts, each
-  with two letters of its account. Once a limit is used up, the percent
+  with a short account label. When the CLI reports a plan limit, the menu
+  shows that limit. The popover also shows individual model limits. For a
+  tool with only model limits, the menu names the model.
+  Once a limit is used up, the percent
   becomes the time until it resets. Pin an account to always show it first. The item can turn orange near a limit and
   red once one is used up.
 - **Every account in one popover.** Each limit with its percent, when it
@@ -25,21 +28,22 @@ from its own config folder shows too, such as `~/.claude-work` or
   account with the most room. Settings can show one line per account, with
   its limits a click away. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.
-- **Refreshes as fast as you work.** Every 2 minutes while a CLI is writing a
-  session, every 15 minutes while it is idle, when the Mac wakes, and right
-  after a limit in use resets.
-- **Pace at a glance.** A tick on each bar marks an even pace. A limit turns
-  amber near your alert share or when it runs out before it resets at the
-  pace so far or the pace of the last stretch, whichever is faster, with the
-  time it runs out under it, and red once used up.
-  Accounts that need care come first.
-- **Notifications.** When a limit reaches 80% (or the share you pick) and when
-  it is used up; when a limit used that much resets; and when a weekly or
-  monthly limit resets soon with most of it unused, so you can spend it first.
-  When Claude's paid extra usage starts and nears its budget, and when a
-  free reset is about to expire. Optionally, when a week is on pace to run
-  out a day early. The alerts for a limit almost used up and for its reset
-  can be for sessions only, or for weeks and months only.
+- **Refresh times.** Claude Code and Codex refresh every 2 minutes while
+  they write session logs. Idle tools and Antigravity refresh every 15
+  minutes. The app also checks after wake and just after a limit resets.
+  An ≈ marks a reading the app could not refresh or a reset it estimated.
+  Hover over it to see when the app last read the account.
+- **Pace at a glance.** The tick marks the share of time elapsed in Used
+  mode and the share remaining in Left mode. The forecast uses the current
+  percentage and the time elapsed at that reading. For example, 60% used
+  in two hours projects a full limit after three hours and 20 minutes.
+  A limit turns amber near the warning threshold or when it could run out
+  early. A full limit turns red.
+- **Notifications.** Choose Turn On Notifications at first launch or in
+  Settings. The app can warn at 80% used, at 100%, and after a reset.
+  Choose your own threshold and which limits to include. Paid extra usage
+  and expiring free resets have separate switches. You can also turn on
+  reminders for mostly unused weeks and months or a week running out early.
 - **Used or left.** Show percents used or left, in the menu bar and the
   popover. Open the popover from any app with a shortcut you record, such as
   ⌃⌥U.
@@ -48,14 +52,25 @@ from its own config folder shows too, such as `~/.claude-work` or
   install page), or failing (with the reason). Turn a tool or one of its
   account folders off and the app never starts its CLI for it. When a tool
   needs a step from you, a dot shows on the menu bar icon and the popover
-  lists the step.
+  lists the step. Retry checks only that tool. Set a local alias for each
+  account in Settings › Tools. Hide email addresses in Settings › General
+  to also mask folder paths that contain an address.
 - **Outage sign.** A warning sign on the icon during a Claude or OpenAI
-  incident, with a link to the status page.
+  incident, with a link to the status page. If a check fails, the popover
+  shows a recent incident with its age, then marks the status unknown.
 - **Updates.** Check for Updates in Settings › About or the right-click
   menu, through [Sparkle](https://sparkle-project.org). Automatic checks are
   off until you turn them on there.
 
-![Three notifications: a session 81% used, the session limit reset, and a week that resets in 11 hours with 59% unused.](docs/images/notifications.png)
+### Example notifications
+
+These examples follow one Claude Code account. The last reminder is optional.
+
+| Time | Notification | Details |
+| --- | --- | --- |
+| Monday, 9:52 PM | Claude Code · work: 81% of the session is used | It resets in 2 hours |
+| Monday, 11:54 PM | Claude Code · work: the session limit reset | 96% is left now. |
+| Thursday, 7:20 PM | Claude Code · work (Max 5x): 59% of the week is unused | It resets in 11 hours. The rest is lost then. |
 
 ## Install
 
@@ -117,17 +132,18 @@ notarization. By default the bundle is signed ad hoc.
     and its telemetry and error reporting opt-outs, `DISABLE_TELEMETRY=1` and
     `DISABLE_ERROR_REPORTING=1`.
   - Antigravity: `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and a `BROWSER` and an
-    `open` at the front of `PATH` that only fail, from a new private folder
-    for each read, so an expired login cannot open a browser.
+    `open` at the front of `PATH` that only fail. The app checks and reuses
+    the private launcher folder so an expired login cannot open a browser.
 - **Two network requests of its own:** the public status pages of
   status.claude.com and status.openai.com, without cookies, every 5 minutes
-  while the outage sign is on and the tool is turned on; and the update
-  check, which reads the appcast on GitHub releases when you ask, or once a
+  for enabled tools with an account or a failed read. You can turn checks off or
+  include enabled tools without accounts. The update check reads the appcast on GitHub releases when you ask, or once a
   day if you turn on automatic checks. Sparkle's system profiling is off, so
   the check sends nothing about the Mac.
-- **No telemetry, no analytics, no crash reporting.** Usage stays in memory.
-  The app saves only your settings and which alerts it already showed (by
-  account id, limit, reset time and kind), so none repeats.
+- **No telemetry, no analytics, no crash reporting.** The app keeps
+  the latest reading to display if a refresh fails and to detect resets.
+  It keeps no usage history. It saves settings, including aliases, and
+  alert identifiers and expiry times to avoid duplicate notifications.
 
 ## Development
 
@@ -140,7 +156,9 @@ make format      # swift format in place
 make release VERSION=0.1.3   # start a release, see Releasing
 ```
 
-CI runs `make lint`, `swift build` and `swift test` on every pull request.
+CI checks Swift formatting, builds the app and runs its tests. It also
+tests release scripts, checks the website and README examples against the
+Swift core, and builds and tests the website.
 
 The code has two targets:
 
@@ -154,22 +172,27 @@ The code has two targets:
 `make release VERSION=0.1.3` raises the version, merges it once CI passes and
 tags it. The tag starts the **Release** workflow, which builds, signs, notarizes, publishes the GitHub release with the Sparkle
 appcast and the notes from [CHANGELOG.md](CHANGELOG.md), and updates the
-Homebrew cask. [docs/RELEASING.md](docs/RELEASING.md) has the whole
+Homebrew cask. After publication, run `scripts/confirm-release.sh 0.1.3`
+with the released version. Merge the dated notes in a follow-up pull
+request to show them on the website. [docs/RELEASING.md](docs/RELEASING.md) has the whole
 process, the secrets it needs, and how to release from a Mac instead.
 
 ## Website
 
 `website/` holds [aitokenusage.app](https://aitokenusage.app), a static
-[Astro](https://astro.build) site with Tailwind, built with Bun:
+[Astro](https://astro.build) site with Tailwind. Use Node 24 and Bun 1.4.5.
 
 ```sh
 cd website
-bun install
+bun install --frozen-lockfile
 bun run dev      # http://127.0.0.1:4321
 bun run check    # type check
+bun run build
+bun test
 ```
 
-Cloudflare deploys it on each merge to `main` that changes `website/`; see
+Cloudflare deploys it on each merge to `main` that changes the website,
+changelog or shared logos. See
 [docs/RELEASING.md](docs/RELEASING.md#the-website).
 
 ## License

@@ -54,7 +54,7 @@ enum ClaudeProbe {
         return AccountUsage(
             provider: .claude, accountID: account.id, name: account.emailAddress ?? folder.accountName, folderName: folder.displayName,
             plan: account.plan ?? usage.subscriptionType?.capitalized, windows: limits,
-            freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: $0.resetsLeft ?? 0, endsAt: $0.endsAt?.date) }, at: checkedAt),
+            freeResets: FreeResets(grants.filter { $0.paused != true }.map { .init(count: Int($0.resetsLeft ?? 0), endsAt: $0.endsAt?.date) }, at: checkedAt),
             extraUsage: usage.rateLimits.flatMap(extraUsage), checkedAt: checkedAt)
     }
 
@@ -89,20 +89,24 @@ enum ClaudeProbe {
     /// The month's extra usage, while it is on: from `spend` in minor units
     /// of a currency, else as a share from `extra_usage` in credits.
     static func extraUsage(_ limits: Usage.RateLimits) -> ExtraUsage? {
-        let fromSpend = limits.spend.flatMap { spend -> ExtraUsage? in
-            guard spend.enabled == true, let used = spend.used, let limit = spend.limit, used.currency == limit.currency,
-                used.exponent == limit.exponent, let share = percent(used.amountMinor, of: limit.amountMinor)
-            else { return nil }
-            // Amounts only from a currency code and a sane number of minor digits; the share alone otherwise.
-            guard (0...4).contains(used.exponent), used.currency.wholeMatch(of: /[A-Z]{3}/) != nil else { return ExtraUsage(percent: share) }
-            let amount = { (money: Usage.Spend.Money) in Decimal(money.amountMinor) / pow(10, money.exponent) }
-            return ExtraUsage(percent: share, spent: amount(used), budget: amount(limit), currency: used.currency)
-        }
-        let fromCredits = limits.extraUsage.flatMap { extra -> ExtraUsage? in
+        let credits = limits.extraUsage.flatMap { extra -> Double? in
             guard extra.isEnabled == true else { return nil }
-            return (percent(extra.usedCredits, of: extra.monthlyLimit) ?? extra.utilization).map { ExtraUsage(percent: $0) }
+            return budgetShare(extra.usedCredits, limit: extra.monthlyLimit) ?? extra.utilization.flatMap { $0 >= 0 && $0 < Double(Int.max) ? $0 : nil }
         }
-        return fromSpend ?? fromCredits
+        guard let spend = limits.spend, spend.enabled == true, let used = spend.used, used.amountMinor >= 0 else {
+            return credits.map { ExtraUsage(percent: $0) }
+        }
+        let limit = spend.limit.flatMap { money in
+            money.currency == used.currency && money.exponent == used.exponent && money.amountMinor > 0 ? money : nil
+        }
+        let share = budgetShare(used.amountMinor, limit: limit?.amountMinor) ?? credits
+        guard let amount = used.amount else { return share.map { ExtraUsage(percent: $0) } }
+        return ExtraUsage(percent: share, spent: amount, budget: limit?.amount, currency: used.currency)
+    }
+
+    private static func budgetShare(_ used: Double?, limit: Double?) -> Double? {
+        guard let value = percent(used, of: limit), value.isFinite, value >= 0 else { return nil }
+        return value
     }
 
     struct Usage: Decodable {
@@ -116,7 +120,7 @@ enum ClaudeProbe {
             init(from decoder: any Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 limits = try container.decodeIfPresent([Limit].self, forKey: .limits)
-                cedarEmber = try container.decodeIfPresent(Grants.self, forKey: .cedarEmber)
+                cedarEmber = try? container.decodeIfPresent(Grants.self, forKey: .cedarEmber)
                 spend = try? container.decodeIfPresent(Spend.self, forKey: .spend)
                 extraUsage = try? container.decodeIfPresent(ExtraUsage.self, forKey: .extraUsage)
             }
@@ -129,11 +133,27 @@ enum ClaudeProbe {
                 let amountMinor: Double
                 let currency: String
                 let exponent: Int
+
+                var amount: Decimal? {
+                    guard (0...4).contains(exponent), currency.wholeMatch(of: /[A-Z]{3}/) != nil,
+                        let minor = Decimal(string: String(amountMinor), locale: Locale(identifier: "en_US_POSIX")), !minor.isNaN
+                    else { return nil }
+                    return minor / pow(10, exponent)
+                }
             }
 
             let enabled: Bool?
             let used: Money?
             let limit: Money?
+
+            enum CodingKeys: String, CodingKey { case enabled, used, limit }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+                used = try container.decodeIfPresent(Money.self, forKey: .used)
+                limit = try? container.decode(Money.self, forKey: .limit)
+            }
         }
 
         struct ExtraUsage: Decodable {
@@ -162,7 +182,7 @@ enum ClaudeProbe {
 
         struct Grants: Decodable {
             struct Grant: Decodable {
-                let resetsLeft: Int?
+                let resetsLeft: Int32?
                 let endsAt: Timestamp?
                 let paused: Bool?
             }

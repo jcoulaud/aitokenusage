@@ -50,6 +50,7 @@ enum CodexProbe {
     /// a model with limits of its own, such as a research preview, gets its
     /// windows named after it.
     static func accountUsage(_ result: RateLimitsResult, account: AccountResult?, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
+        if account?.account?.type == "apiKey" { throw ProbeError.noPlan }
         // A reply with only the list holds the plan's own limits under "codex".
         let main = result.rateLimits ?? result.rateLimitsByLimitId?["codex"]
         let others = (result.rateLimitsByLimitId ?? [:])
@@ -59,19 +60,19 @@ enum CodexProbe {
         guard !limits.isEmpty else { throw failure(account) }
         // The detail rows can be missing or capped; the count is the balance.
         let credits = (result.rateLimitResetCredits?.credits ?? []).filter { $0.status == "available" }
-        let undetailed = max((result.rateLimitResetCredits?.availableCount ?? 0) - credits.count, 0)
+        let undetailed = max(credits.count, result.rateLimitResetCredits?.availableCount ?? 0) - credits.count
         return AccountUsage(
-            provider: .codex, accountID: result.accountId ?? folder.url.path, name: folder.accountName, folderName: folder.displayName,
+            provider: .codex, accountID: result.accountId.flatMap { $0.isEmpty ? nil : $0 } ?? folder.url.path, name: folder.accountName,
+            folderName: folder.displayName,
             plan: (main?.planType ?? account?.account?.planType)?.capitalized, windows: limits,
             freeResets: FreeResets(credits.map { .init(count: 1, endsAt: $0.expiresAt?.date) } + [.init(count: undetailed, endsAt: nil)], at: checkedAt),
             checkedAt: checkedAt)
     }
 
-    /// Signed out, `account/read` answers with no account and the limits
-    /// fail. An API key login has no plan limits, so it counts as signed out.
     private static func failure(_ account: AccountResult?) -> ProbeError {
         guard let account else { return .noLimits }
-        return account.account == nil || account.account?.type == "apiKey" ? .notSignedIn : .noLimits
+        guard let login = account.account else { return .notSignedIn }
+        return login.type == "apiKey" ? .noPlan : .noLimits
     }
 
     /// The longest window, in minutes, that counts as a session.
@@ -135,5 +136,28 @@ enum CodexProbe {
         /// Every limit by its id, the plan's own as `codex`.
         let rateLimitsByLimitId: [String: Snapshot]?
         let rateLimitResetCredits: ResetCredits?
+    }
+}
+
+extension CodexProbe.AccountResult {
+    private enum CodingKeys: CodingKey { case account }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        account = try values.decode(Account?.self, forKey: .account)
+    }
+}
+
+extension CodexProbe.RateLimitsResult {
+    private enum CodingKeys: CodingKey {
+        case accountId, rateLimits, rateLimitsByLimitId, rateLimitResetCredits
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        accountId = try values.decodeIfPresent(String.self, forKey: .accountId)
+        rateLimits = try values.decodeIfPresent(Snapshot.self, forKey: .rateLimits)
+        rateLimitsByLimitId = try values.decodeIfPresent([String: Snapshot].self, forKey: .rateLimitsByLimitId)
+        rateLimitResetCredits = try? values.decode(ResetCredits.self, forKey: .rateLimitResetCredits)
     }
 }

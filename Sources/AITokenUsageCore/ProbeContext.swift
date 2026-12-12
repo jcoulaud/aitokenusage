@@ -91,6 +91,7 @@ package struct ProbeContext: Sendable {
 enum ProbeError: Error, Equatable {
     case cliNotFound
     case notSignedIn
+    case noPlan
     case noLimits
     /// The folder signed in to another account while its CLI answered.
     case accountChanged

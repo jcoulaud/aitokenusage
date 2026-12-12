@@ -56,6 +56,9 @@ final class Preferences {
     var menuBarStyle: MenuBarStyle { didSet { defaults.set(menuBarStyle.rawValue, forKey: Key.menuBarStyle) } }
     /// The account the menu bar shows first; nil shows the fullest.
     var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
+    var monitorAllTools: Bool { didSet { defaults.set(monitorAllTools, forKey: Key.monitorAllTools) } }
+    var aliases: [String: String] { didSet { defaults.set(aliases, forKey: Key.aliases) } }
+    var freeResetAlerts: Bool { didSet { defaults.set(freeResetAlerts, forKey: Key.freeResetAlerts) } }
     var outageBadge: Bool { didSet { defaults.set(outageBadge, forKey: Key.outageBadge) } }
     var percentShown: PercentShown { didSet { defaults.set(percentShown == .left, forKey: Key.showsRemaining) } }
     /// The shortcut that opens the popover from any app; nil for none.
@@ -94,8 +97,17 @@ final class Preferences {
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, isFirstLaunch: Bool = true) {
         self.defaults = defaults
+        // Older versions used the same switch for both reminders.
+        let previousUnusedChoice = defaults.object(forKey: Key.unusedQuotaAlerts) as? Bool
+        if defaults.object(forKey: Key.freeResetAlerts) == nil {
+            // Preserve the old default on upgrade. New installations opt in.
+            if !isFirstLaunch && previousUnusedChoice == nil {
+                defaults.set(true, forKey: Key.unusedQuotaAlerts)
+            }
+            defaults.set(previousUnusedChoice ?? true, forKey: Key.freeResetAlerts)
+        }
         defaults.register(defaults: [
             Key.menuBarStyle: MenuBarStyle.fullest.rawValue,
             Key.outageBadge: true,
@@ -103,12 +115,14 @@ final class Preferences {
             Key.nearLimitPercent: 80,
             Key.resetAlerts: true,
             Key.extraUsageAlerts: true,
-            Key.unusedQuotaAlerts: true,
             Key.alertHoursBeforeReset: 12,
             Key.alertMaxUsedPercent: 50,
         ])
         menuBarStyle = defaults.string(forKey: Key.menuBarStyle).flatMap(MenuBarStyle.init) ?? .fullest
         pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
+        monitorAllTools = defaults.bool(forKey: Key.monitorAllTools)
+        aliases = defaults.dictionary(forKey: Key.aliases) as? [String: String] ?? [:]
+        freeResetAlerts = defaults.bool(forKey: Key.freeResetAlerts)
         outageBadge = defaults.bool(forKey: Key.outageBadge)
         percentShown = defaults.bool(forKey: Key.showsRemaining) ? .left : .used
         shortcut = Self.shortcut(in: defaults)
@@ -131,6 +145,17 @@ final class Preferences {
         sentAlerts = defaults.dictionary(forKey: Key.sentAlerts) as? [String: Date] ?? [:]
     }
 
+    func visiblePath(_ path: String, fallback: String) -> String {
+        hidesEmails && path.contains("@") ? fallback : path
+    }
+
+    var alertSettings: AlertSettings {
+        AlertSettings(
+            nearLimit: nearLimitAlerts, reset: resetAlerts, extraUsage: extraUsageAlerts, pace: paceAlerts,
+            unused: unusedQuotaAlerts, freeResets: freeResetAlerts, percent: Double(nearLimitPercent), scope: alertScope,
+            hoursBeforeReset: Double(alertHoursBeforeReset), maxUsedPercent: Double(alertMaxUsedPercent))
+    }
+
     /// The saved shortcut, or the preset an earlier version saved by name.
     private static func shortcut(in defaults: UserDefaults) -> GlobalShortcut? {
         if let data = defaults.data(forKey: Key.globalShortcut) { return try? JSONDecoder().decode(GlobalShortcut.self, from: data) }
@@ -145,6 +170,9 @@ final class Preferences {
     private enum Key {
         static let menuBarStyle = "menuBarStyle"
         static let pinnedAccountID = "pinnedAccountID"
+        static let monitorAllTools = "monitorAllTools"
+        static let aliases = "aliases"
+        static let freeResetAlerts = "freeResetAlerts"
         static let outageBadge = "outageBadge"
         static let showsRemaining = "showsRemaining"
         /// The preset an earlier version saved by name.

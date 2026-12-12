@@ -19,6 +19,12 @@ package struct ConfigFolder: Hashable, Sendable {
         isDefault ? provider.displayName : "\(provider.displayName) · \(suffix)"
     }
 
+    func summaryName(index: Int) -> String {
+        if isDefault { return "\(provider.displayName) (default)" }
+        guard suffix.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else { return "\(provider.displayName) folder \(index)" }
+        return displayName
+    }
+
     /// The account's name beside the provider's logo: "Codex" for the
     /// default folder, "personal" for `~/.codex_personal`.
     var accountName: String {

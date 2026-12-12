@@ -79,8 +79,118 @@ import Testing
 
         let snapshot = await reader().read()
         #expect(snapshot.accounts.map(\.provider) == [.claude])
+        #expect(snapshot.signedOutIDs == ["codex:\(codex.path)"])
         #expect(snapshot.tools.map(\.state) == [.ready(accounts: 1, problem: nil), .signedOut, .notInstalled])
         #expect(snapshot.stale.isEmpty)
+    }
+
+    @Test func switchingToAnAPIKeyClearsThePathIdentityWithoutAnAlert() async throws {
+        let codex = home.appending(path: ".codex")
+        try FileManager.default.createDirectory(at: codex, withIntermediateDirectories: true)
+        try Data().write(to: codex.appending(path: "config.toml"))
+        try installScript(
+            "codex",
+            """
+            echo '\(CodexProbeTests.accountLine)'
+            echo '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":45}}}}'
+            """)
+        let reader = reader()
+        let first = await reader.read()
+        #expect(first.accounts.map(\.id) == ["codex:\(codex.path)"])
+        try installScript(
+            "codex",
+            """
+            echo '{"id":2,"result":{"account":{"type":"apiKey"}}}'
+            echo '{"id":3,"error":{"code":-1}}'
+            """)
+        let snapshot = await reader.read()
+        let status = try #require(snapshot.tools.first { $0.provider == .codex })
+        #expect(status.state == .noPlan)
+        #expect(status.summary.contains("API key"))
+        #expect(!status.needsAttention && !status.hasFailure)
+        #expect(status.action == nil)
+        #expect(snapshot.accounts.isEmpty && snapshot.stale.isEmpty)
+        #expect(snapshot.signedOutIDs == ["codex:\(codex.path)"])
+        let unrelated = await reader.read(only: [.claude])
+        #expect(unrelated.signedOutIDs.isEmpty)
+        #expect(unrelated.tools.first { $0.provider == .codex }?.state == .noPlan)
+    }
+
+    @Test func retainsAntigravityDuringAnOutageUntilAnExplicitSignOut() async throws {
+        let reader = reader()
+        try installAgy(version: "1.5.22")
+        let first = await reader.read()
+        let id = try #require(first.accounts.first?.id)
+        for response in ["Authentication service unavailable", "Sign in to continue"] {
+            try installScript(
+                "agy",
+                """
+                [ "$1" = "--version" ] && { echo 'agy 1.5.22'; exit 0; }
+                echo '{"status":"ERROR","response":"\(response)"}'
+                """)
+            let snapshot = await reader.read()
+            if response == "Sign in to continue" {
+                #expect(snapshot.accounts.isEmpty)
+                #expect(snapshot.signedOutIDs == [id])
+                #expect(snapshot.tools.last?.state == .signedOut)
+            } else {
+                #expect(snapshot.accounts == first.accounts)
+                #expect(snapshot.stale[id] != nil)
+                #expect(snapshot.signedOutIDs.isEmpty)
+            }
+        }
+    }
+
+    @Test func strictRetrySkipsNewFoldersAndTheNextReadUsesTheirFreshLimits() async throws {
+        try installClaude()
+        let reader = reader()
+        let copy = home.appending(path: ".claude-copy", directoryHint: .isDirectory)
+        let first = await reader.read(hidden: [copy.path])
+        #expect(first.accounts.first?.windows.first?.usedPercent == 23.8)
+        let retry = await reader.read(only: [.codex], includeNew: false)
+        #expect(retry.accounts == first.accounts)
+        #expect(retry.readNow.isEmpty)
+        #expect(!retry.readFolders.contains { $0.url == copy })
+        #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "asked").path))
+        let line = ClaudeProbeTests.usageLine.replacing("23.8", with: "95")
+        try installScript("claude", "read init; read usage; echo '\(line)'")
+        let next = await reader.read(only: [.codex])
+        #expect(next.accounts.first?.windows.first?.usedPercent == 95)
+        #expect(next.accounts.first?.folderName == "Claude Code")
+        #expect(next.readNow == ["claude:user:org"])
+        #expect(next.accountByFolder[copy]?.folderName == "Claude Code · copy")
+        let kept = await reader.read(hidden: [copy.path], only: [.codex])
+        #expect(kept.accounts == next.accounts)
+        #expect(kept.readNow.isEmpty)
+    }
+
+    @Test func retryDefersAChangedLoginWithoutReportingSignOut() async throws {
+        try installClaude()
+        let reader = reader()
+        let hidden = Set([home.appending(path: ".claude-copy").path])
+        let first = await reader.read(hidden: hidden)
+        #expect(first.accounts.count == 1)
+        try Data(#"{"oauthAccount":{"accountUuid":"new"}}"#.utf8).write(to: home.appending(path: ".claude.json"))
+        let retry = await reader.read(hidden: hidden, only: [.codex], includeNew: false)
+        #expect(retry.accounts.isEmpty)
+        #expect(retry.folders.contains { $0.provider == .claude && $0.isDefault })
+        #expect(retry.tools.first?.state == .pending)
+        let next = await reader.read(hidden: hidden, only: [.codex])
+        #expect(next.accounts.first?.id == "claude:new")
+    }
+
+    @Test func namesAFailedFolderAndOffersRetryWithoutExposingAnAddress() async throws {
+        try installClaude()
+        let added = home.appending(path: "private/alex@example.org", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: added, withIntermediateDirectories: true)
+        try Data(#"{"oauthAccount":{"accountUuid":"other"}}"#.utf8).write(to: added.appending(path: ".claude.json"))
+        try Data().write(to: added.appending(path: "fail"))
+        let snapshot = await reader().read(added: [added])
+        let status = try #require(snapshot.tools.first)
+        #expect(status.state == .ready(accounts: 1, problem: "Claude Code folder 3: it ended without an answer"))
+        #expect(status.action?.title == "Retry")
+        #expect(status.needsAttention && status.hasFailure)
+        #expect(!status.summary.contains("@") && !status.summary.contains("/"))
     }
 
     @Test func startsNoCLIOfAToolTurnedOff() async throws {
@@ -319,6 +429,31 @@ private actor SeenStale {
         let merged = merge([Self.work.url: .failure(CLIError.timedOut)], last: [Self.work.url: reading("a")], accountID: "b")
         #expect(merged.accounts.isEmpty)
         #expect(merged.passing.isEmpty)
+    }
+
+    @Test func missingCommandCannotKeepThePreviousLogin() {
+        let result = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")], accountID: "b")
+        #expect(result.accounts.isEmpty && result.readings.isEmpty)
+        let unknown = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")])
+        #expect(unknown.accounts.isEmpty && unknown.readings.isEmpty)
+        let unchanged = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")], accountID: "a")
+        #expect(unchanged.stale["claude:a"] == "its command is missing")
+    }
+
+    @Test func ranksCurrentSuccessBeforeTimeAndKeepsThePreferredName() {
+        func sample(_ folder: ConfigFolder, _ seconds: TimeInterval) -> AccountUsage {
+            AccountUsage(
+                provider: .claude, accountID: "a", name: folder.accountName, folderName: folder.displayName, plan: nil,
+                windows: [], checkedAt: Date(timeIntervalSince1970: seconds))
+        }
+        let results: UsageReader.Results = [Self.work.url: .success(sample(Self.work, 20)), Self.copy.url: .success(sample(Self.copy, 10))]
+        for fresh in [Set([Self.copy.url]), Set(results.keys)] {
+            let merged = UsageReader.merge(folders: [Self.work, Self.copy], results: results, last: [:], fresh: fresh) { _ in "claude:a" }
+            #expect(merged.accounts == [sample(Self.work, fresh.count == 1 ? 10 : 20)])
+            #expect(merged.readNow == ["claude:a"])
+        }
+        let switched = UsageReader.merge(folders: [Self.copy], results: results, last: [:], fresh: [Self.copy.url]) { _ in "claude:b" }
+        #expect(switched.readNow.isEmpty)
     }
 
     @Test func dropsTheReadingOfASignedOutFolder() {

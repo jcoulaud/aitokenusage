@@ -36,15 +36,18 @@ package struct UsageAlert: Hashable, Sendable {
     ) -> [UsageAlert] {
         alerts(for: accounts) { account, window in
             let percent = window.percent(at: now)
-            guard scope.includes(window), percent >= threshold, let resetsAt = window.resetsAt else { return nil }
+            guard scope.includes(window), percent >= threshold, percent > 0 else { return nil }
             let isFull = percent >= 100
-            let room = isFull ? others.withMostRoom(besides: account, at: now).map { roomText($0, name: $0.account.folderName) } : nil
+            var body = window.resetsAt.map { "It resets \(relative($0, to: now))" } ?? "The reset time is unknown"
+            if isFull, window.model == nil, let gauge = others.withMostRoom(besides: account, at: now) {
+                body += ". \(roomText(gauge, name: gauge.account.folderName))."
+            }
             return UsageAlert(
                 id: id(account, window, kind: isFull ? "full" : "near"),
                 title: isFull
                     ? "\(account.folderName): the \(window.phrase) limit is used up"
-                    : "\(account.folderName): \(Int(percent.rounded()))% of the \(window.phrase) is used",
-                body: "It resets \(relative(resetsAt, to: now))" + (room.map { ". \($0)." } ?? ""), expiresAt: resetsAt)
+                    : "\(account.folderName): \(PercentShown.used.text(percent)) of the \(window.phrase) is used",
+                body: body, expiresAt: window.scheduledReset ?? .distantFuture, covers: isFull ? [id(account, window, kind: "near")] : [])
         }
     }
 
@@ -61,13 +64,15 @@ package struct UsageAlert: Hashable, Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         return accounts.compactMap { account in
-            // The month of the reading: one taken just before the month turned tells the old month's spending.
-            guard let extra = account.extraUsage, extra.percent > 0, let month = calendar.dateInterval(of: .month, for: account.checkedAt), month.end > now
-            else { return nil }
+            guard let extra = account.extraUsage, let month = calendar.dateInterval(of: .month, for: account.checkedAt), month.end > now else {
+                return nil
+            }
+            let share = extra.percent ?? 0
+            guard share > 0 || (extra.spent ?? 0) > 0 else { return nil }
             let titles = [
-                "extra usage started", "\(Int(extra.percent.rounded()))% of the extra usage budget is spent", "the extra usage budget is used up",
+                "extra usage started", "\(PercentShown.used.text(share)) of the extra usage budget is spent", "the extra usage budget is used up",
             ]
-            let step = extra.percent >= 100 ? 2 : extra.percent >= threshold ? 1 : 0
+            let step = share >= 100 ? 2 : share > 0 && share >= threshold ? 1 : 0
             let ids = ["started", "near", "full"].map { "\(account.id)|extra|\(Int(month.start.timeIntervalSince1970))|\($0)" }
             return UsageAlert(
                 id: ids[step], title: "\(account.folderName): \(titles[step])",
@@ -92,15 +97,20 @@ package struct UsageAlert: Hashable, Sendable {
     /// reading, so its reset is still told. The fresh reading may still show
     /// the old window, since the CLIs report nothing new until the next use.
     package static func reset(
-        previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all
+        previous: [AccountUsage], fresh: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all, warnsNearLimit: Bool = true
     ) -> [UsageAlert] {
-        let freshIDs = Set(fresh.map(\.id))
-        return alerts(for: previous.filter { freshIDs.contains($0.id) }) { account, window in
-            guard scope.includes(window), window.usedPercent >= threshold, let resetsAt = window.resetsAt, resetsAt > account.checkedAt, resetsAt <= now
+        alerts(for: previous) { account, window in
+            guard scope.includes(window), window.usedPercent >= threshold, let resetsAt = window.scheduledReset,
+                resetsAt > account.checkedAt, resetsAt <= now, let current = fresh.first(where: { $0.id == account.id }), current.checkedAt >= resetsAt,
+                let limit = current.windows.first(where: { $0.id == window.id && $0.kind == window.kind && $0.model == window.model }),
+                !warnsNearLimit || limit.percent(at: now) < threshold
             else { return nil }
+            if let deadline = limit.resetsAt, deadline > now, abs(deadline.timeIntervalSince(resetsAt)) <= UsageWindow.resetDrift { return nil }
+            let expired = limit.resetsAt.map { $0 <= now } ?? false
             return UsageAlert(
-                id: id(account, window, kind: "reset"), title: "\(account.folderName): the \(window.phrase) limit reset",
-                body: "All of it is available again.", expiresAt: now.addingTimeInterval(resetAlertLifetime))
+                id: id(account, window, kind: "reset"), title: "\(current.folderName): the \(limit.phrase) limit reset",
+                body: expired ? "The reset time has passed." : "\(PercentShown.left.text(limit.usedPercent)) is left now.",
+                expiresAt: now.addingTimeInterval(resetAlertLifetime))
         }
     }
 
@@ -142,8 +152,15 @@ package struct UsageAlert: Hashable, Sendable {
         accounts.flatMap { account in account.windows.compactMap { make(account, $0) } }
     }
 
-    private static func id(_ account: AccountUsage, _ window: UsageWindow, kind: String) -> String {
-        "\(account.id)|\(window.id)|\(window.resetsAt.flatMap { Int(exactly: $0.timeIntervalSince1970.rounded()) } ?? 0)|\(kind)"
+    static func id(_ account: AccountUsage, _ window: UsageWindow, kind: String) -> String {
+        let deadline = kind == "reset" ? window.scheduledReset : window.resetsAt
+        return "\(account.id)|\(window.id)|\(deadline.map(timestamp) ?? "0")|\(kind)"
+    }
+
+    private static func timestamp(_ date: Date) -> String {
+        let seconds = date.timeIntervalSince1970
+        guard let whole = Int(exactly: seconds.rounded()) else { return "0" }
+        return seconds == Double(whole) ? String(whole) : String(seconds)
     }
 
     /// Such as "in 3 hours" or "tomorrow".

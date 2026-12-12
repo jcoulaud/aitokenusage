@@ -90,6 +90,19 @@ import Testing
         #expect(usage.freeResets?.left(at: .now)?.count == 2)
     }
 
+    @Test(arguments: [#"{"availableCount":"two"}"#, #"{"credits":"unknown"}"#, #""unknown""#])
+    func malformedResetCreditsDoNotDiscardLimits(credits: String) throws {
+        let reading = try usage(
+            #"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":45}},"rateLimitResetCredits":\#(credits)}}"#)
+        #expect(reading.windows.first?.usedPercent == 45)
+        #expect(reading.freeResets == nil)
+    }
+
+    @Test func missingAccountFieldDoesNotConfirmSignOut() throws {
+        let (account, _) = try #require(replies(#"{"id":2,"result":{}}"#, #"{"id":3,"error":{"code":-1}}"#))
+        #expect(account == nil)
+    }
+
     @Test func tellsASignedOutFolder() throws {
         let (account, limits) = try #require(
             replies(

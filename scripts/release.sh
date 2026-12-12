@@ -29,7 +29,9 @@ if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   exit 1
 fi
 commit="$(git rev-parse HEAD)"
+source scripts/release-metadata.sh
 version="$(plist CFBundleShortVersionString)"
+valid_version "$version" || { echo "Invalid version $version." >&2; exit 1; }
 tag="v$version"
 if [ "${PUBLISH:-}" = 1 ]; then
   if gh release view "$tag" --repo jcoulaud/aitokenusage >/dev/null 2>&1; then
@@ -49,12 +51,7 @@ check_tag() {
 [ "${PUBLISH:-}" != 1 ] || check_tag
 notes=.build/release-notes.md
 mkdir -p .build
-awk -v heading="## $version" 'index($0, "## ") == 1 {p = ($0 == heading || index($0, heading " ") == 1); next} p' \
-  CHANGELOG.md > "$notes"
-if ! grep -q '[^[:space:]]' "$notes"; then
-  echo "CHANGELOG.md has no notes under ## $version." >&2
-  exit 1
-fi
+release_notes "$version" CHANGELOG.md > "$notes"
 
 assets=.build/release-assets
 staging=.build/dmg
@@ -70,11 +67,7 @@ status="$(curl --silent --show-error --location --output "$assets/appcast.downlo
 case "$status" in
   200)
     mv "$assets/appcast.download" "$assets/appcast.xml"
-    published="$(sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' "$assets/appcast.xml" | sort -n | tail -1)"
-    if [ "${PUBLISH:-}" = 1 ] && [ -n "$published" ] && [ "$build" -le "$published" ]; then
-      echo "CFBundleVersion $build is not above the published $published. Raise it first." >&2
-      exit 1
-    fi
+    if [ "${PUBLISH:-}" = 1 ]; then check_build "$build" "$assets/appcast.xml"; fi
     ;;
   404) rm -f "$assets/appcast.download" && echo "No published appcast yet: starting a new one." ;;
   *) echo "Could not download the published appcast (HTTP $status)." >&2 && exit 1 ;;
