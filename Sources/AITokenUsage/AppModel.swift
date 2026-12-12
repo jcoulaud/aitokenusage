@@ -267,7 +267,7 @@ final class AppModel {
             }
             attempted.insert(alert.id)
             if await Notifier.post(alert) {
-                UsageAlert.record(alert, sent: &preferences.sentAlerts)
+                UsageAlert.record(alert, at: .now, sent: &preferences.sentAlerts)
             }
         }
     }

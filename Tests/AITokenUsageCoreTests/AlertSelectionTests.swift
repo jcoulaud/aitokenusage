@@ -43,7 +43,7 @@ import Testing
     func comparesExactDeadlinesAfterRelaunch(shift: Double) throws {
         var sent: [String: Date] = [:]
         let first = try #require(due(reading(90, 3599.5), sent: &sent).first)
-        UsageAlert.record(first, sent: &sent)
+        UsageAlert.record(first, at: now, sent: &sent)
         let data = try PropertyListEncoder().encode(sent)
         var restored = try PropertyListDecoder().decode([String: Date].self, from: data)
         let next = due(reading(90, 3599.5 + shift), sent: &restored)
@@ -53,7 +53,7 @@ import Testing
     @Test func followsSuccessiveCorrectionsEvenAfterTheFirstDeadline() throws {
         var sent: [String: Date] = [:]
         let alert = try #require(due(reading(90, 10), sent: &sent).first)
-        UsageAlert.record(alert, sent: &sent)
+        UsageAlert.record(alert, at: now, sent: &sent)
         #expect(due(reading(90, 70), after: 12, sent: &sent).isEmpty)
         #expect(due(reading(90, 130), after: 75, sent: &sent).isEmpty)
         #expect(due(reading(90, 191), after: 75, sent: &sent).count == 1)
@@ -64,17 +64,17 @@ import Testing
         let warning = try #require(due(reading(99.9, nil), sent: &sent).first)
         #expect(warning.title == "Work: >99% of the session is used")
         #expect(warning.body.contains("unknown"))
-        UsageAlert.record(warning, sent: &sent)
+        UsageAlert.record(warning, at: now, sent: &sent)
         #expect(due(reading(90, nil), sent: &sent).isEmpty)
         let full = try #require(due(reading(100, nil), sent: &sent).first)
-        UsageAlert.record(full, sent: &sent)
+        UsageAlert.record(full, at: now, sent: &sent)
         #expect(due(reading(100, nil), sent: &sent).isEmpty)
         #expect(due(reading(95, nil), sent: &sent).isEmpty)
         #expect(due(reading(100, nil), sent: &sent).count == 1)
         #expect(due(reading(70, nil), sent: &sent).isEmpty)
         #expect(sent.isEmpty)
         #expect(due(reading(90, nil), sent: &sent).count == 1)
-        UsageAlert.record(full, sent: &sent)
+        UsageAlert.record(full, at: now, sent: &sent)
         #expect(due(reading(100, 3600), sent: &sent).isEmpty)
         #expect(sent.count == 2)
         #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
@@ -86,10 +86,10 @@ import Testing
         var sent: [String: Date] = [:]
         let known = reading(90, 3600)
         let first = try #require(due(known, sent: &sent).first)
-        UsageAlert.record(first, sent: &sent)
+        UsageAlert.record(first, at: now, sent: &sent)
         let full = try #require([reading(100, nil, checked: 5)].keepingPendingResets(from: [known]).first)
         let alert = try #require(due(full, previous: [known], after: 5, sent: &sent).first)
-        UsageAlert.record(alert, sent: &sent)
+        UsageAlert.record(alert, at: now, sent: &sent)
         #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
         let next = due(reading(85, 7200, checked: 3610), previous: [full], after: 3610, sent: &sent)
         #expect(next.map(\.title) == ["Work: 85% of the session is used"])
@@ -98,10 +98,10 @@ import Testing
     @Test func anUndatedFullAlertAfterRelaunchRetainsTheSavedDeadline() throws {
         var sent: [String: Date] = [:]
         let warning = try #require(due(reading(90, 3600), sent: &sent).first)
-        UsageAlert.record(warning, sent: &sent)
+        UsageAlert.record(warning, at: now, sent: &sent)
         // No previous reading after a relaunch, only the saved notification keys.
         let full = try #require(due(reading(100, nil), after: 100, sent: &sent).first)
-        UsageAlert.record(full, sent: &sent)
+        UsageAlert.record(full, at: now, sent: &sent)
         #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
         #expect(due(reading(100, nil), after: 3615, sent: &sent).isEmpty)
         var corrected = sent
@@ -110,11 +110,34 @@ import Testing
         #expect(due(reading(85, 7200), after: 3810, sent: &sent).map(\.title) == ["Work: 85% of the session is used"])
     }
 
+    @Test func aMissingDateUsesTheLatestWindowWhenTwoWarningsOverlap() throws {
+        let old = try #require(UsageAlert.nearLimit(for: [reading(90, 60)], at: now, percent: 80).first)
+        let current = try #require(UsageAlert.nearLimit(for: [reading(90, 3600)], at: now, percent: 80).first)
+        for order in [[old, current], [current, old]] {
+            var sent: [String: Date] = [:]
+            for alert in order { UsageAlert.record(alert, at: now, sent: &sent) }
+            #expect(due(reading(90, nil), after: 75, sent: &sent).isEmpty)
+            #expect(Array(sent.values) == [now.addingTimeInterval(3600)])
+            #expect(due(reading(90, 3600), after: 80, sent: &sent).isEmpty)
+        }
+    }
+
+    @Test func newFullAlertCannotInheritAnExpiredWindow() throws {
+        var sent: [String: Date] = [:]
+        let warning = try #require(due(reading(90, 60), sent: &sent).first)
+        UsageAlert.record(warning, at: now, sent: &sent)
+        #expect(due(reading(90, nil), after: 20, sent: &sent).isEmpty)
+        let full = try #require(due(reading(100, nil), after: 300, sent: &sent).first)
+        UsageAlert.record(full, at: now.addingTimeInterval(300), sent: &sent)
+        #expect(due(reading(100, 3600), after: 320, sent: &sent).isEmpty)
+        #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
+    }
+
     @Test func aTemporaryMissingDeadlineKeepsItsOriginalExpiry() throws {
         for next in [3601.0, 7200.0] {
             var sent: [String: Date] = [:]
             let alert = try #require(due(reading(90, 3600), sent: &sent).first)
-            UsageAlert.record(alert, sent: &sent)
+            UsageAlert.record(alert, at: now, sent: &sent)
             #expect(due(reading(90, nil), sent: &sent).isEmpty)
             #expect(sent.values.first == now.addingTimeInterval(3600))
             #expect(due(reading(90, next), sent: &sent).isEmpty == (next == 3601))
@@ -139,7 +162,7 @@ import Testing
         let current = reading(85, nil)
         var sent: [String: Date] = [:]
         let alert = try #require(due(current, sent: &sent).first)
-        UsageAlert.record(alert, sent: &sent)
+        UsageAlert.record(alert, at: now, sent: &sent)
         var choices = settings
         choices.percent = 90
         #expect(due(current, previous: [current], choices: choices, sent: &sent).isEmpty)
@@ -161,7 +184,7 @@ import Testing
         var sent: [String: Date] = [:]
         for id in ["a", "ab"] {
             let alert = try #require(due(reading(90, nil, id: id), sent: &sent).first)
-            UsageAlert.record(alert, sent: &sent)
+            UsageAlert.record(alert, at: now, sent: &sent)
         }
         var choices = settings
         choices.nearLimit = false
@@ -194,7 +217,7 @@ import Testing
         var sent: [String: Date] = [:]
         let current = reading(20, 3600)
         let first = try #require(due(current, previous: [reading(96, -120, checked: -300)], sent: &sent).first)
-        UsageAlert.record(first, sent: &sent)
+        UsageAlert.record(first, at: now, sent: &sent)
         #expect(due(current, previous: [reading(96, -60, checked: -300)], sent: &sent).isEmpty)
         #expect(due(current, previous: [reading(96, -121, checked: -300)], sent: &sent).count == 1)
     }

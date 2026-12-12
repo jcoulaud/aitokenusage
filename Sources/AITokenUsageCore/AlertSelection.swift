@@ -61,9 +61,10 @@ extension UsageAlert {
     }
 
     /// Remembers an accepted notification and any earlier steps it replaces.
-    package static func record(_ alert: UsageAlert, sent: inout [String: Date]) {
+    package static func record(_ alert: UsageAlert, at now: Date, sent: inout [String: Date]) {
         // After a relaunch, a covered warning may be the only source of the deadline.
-        let expiry = alert.expiresAt == .distantFuture ? alert.covers.compactMap { sent[$0] }.min() ?? .distantFuture : alert.expiresAt
+        let coveredDeadline = alert.covers.compactMap { sent[$0] }.filter { $0.timeIntervalSince(now) >= -UsageWindow.resetDrift }.max()
+        let expiry = alert.expiresAt == .distantFuture ? coveredDeadline ?? .distantFuture : alert.expiresAt
         sent[alert.id] = expiry
         for covered in alert.covers { sent[covered] = expiry }
     }
@@ -82,30 +83,32 @@ extension UsageAlert {
         for account in fresh {
             for window in account.windows {
                 let prefix = "\(account.id)|\(window.id)|"
-                for (key, expiry) in sent where key.hasPrefix(prefix) {
+                // Select one window before rewriting any keys. During the drift
+                // allowance the previous window and the new one can both exist.
+                let saved = sent.compactMap { key, expiry -> (key: String, kind: String, expiry: Date)? in
+                    guard key.hasPrefix(prefix) else { return nil }
                     let parts = key.dropFirst(prefix.count).split(separator: "|", omittingEmptySubsequences: false)
-                    guard parts.count == 2, Double(parts[0]) != nil else { continue }
+                    guard parts.count == 2, Double(parts[0]) != nil else { return nil }
                     let kind = String(parts[1])
-                    guard ["near", "full", "pace", "unused"].contains(kind) else { continue }
-                    let target = id(account, window, kind: kind)
-                    if expiry == .distantFuture || window.resetsAt == nil {
-                        guard kind == "near" || kind == "full" else { continue }
-                        sent[key] = nil
-                        // Moving the threshold alone does not start another window.
-                        let prior = previous.first { $0.id == account.id }?.windows.first { $0.id == window.id }
-                        let usageFell = prior.map { window.usedPercent < $0.usedPercent } ?? true
-                        let above = window.percent(at: now) >= (kind == "full" ? 100 : threshold)
-                        if above || !usageFell {
-                            // A temporary omission must not erase a known expiry.
-                            sent[target] = window.resetsAt ?? expiry
-                        }
-                    } else if key != target, let deadline = window.resetsAt, abs(deadline.timeIntervalSince(expiry)) <= UsageWindow.resetDrift {
-                        sent[key] = nil
-                        sent[target] = deadline
-                    } else if window.resetsAt != nil && parts[0] == "0" {
-                        // This was an undated reading from a different window.
-                        sent[key] = nil
+                    guard ["near", "full", "pace", "unused"].contains(kind) else { return nil }
+                    return (key, kind, expiry)
+                }
+                guard !saved.isEmpty else { continue }
+                let deadline = window.scheduledReset ?? saved.map(\.expiry).max() ?? .distantFuture
+                let prior = previous.first { $0.id == account.id }?.windows.first { $0.id == window.id }
+                let usageFell = prior.map { window.usedPercent < $0.usedPercent } ?? true
+                for item in saved { sent[item.key] = nil }
+                for (key, kind, expiry) in saved {
+                    guard expiry == .distantFuture || abs(deadline.timeIntervalSince(expiry)) <= UsageWindow.resetDrift else { continue }
+                    if window.resetsAt == nil && (kind == "pace" || kind == "unused") {
+                        sent[key] = expiry
+                        continue
                     }
+                    if window.resetsAt == nil || expiry == .distantFuture {
+                        // Moving the threshold alone does not start another window.
+                        if usageFell && window.percent(at: now) < (kind == "full" ? 100 : threshold) { continue }
+                    }
+                    sent[id(account, window, kind: kind)] = deadline
                 }
             }
         }
