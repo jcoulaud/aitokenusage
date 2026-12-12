@@ -40,19 +40,14 @@ package struct UsageAlert: Hashable, Sendable {
             let isFull = percent >= 100
             var body = window.resetsAt.map { "It resets \(relative($0, to: now))" } ?? "The reset time is unknown"
             if isFull, window.model == nil, let gauge = others.withMostRoom(besides: account, at: now) {
-                let other = gauge.account
-                let tool = other.provider.displayName
-                let name =
-                    other.provider == account.provider || other.folderName == tool || other.folderName.hasPrefix("\(tool) · ")
-                    ? other.folderName : "\(tool) · \(other.folderName)"
-                body += ". \(roomText(gauge, name: name))."
+                body += ". \(roomText(gauge, name: gauge.account.folderName))."
             }
             return UsageAlert(
                 id: id(account, window, kind: isFull ? "full" : "near"),
                 title: isFull
                     ? "\(account.folderName): the \(window.phrase) limit is used up"
                     : "\(account.folderName): \(PercentShown.used.text(percent)) of the \(window.phrase) is used",
-                body: body, expiresAt: window.resetsAt ?? .distantFuture, covers: isFull ? [id(account, window, kind: "near")] : [])
+                body: body, expiresAt: window.scheduledReset ?? .distantFuture, covers: isFull ? [id(account, window, kind: "near")] : [])
         }
     }
 

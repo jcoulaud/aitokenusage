@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before anything saves a setting: a first launch has none.
         let isFirstLaunch = Bundle.main.bundleIdentifier.map { UserDefaults.standard.persistentDomain(forName: $0)?.isEmpty ?? true } ?? false
-        let model = AppModel(reader: UsageReader(context: .current(appVersion: Bundle.main.appVersion)), preferences: Preferences())
+        let model = AppModel(reader: UsageReader(context: .current(appVersion: Bundle.main.appVersion)), preferences: Preferences(isFirstLaunch: isFirstLaunch))
         let reminder = UpdateReminder(model: model)
         updateReminder = reminder
         // Outside the bundle, as under `swift run`, Sparkle has no feed and would show an error.

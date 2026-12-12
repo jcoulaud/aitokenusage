@@ -91,7 +91,7 @@ enum ClaudeProbe {
     static func extraUsage(_ limits: Usage.RateLimits) -> ExtraUsage? {
         let credits = limits.extraUsage.flatMap { extra -> Double? in
             guard extra.isEnabled == true else { return nil }
-            return budgetShare(extra.usedCredits, limit: extra.monthlyLimit) ?? extra.utilization.flatMap { (0...100).contains($0) ? $0 : nil }
+            return budgetShare(extra.usedCredits, limit: extra.monthlyLimit) ?? extra.utilization.flatMap { $0 >= 0 && $0 < Double(Int.max) ? $0 : nil }
         }
         guard let spend = limits.spend, spend.enabled == true, let used = spend.used, used.amountMinor >= 0 else {
             return credits.map { ExtraUsage(percent: $0) }
@@ -106,7 +106,7 @@ enum ClaudeProbe {
 
     private static func budgetShare(_ used: Double?, limit: Double?) -> Double? {
         guard let value = percent(used, of: limit), value.isFinite, value >= 0 else { return nil }
-        return min(value, 100)
+        return value
     }
 
     struct Usage: Decodable {

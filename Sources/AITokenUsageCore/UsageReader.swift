@@ -200,7 +200,7 @@ package actor UsageReader {
                 guard let reading = last[url], current == nil || current == reading.id else { continue }
                 usage = reading
                 if case ProbeError.cliNotFound = error {
-                    guard folder.provider.hasConfigFolders else { continue }
+                    guard current == reading.id else { continue }
                     failure = "its command is missing"
                 } else {
                     failure = ToolStatus.describe(error)

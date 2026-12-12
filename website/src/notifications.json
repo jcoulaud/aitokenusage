@@ -31,7 +31,7 @@
     "limit": "Week",
     "used": 41,
     "pace": 93,
-    "resets": "Fri 7:17 AM",
+    "resets": "7:17 AM",
     "title": "Claude Code · work (Max 5x): 59% of the week is unused",
     "body": "It resets in 11 hours. The rest is lost then.",
     "rule": "Turn on unused quota reminders in Settings. You’ll get an alert if more than half your weekly or monthly plan limit remains in the last 12 hours.",

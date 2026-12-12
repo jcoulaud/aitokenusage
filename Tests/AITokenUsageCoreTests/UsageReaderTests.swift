@@ -434,6 +434,8 @@ private actor SeenStale {
     @Test func missingCommandCannotKeepThePreviousLogin() {
         let result = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")], accountID: "b")
         #expect(result.accounts.isEmpty && result.readings.isEmpty)
+        let unknown = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")])
+        #expect(unknown.accounts.isEmpty && unknown.readings.isEmpty)
         let unchanged = merge([Self.work.url: .failure(ProbeError.cliNotFound)], last: [Self.work.url: reading("a")], accountID: "a")
         #expect(unchanged.stale["claude:a"] == "its command is missing")
     }

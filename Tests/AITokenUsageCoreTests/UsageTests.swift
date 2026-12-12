@@ -469,6 +469,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
         // A refresh just before the grace period ends can still get the old window.
         let early = account("work", [(.session, 91, 3)], checkedAt: slow)
+        #expect(early.freshnessNote(at: slow, stale: false)?.contains("estimated") == true)
+        #expect([early].withMostRoom(besides: account("full", []), at: slow) == nil)
         schedule.update(requested: [.claude], off: [.codex], accounts: [early], fresh: [early.id], failed: [], at: slow)
         #expect(schedule.earliest == now.addingTimeInterval(18))
         let later = now.addingTimeInterval(19)
@@ -575,7 +577,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(cached.first?.summary.contains("last checked") == true)
         #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(900)).first?.severity == .unknown)
         #expect(history.update(providers: [.claude], results: [.claude: ok], at: now.addingTimeInterval(901)).isEmpty)
-        #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(902)).first?.severity == .unknown)
+        #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(902)).isEmpty)
+        #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(1600)).first?.severity == .unknown)
         history.restrict(to: [])
         #expect(history.update(providers: [.antigravity], results: [:], at: now).isEmpty)
     }

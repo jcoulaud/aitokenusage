@@ -55,14 +55,14 @@ package struct StatusHistory: Sendable {
     }
 
     package mutating func update(providers: [Provider], results: [Provider: ServiceStatus], at now: Date) -> [ServiceStatus] {
-        restrict(to: providers)
         return providers.compactMap { provider in
             guard let page = provider.statusPage else { return nil }
             if let status = results[provider] {
                 last[provider] = (status, now)
                 return status.severity == .operational ? nil : status
             }
-            if let cached = last[provider], cached.status.severity != .operational, now.timeIntervalSince(cached.date) <= 11 * 60 {
+            if let cached = last[provider], now.timeIntervalSince(cached.date) <= 11 * 60 {
+                guard cached.status.severity != .operational else { return nil }
                 return ServiceStatus(
                     provider: provider, severity: cached.status.severity,
                     summary: "\(cached.status.summary) (last checked \(TimeText.ago(cached.date, now: now)))", page: page)

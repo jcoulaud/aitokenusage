@@ -97,11 +97,15 @@ final class Preferences {
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, isFirstLaunch: Bool = true) {
         self.defaults = defaults
         // Older versions used the same switch for both reminders.
         let previousUnusedChoice = defaults.object(forKey: Key.unusedQuotaAlerts) as? Bool
         if defaults.object(forKey: Key.freeResetAlerts) == nil {
+            // Preserve the old default on upgrade. New installations opt in.
+            if !isFirstLaunch && previousUnusedChoice == nil {
+                defaults.set(true, forKey: Key.unusedQuotaAlerts)
+            }
             defaults.set(previousUnusedChoice ?? true, forKey: Key.freeResetAlerts)
         }
         defaults.register(defaults: [

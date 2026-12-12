@@ -82,6 +82,19 @@ import Testing
         #expect(due(reading(90, 7200), sent: &sent).count == 1)
     }
 
+    @Test func undatedFullAlertDoesNotSuppressTheNextWindow() throws {
+        var sent: [String: Date] = [:]
+        let known = reading(90, 3600)
+        let first = try #require(due(known, sent: &sent).first)
+        UsageAlert.record(first, sent: &sent)
+        let full = try #require([reading(100, nil, checked: 5)].keepingPendingResets(from: [known]).first)
+        let alert = try #require(due(full, previous: [known], after: 5, sent: &sent).first)
+        UsageAlert.record(alert, sent: &sent)
+        #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
+        let next = due(reading(85, 7200, checked: 3610), previous: [full], after: 3610, sent: &sent)
+        #expect(next.map(\.title) == ["Work: 85% of the session is used"])
+    }
+
     @Test func aTemporaryMissingDeadlineKeepsItsOriginalExpiry() throws {
         for next in [3601.0, 7200.0] {
             var sent: [String: Date] = [:]
@@ -187,7 +200,8 @@ import Testing
     }
 
     @Test func namesTheOtherToolEvenWithAnAlias() {
-        let alert = UsageAlert.nearLimit(for: [reading(100, nil)], at: now, percent: 80, others: [reading(15, nil, label: "Home", provider: .codex)])
+        let alert = UsageAlert.nearLimit(
+            for: [reading(100, nil)], at: now, percent: 80, others: [reading(15, nil, provider: .codex)].labeled(aliases: ["codex:a": "Home"]))
         #expect(alert.first?.body.contains("Codex · Home has 85%") == true)
         #expect(alert.first?.body.contains("@") == false)
     }

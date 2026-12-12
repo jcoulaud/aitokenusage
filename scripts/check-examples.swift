@@ -37,17 +37,14 @@ struct CheckExamples {
             precondition(pace.map { Int(($0.elapsed * 100).rounded()) } == sample.pace, "Wrong pace for \(sample.resets)")
             precondition((limit.level(at: time, measuredAt: time, nearLimit: 80) == .warn) == sample.warn, "Wrong warning for \(sample.resets)")
             if sample.label != nil {
-                let forecast = pace?.runsOutAt.map { "At this pace, runs out " + formatted($0, weekly: weekly) }
+                let forecast = pace?.runsOutAt.map { "At this pace, runs out " + formatted($0, at: time) }
                 precondition(forecast == sample.runsOut, "Wrong forecast for \(sample.resets): \(String(describing: forecast))")
             }
             return limit
         }
-        func formatted(_ time: Date, weekly: Bool) -> String {
-            let formatter = DateFormatter()
-            formatter.locale = clock.locale
-            formatter.timeZone = .gmt
-            formatter.dateFormat = weekly ? "EEE h:mm a" : "h:mm a"
-            return formatter.string(from: time)
+        func formatted(_ date: Date, at time: Date) -> String {
+            // The website uses ordinary spaces and omits the weekday comma.
+            TimeText.reset(date, now: time).replacing(",", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
         let deadlines = try [
             "claude": [date(7, "11:53 PM"), date(11, "7:17 AM")],
@@ -58,8 +55,8 @@ struct CheckExamples {
             let samples = rows[provider] ?? []
             precondition(samples.count == dates.count, "Missing rows for \(provider)")
             for (sample, reset) in zip(samples, dates) {
-                let limit = window(sample, at: now, reset: reset)
-                precondition(sample.resets == formatted(reset, weekly: limit.kind == .weekly))
+                _ = window(sample, at: now, reset: reset)
+                precondition(sample.resets == formatted(reset, at: now))
             }
         }
 
@@ -70,7 +67,7 @@ struct CheckExamples {
             let time = times[index]
             let reset = resets[index]
             let limit = window(sample, at: time, reset: reset)
-            precondition(sample.resets == formatted(reset, weekly: limit.kind == .weekly))
+            precondition(sample.resets == formatted(reset, at: time))
             clock.dateFormat = "EEEE, h:mm a"
             precondition(sample.when == clock.string(from: time))
             return AccountUsage(

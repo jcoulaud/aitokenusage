@@ -5,7 +5,7 @@
   ],
   "codex": [
     { "label": "Session", "used": 18, "resets": "1:50 AM", "pace": 17, "warn": false, "runsOut": null },
-    { "label": "Week", "used": 93, "resets": "Wed 12:05 PM", "pace": 77, "warn": true, "runsOut": "At this pace, runs out Tue 7:26 AM" }
+    { "label": "Week", "used": 93, "resets": "Wed 12:05 PM", "pace": 77, "warn": true, "runsOut": "At this pace, runs out 7:26 AM" }
   ],
   "antigravity": [
     { "label": "Gemini", "used": 34, "resets": "12:26 AM", "pace": 45, "warn": false, "runsOut": null }

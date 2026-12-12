@@ -282,10 +282,10 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     package func freshnessNote(at date: Date, stale: Bool) -> String? {
         let inferred = windows.contains { window in
             guard let reset = window.resetsAt else { return false }
-            return window.usedPercent > 0 && reset > checkedAt && reset <= date
+            return window.usedPercent > 0 && reset <= date
         }
         let age = "Last read \(TimeText.ago(checkedAt, now: date))"
-        if inferred { return "\(age). Reset estimated until the next reading." }
+        if inferred { return "\(age). Reset estimated. Waiting for the new window." }
         return stale ? age : nil
     }
 
