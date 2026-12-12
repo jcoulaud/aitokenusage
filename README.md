@@ -28,6 +28,11 @@ from its own config folder shows too, such as `~/.claude-work` or
   account with the most room. Settings can show one line per account, with
   its limits a click away. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.
+- **One bar per tool.** Click a card to see its accounts. The bar averages
+  the fullest limit of each account, giving each account equal weight.
+  The card counts available accounts and unexpired free resets. If a
+  reading is stale or a reset is estimated, the average excludes that
+  account and shows ≈. If all readings are uncertain, it shows “Unknown”.
 - **Refresh times.** Claude Code and Codex refresh every 2 minutes while
   they write session logs. Idle tools and Antigravity refresh every 15
   minutes. The app also checks after wake and just after a limit resets.

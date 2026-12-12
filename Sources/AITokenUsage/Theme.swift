@@ -14,7 +14,9 @@ enum Theme {
     static let warn = dynamic(light: 0x8A5A00, dark: 0xF2C14E)
     /// A limit used up, an outage, or a step a tool needs.
     static let critical = dynamic(light: 0xC4281C, dark: 0xFF6B60)
-    /// A bar's fill, the same for every provider, so only warn and critical stand out.
+    /// Room left on an account in the tool summary.
+    static let available = dynamic(light: 0x208456, dark: 0x57C689)
+    /// The fill of a limit row, the same for every provider.
     static let fill = dynamic(light: 0x4A4D55, dark: 0xC4C6CC)
 
     private static func dynamic(light: UInt32, dark: UInt32, alpha: CGFloat = 1) -> Color {
