@@ -95,6 +95,21 @@ import Testing
         #expect(next.map(\.title) == ["Work: 85% of the session is used"])
     }
 
+    @Test func anUndatedFullAlertAfterRelaunchRetainsTheSavedDeadline() throws {
+        var sent: [String: Date] = [:]
+        let warning = try #require(due(reading(90, 3600), sent: &sent).first)
+        UsageAlert.record(warning, sent: &sent)
+        // No previous reading after a relaunch, only the saved notification keys.
+        let full = try #require(due(reading(100, nil), after: 100, sent: &sent).first)
+        UsageAlert.record(full, sent: &sent)
+        #expect(sent.values.allSatisfy { $0 == now.addingTimeInterval(3600) })
+        #expect(due(reading(100, nil), after: 3615, sent: &sent).isEmpty)
+        var corrected = sent
+        #expect(due(reading(100, 3640), after: 3615, sent: &corrected).isEmpty)
+        #expect(due(reading(100, nil), after: 3800, sent: &sent).isEmpty)
+        #expect(due(reading(85, 7200), after: 3810, sent: &sent).map(\.title) == ["Work: 85% of the session is used"])
+    }
+
     @Test func aTemporaryMissingDeadlineKeepsItsOriginalExpiry() throws {
         for next in [3601.0, 7200.0] {
             var sent: [String: Date] = [:]

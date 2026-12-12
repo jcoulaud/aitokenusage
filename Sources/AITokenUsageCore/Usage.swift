@@ -106,6 +106,10 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         case normal, warn, critical
     }
 
+    func hasEstimatedReset(at date: Date) -> Bool {
+        usedPercent > 0 && resetsAt.map { $0 <= date } == true
+    }
+
     /// True when the window has no use and no reset ahead: a limit not started yet.
     package func isUnused(at date: Date) -> Bool {
         percent(at: date) == 0 && (resetsAt.map { $0 <= date } ?? true)
@@ -280,10 +284,7 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     }
 
     package func freshnessNote(at date: Date, stale: Bool) -> String? {
-        let inferred = windows.contains { window in
-            guard let reset = window.resetsAt else { return false }
-            return window.usedPercent > 0 && reset <= date
-        }
+        let inferred = windows.contains { $0.hasEstimatedReset(at: date) }
         let age = "Last read \(TimeText.ago(checkedAt, now: date))"
         if inferred { return "\(age). Reset estimated. Waiting for the new window." }
         return stale ? age : nil
@@ -392,7 +393,7 @@ extension Array where Element == AccountUsage {
     /// one with the most left.
     package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
         gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent <= 99 && $0.account.freshnessNote(at: date, stale: false) == nil }
+            .filter { $0.account.id != account.id && $0.percent <= 99 && !$0.account.gaugeWindows.contains(where: { $0.hasEstimatedReset(at: date) }) }
             .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
     }
 

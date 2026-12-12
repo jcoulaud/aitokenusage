@@ -62,8 +62,10 @@ extension UsageAlert {
 
     /// Remembers an accepted notification and any earlier steps it replaces.
     package static func record(_ alert: UsageAlert, sent: inout [String: Date]) {
-        sent[alert.id] = alert.expiresAt
-        for covered in alert.covers { sent[covered] = alert.expiresAt }
+        // After a relaunch, a covered warning may be the only source of the deadline.
+        let expiry = alert.expiresAt == .distantFuture ? alert.covers.compactMap { sent[$0] }.min() ?? .distantFuture : alert.expiresAt
+        sent[alert.id] = expiry
+        for covered in alert.covers { sent[covered] = expiry }
     }
 
     /// Forgets a previous login that shared this account ID.
@@ -73,7 +75,8 @@ extension UsageAlert {
 
     private static func reconcile(_ fresh: [AccountUsage], previous: [AccountUsage], at now: Date, threshold: Double, sent: inout [String: Date]) {
         sent = sent.filter { key, expiry in
-            if expiry > now { return true }
+            // Undated warnings rearm on a drop in usage or a new dated window.
+            if expiry > now || key.hasSuffix("|0|near") || key.hasSuffix("|0|full") { return true }
             return expiry.timeIntervalSince(now) > -UsageWindow.resetDrift && ["|near", "|full", "|pace", "|unused"].contains(where: key.hasSuffix)
         }
         for account in fresh {
@@ -92,7 +95,7 @@ extension UsageAlert {
                         let prior = previous.first { $0.id == account.id }?.windows.first { $0.id == window.id }
                         let usageFell = prior.map { window.usedPercent < $0.usedPercent } ?? true
                         let above = window.percent(at: now) >= (kind == "full" ? 100 : threshold)
-                        if (above || !usageFell), expiry > now {
+                        if above || !usageFell {
                             // A temporary omission must not erase a known expiry.
                             sent[target] = window.resetsAt ?? expiry
                         }
