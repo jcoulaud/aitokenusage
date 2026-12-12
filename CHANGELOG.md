@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.4.0 - Pending
+## 0.4.0 - 2026-12-12
 
 - Forecasts use only your current reading and the time since the limit
   started. The app keeps no usage history.
