@@ -50,15 +50,31 @@ import Testing
         #expect(summary.available == 1)
     }
 
-    @Test func excludesOldReadingsAndEstimatedResets() throws {
+    @Test func namesTheFullModelWithoutBlockingTheWholeAccount() throws {
+        let models = account("agy", [session(60, model: "Gemini"), session(100, model: "Other")], provider: .antigravity)
+        let summary = try #require([models].byProvider(at: now, stale: [:]).first)
+        #expect(summary.status == "Other session")
+        #expect(summary.backAt == nil)
+    }
+
+    @Test func keepsAnActiveWeeklyBlockAfterAnEstimatedSessionReset() throws {
+        let week = UsageWindow(id: "week", kind: .weekly, usedPercent: 100, resetsAt: now.addingTimeInterval(7200))
+        let reading = account("work", [session(100, reset: 0), week])
+        let summary = try #require([reading].byProvider(at: now, stale: [:]).first)
+        #expect(summary.amount(shown: .left) == "≈0% left")
+        #expect(summary.status == "Limit reached")
+        #expect(summary.backAt == week.resetsAt)
+    }
+
+    @Test func excludesStaleReadingsButIncludesEstimatedResets() throws {
         let old = account("old", [session(0)])
         let pending = account("pending", [session(100, reset: 0)])
         let other = account("other", [session(89)])
         let stale = [old.id: "Timeout"]
         let summary = try #require([old, pending, other].byProvider(at: now, stale: stale).first)
-        #expect(summary.status == "1 of 3 available · 2 unknown")
-        #expect(summary.amount(shown: .left) == "≈11% left")
-        let unknown = try #require([pending, old].byProvider(at: now, stale: stale).first)
+        #expect(summary.status == "2 of 3 available · 1 unknown")
+        #expect(summary.amount(shown: .left) == "≈56% left")
+        let unknown = try #require([old].byProvider(at: now, stale: stale).first)
         #expect(unknown.usedPercent == nil)
         #expect(unknown.amount(shown: .used) == "Unknown")
         #expect(unknown.backAt == nil)
@@ -68,8 +84,9 @@ import Testing
         let grants = FreeResets([.init(count: 2, endsAt: nil), .init(count: 1, endsAt: now.addingTimeInterval(30))], at: now)
         let accounts = ["work", "studio", "other"].map { account($0, [session(50)], resets: grants) }
         let stale = [accounts[0].id: "Timeout"]
-        #expect(accounts.byProvider(at: now, stale: stale).first?.freeResets == 6)
-        #expect(accounts.byProvider(at: now.addingTimeInterval(30), stale: stale).first?.freeResets == 4)
+        #expect(accounts.byProvider(at: now, stale: stale).first?.resetText == "6 confirmed free resets")
+        #expect(accounts.byProvider(at: now, stale: [:]).first?.resetText == "9 free resets")
+        #expect(accounts.byProvider(at: now.addingTimeInterval(30), stale: stale).first?.resetText == "4 confirmed free resets")
     }
 
     @Test func waitsForAllBlockingWindowsBeforeShowingAnAccountAsBack() throws {

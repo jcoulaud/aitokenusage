@@ -261,9 +261,7 @@ private struct ProviderHeader: View {
             HStack(spacing: 6) {
                 Text(group.status)
                 Spacer(minLength: 0)
-                if group.freeResets > 0 {
-                    Text(group.freeResets == 1 ? "1 free reset" : "\(group.freeResets) free resets")
-                }
+                if let resets = group.resetText { Text(resets).fixedSize() }
             }
             if group.available == 0, let date = group.backAt {
                 let time = resetTimes.text(date, now: now)
