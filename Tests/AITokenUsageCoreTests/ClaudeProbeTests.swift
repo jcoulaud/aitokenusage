@@ -37,13 +37,16 @@ import Testing
         #expect(account.freeResets?.left(at: Self.checkedAt)?.firstEndsAt == Date(timeIntervalSince1970: 1_797_033_600))
     }
 
-    /// The limits and the extra usage share read from a reply with `extra`.
-    private func read(extra: String) throws -> (limits: [String], extra: Double?, text: String?) {
+    private func reading(extra: String) throws -> AccountUsage {
         let line =
             #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"#
             + #"{"limits":[{"kind":"weekly_all","group":"weekly","percent":100}],"# + extra + "}}}}"
         let usage = try #require(try answer(line))
-        let account = try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
+        return try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: Self.checkedAt)
+    }
+
+    private func read(extra: String) throws -> (limits: [String], extra: Double?, text: String?) {
+        let account = try reading(extra: extra)
         return (
             account.windows.map { "\($0.label) \(Int($0.usedPercent))" }, account.extraUsage?.percent,
             account.extraUsage?.text(locale: Locale(identifier: "en_US"))
@@ -79,6 +82,38 @@ import Testing
         let read = try read(extra: #""spend":{"enabled":"yes"}"#)
         #expect(read.limits == ["Week 100"])
         #expect(read.extra == nil)
+    }
+
+    @Test func ignoresMalformedGrantsButRequiresWellFormedLimits() throws {
+        let account = try reading(
+            extra: #""cedar_ember":{"eligible":true,"grants":[{"resets_left":"two"}]},"extra_usage":{"is_enabled":true,"utilization":42}"#)
+        #expect(account.windows.map(\.usedPercent) == [100])
+        #expect(account.freeResets == nil)
+        #expect(account.extraUsage?.percent == 42)
+        #expect(try answer(Self.usageLine.replacing(#""percent":24"#, with: #""percent":"unknown""#)) == nil)
+    }
+
+    @Test(arguments: ["null", "false", #"{"amount_minor":0,"currency":"EUR","exponent":2}"#, #"{"amount_minor":900,"currency":"USD","exponent":2}"#])
+    func preservesSpendingWithoutAUsableBudget(limit: String) throws {
+        let account = try reading(extra: #""spend":{"enabled":true,"used":{"amount_minor":125,"currency":"EUR","exponent":2},"limit":\#(limit)}"#)
+        let extra = try #require(account.extraUsage)
+        #expect(extra.percent == nil)
+        #expect(extra.budget == nil)
+        #expect(extra.amountText(locale: Locale(identifier: "en_US")) == "€1.25 this month")
+        let alerts = UsageAlert.extraUsage(for: [account], at: Self.checkedAt, percent: 80)
+        #expect(alerts.map(\.title) == ["Claude Code: extra usage started"])
+    }
+
+    @Test func usesOnlyKnownSharesForBudgetAlerts() throws {
+        let spend = #""spend":{"enabled":true,"used":{"amount_minor":1000,"currency":"EUR","exponent":2}}"#
+        let credits = try reading(extra: spend + #","extra_usage":{"is_enabled":true,"used_credits":9,"monthly_limit":10}"#)
+        #expect(credits.extraUsage?.percent == 90)
+        #expect(credits.extraUsage?.spent == 10)
+        let invalid = try reading(extra: spend + #","extra_usage":{"is_enabled":true,"utilization":1e300}"#)
+        #expect(invalid.extraUsage?.percent == nil)
+        #expect(UsageAlert.extraUsage(for: [invalid], at: Self.checkedAt, percent: 80).first?.id.hasSuffix("|started") == true)
+        let zero = try reading(extra: spend.replacing("1000", with: "0"))
+        #expect(UsageAlert.extraUsage(for: [zero], at: Self.checkedAt, percent: 80).isEmpty)
     }
 
     @Test func skipsOtherLines() throws {

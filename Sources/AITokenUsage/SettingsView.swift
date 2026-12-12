@@ -147,6 +147,9 @@ private struct GeneralPane: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
+                if preferences.outageBadge {
+                    Toggle("Check enabled tools even without accounts", isOn: $preferences.monitorAllTools)
+                }
                 Toggle("Orange near a limit, red once one is used up", isOn: $preferences.tintsMenuBar)
             }
             Section("Popover") {
@@ -186,7 +189,7 @@ private struct GeneralPane: View {
         Binding {
             loginStatus == .enabled || loginStatus == .requiresApproval
         } set: { opens in
-            try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+            LoginItem.setEnabled(opens)
             loginStatus = SMAppService.mainApp.status
         }
     }
@@ -202,7 +205,9 @@ private struct ToolsPane: View {
             Section {
                 ToolsView(model: model, tools: model.tools)
                 ForEach(model.missingAddedPaths, id: \.self) { path in
-                    let shortPath = (path as NSString).abbreviatingWithTildeInPath
+                    let shortPath = model.preferences.visiblePath(
+                        (path as NSString).abbreviatingWithTildeInPath,
+                        fallback: "Added folder \((model.preferences.addedFolderPaths.firstIndex(of: path) ?? 0) + 1)")
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(shortPath).font(.system(size: 12))
@@ -216,22 +221,37 @@ private struct ToolsPane: View {
                 }
                 HStack {
                     if let refusedFolder {
-                        Text("No Claude Code or Codex account is signed in to \(refusedFolder).")
+                        Text("No Claude Code or Codex account is signed in to \(model.preferences.visiblePath(refusedFolder, fallback: "this folder")).")
                             .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Button("Add Config Folder…", action: addFolder).controlSize(.small)
                         .help("Read a Claude Code or Codex folder outside your home folder, such as one CLAUDE_CONFIG_DIR or CODEX_HOME names")
                 }
-            } footer: {
-                if !model.otherTools.isEmpty {
+            }
+            if !model.accounts.isEmpty {
+                Section {
+                    ForEach(model.originalAccounts) { account in
+                        LabeledContent(account.nameWithTool(hidingEmail: model.preferences.hidesEmails)) {
+                            TextField(
+                                "Alias",
+                                text: Binding(
+                                    get: { model.preferences.aliases[account.id] ?? "" },
+                                    set: { text in
+                                        guard !text.contains("@") else { return }
+                                        model.preferences.aliases[account.id] = text.isEmpty ? nil : String(text.prefix(32))
+                                    })
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 160)
+                        }
+                    }
+                } header: {
+                    Text("Account names")
+                } footer: {
                     Text(
-                        "Also on this Mac: \(model.otherTools.map(\.displayName).formatted(.list(type: .and))). "
-                            + "The app can't show their limits without reading your login, which it never does."
+                        "Aliases appear on this Mac, including in notifications. Use up to 32 characters without @. Clear an alias to restore the original name."
                     )
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -308,11 +328,20 @@ private struct ShortcutRecorder: View {
 private struct NotificationsPane: View {
     @Bindable var preferences: Preferences
     /// Off in System Settings, so no alert can show.
-    @State private var isDenied = false
+    @State private var authorization: UNAuthorizationStatus?
 
     var body: some View {
         SettingsForm {
-            if isDenied {
+            if authorization == .notDetermined {
+                Section {
+                    Button("Turn On Notifications") {
+                        Task {
+                            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                            await readAuthorization()
+                        }
+                    }
+                }
+            } else if authorization == .denied {
                 Section {
                     HStack {
                         Text("Notifications are off for AI Token Usage in System Settings.").font(.footnote).foregroundStyle(.secondary)
@@ -330,28 +359,25 @@ private struct NotificationsPane: View {
                 Picker("Almost used up at", selection: $preferences.nearLimitPercent) {
                     ForEach([75, 80, 90, 95], id: \.self) { Text("\($0)% used").tag($0) }
                 }
-                .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts && !preferences.extraUsageAlerts)
+                .help("Also controls the warning color in the menu bar and popover")
                 Picker("For", selection: $preferences.alertScope) {
                     ForEach(UsageAlert.Scope.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .disabled(!preferences.nearLimitAlerts && !preferences.resetAlerts)
             }
             Section {
-                Toggle("Warn before a limit resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
-                Group {
-                    Picker("When", selection: $preferences.alertHoursBeforeReset) {
-                        ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before the reset").tag($0) }
-                    }
-                    Picker("If less than", selection: $preferences.alertMaxUsedPercent) {
-                        ForEach([25, 50, 75], id: \.self) { Text("\($0)% is used").tag($0) }
-                    }
+                Toggle("Warn before a week or month resets mostly unused", isOn: $preferences.unusedQuotaAlerts)
+                Picker("If less than", selection: $preferences.alertMaxUsedPercent) {
+                    ForEach([25, 50, 75], id: \.self) { Text("\($0)% is used").tag($0) }
                 }
                 .disabled(!preferences.unusedQuotaAlerts)
+                Toggle("Warn before a free reset expires", isOn: $preferences.freeResetAlerts)
+                Picker("When", selection: $preferences.alertHoursBeforeReset) {
+                    ForEach([6, 12, 24], id: \.self) { Text("\($0) hours before").tag($0) }
+                }
+                .disabled(!preferences.unusedQuotaAlerts && !preferences.freeResetAlerts)
             } header: {
-                Text("Unused limits")
-            } footer: {
-                Text("For weekly and monthly limits, and free resets about to expire.")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Reminders")
             }
             Section("Pace") {
                 Toggle("Warn when a week is on pace to run out a day early", isOn: $preferences.paceAlerts)
@@ -369,7 +395,7 @@ private struct NotificationsPane: View {
     private func readAuthorization() async {
         // Notification Center needs an app bundle; a bare `swift run` has none.
         guard Bundle.main.bundleIdentifier != nil else { return }
-        isDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 }
 

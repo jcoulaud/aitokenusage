@@ -1,0 +1,41 @@
+[
+  {
+    "when": "Monday, 9:52 PM",
+    "nick": "nearly full",
+    "limit": "Session",
+    "used": 81,
+    "pace": 60,
+    "resets": "11:53 PM",
+    "warn": true,
+    "title": "Claude Code · work: 81% of the session is used",
+    "body": "It resets in 2 hours",
+    "rule": "Get an alert at 80% and again at 100%. You can change the first threshold.",
+    "star": false
+  },
+  {
+    "when": "Monday, 11:54 PM",
+    "nick": "a new session",
+    "limit": "Session",
+    "used": 4,
+    "title": "Claude Code · work: the session limit reset",
+    "body": "96% is left now.",
+    "rule": "Only if you reached your alert threshold before the reset.",
+    "resets": "4:53 AM",
+    "pace": 0,
+    "warn": false,
+    "star": false
+  },
+  {
+    "when": "Thursday, 7:20 PM",
+    "nick": "time left to use it",
+    "limit": "Week",
+    "used": 41,
+    "pace": 93,
+    "resets": "Fri 7:17 AM",
+    "title": "Claude Code · work (Max 5x): 59% of the week is unused",
+    "body": "It resets in 11 hours. The rest is lost then.",
+    "rule": "Turn on unused quota reminders in Settings. You’ll get an alert if more than half your weekly or monthly plan limit remains in the last 12 hours.",
+    "star": true,
+    "warn": false
+  }
+]

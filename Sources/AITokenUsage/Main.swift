@@ -35,7 +35,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.mainMenu = Self.mainMenu()
         // Notification Center needs an app bundle; a bare `swift run` has none.
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
-        // The first read may post an alert, which asks macOS for notifications: the welcome asks first.
         Task {
             if isFirstLaunch { await welcome() }
             model.start()
@@ -43,9 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// On the first launch, says where the app lives, and offers
-    /// notifications and the login item. After "Not Now", macOS asks at the
-    /// first alert, as it always did.
+    /// Offer notifications and the login item before the first read.
     private func welcome() async {
         let alert = NSAlert()
         alert.messageText = "AI Token Usage is in your menu bar"
@@ -61,8 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // From now on the settings are not empty, so the prompt never shows again.
         UserDefaults.standard.set(true, forKey: "welcomed")
         let wantsNotifications = alert.runModal() == .alertFirstButtonReturn
-        if alert.suppressionButton?.state == .on { try? SMAppService.mainApp.register() }
+        if alert.suppressionButton?.state == .on { LoginItem.setEnabled(true) }
         if wantsNotifications { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
     }
 
     /// A click on an alert opens the popover with the limits it is about, or the update.
@@ -102,5 +105,21 @@ extension Bundle {
     /// The app's version, "dev" outside the bundle.
     var appVersion: String {
         object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    }
+}
+
+@MainActor
+enum LoginItem {
+    static func setEnabled(_ enabled: Bool) {
+        do {
+            try enabled ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = enabled ? "Couldn’t turn on Open at Login" : "Couldn’t turn off Open at Login"
+            alert.informativeText = "Check that AI Token Usage is in Applications and allowed in Login Items. macOS error \((error as NSError).code)."
+            alert.addButton(withTitle: "Open Login Items")
+            alert.addButton(withTitle: "Close")
+            if alert.runModal() == .alertFirstButtonReturn { SMAppService.openSystemSettingsLoginItems() }
+        }
     }
 }

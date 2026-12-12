@@ -23,16 +23,86 @@ package struct RefreshPolicy: Sendable {
         return min(60 * pow(2, Double(failedRefreshes - 1)), usual)
     }
 
-    /// When a tool read at `lastRead` is due again: after its interval, or
-    /// `resetDelay` after the next `reset` of one of its limits.
-    package func next(lastRead: Date, lastActivity: Date?, failedRefreshes: Int, reset: Date?, now: Date) -> Date {
-        let usual = lastRead.addingTimeInterval(interval(lastActivity: lastActivity, failedRefreshes: failedRefreshes, now: now))
-        return reset.map { min(usual, $0.addingTimeInterval(resetDelay)) } ?? usual
-    }
-
     /// The tools to read at `date`, from when each is due: every one due
     /// by then or within `grouping` after it.
     package func due(_ next: [Provider: Date], at date: Date) -> Set<Provider> {
         Set(next.filter { $0.value <= date.addingTimeInterval(grouping) }.keys)
+    }
+}
+
+/// Each provider has its own clock. A slow sibling cannot satisfy a post-reset read.
+package struct RefreshSchedule: Sendable {
+    private let policy = RefreshPolicy()
+    private var lastAttempt: [Provider: Date] = [:]
+    private var activity: [Provider: Date] = [:]
+    private var failures: [Provider: Int] = [:]
+    private var next: [Provider: Date] = [:]
+    private var resetChecks: [Provider: Date] = [:]
+
+    package init() {}
+
+    package var earliest: Date? { next.values.min() }
+
+    package func due(at date: Date) -> Set<Provider> {
+        policy.due(next, at: date).filter { provider in
+            guard let deadline = next[provider], deadline > date else { return true }
+            return deadline != resetChecks[provider] && failures[provider, default: 0] == 0
+        }
+    }
+
+    package func olderThan(_ age: TimeInterval, off: Set<Provider>, at date: Date) -> Set<Provider> {
+        Set(Provider.allCases.filter { !off.contains($0) && date.timeIntervalSince(lastAttempt[$0] ?? .distantPast) > age })
+    }
+
+    package mutating func wake(at date: Date) {
+        for provider in next.keys { next[provider] = date }
+    }
+
+    package mutating func active(_ provider: Provider, at date: Date) {
+        activity[provider] = date
+        guard let due = next[provider] else { return }
+        let soonest = max((lastAttempt[provider] ?? .distantPast).addingTimeInterval(policy.activeInterval), date)
+        next[provider] = min(due, soonest)
+    }
+
+    package mutating func update(
+        requested: Set<Provider>, off: Set<Provider>, accounts: [AccountUsage], fresh: Set<AccountUsage.ID>,
+        failed: Set<Provider>, at now: Date
+    ) {
+        for provider in Provider.allCases {
+            if off.contains(provider) {
+                next[provider] = nil
+                lastAttempt[provider] = nil
+                resetChecks[provider] = nil
+                failures[provider] = nil
+                activity[provider] = nil
+                continue
+            }
+            let readings = accounts.filter { $0.provider == provider && fresh.contains($0.id) }
+            // A read may end before the reset, with another tool still working. A
+            // read during the grace period can also return the old, expired window.
+            var reset = readings.compactMap { account in
+                account.nextResetCheck(delay: policy.resetDelay)
+            }.min()
+            guard requested.contains(provider) else {
+                if let reset, reset < next[provider] ?? .distantFuture {
+                    next[provider] = reset
+                    resetChecks[provider] = reset
+                }
+                continue
+            }
+            let didFail = failed.contains(provider)
+            let measured = didFail ? now : readings.map(\.checkedAt).max() ?? now
+            lastAttempt[provider] = measured
+            failures[provider] = didFail ? failures[provider, default: 0] + 1 : 0
+            let delay = policy.interval(lastActivity: activity[provider], failedRefreshes: failures[provider, default: 0], now: now)
+            let usual = measured.addingTimeInterval(delay)
+            if didFail, let pending = resetChecks[provider], pending > now {
+                reset = min(pending, reset ?? .distantFuture)
+            }
+            // Never retry an already missed deadline in a tight loop on failure.
+            resetChecks[provider] = reset
+            next[provider] = min(usual, reset ?? .distantFuture)
+        }
     }
 }

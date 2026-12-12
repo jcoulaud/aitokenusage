@@ -17,7 +17,7 @@ const { accounts } = Astro.props;
         {account.plan && <i>{account.plan}</i>}
       </div>
       {account.rows.map((row) => (
-        <div class:list={["r", { warn: row.used > row.pace }]}>
+        <div class:list={["r", { warn: row.warn }]}>
           <span class="l">{row.label}</span>
           <span class="bar"><b style={`width:${row.used}%`}></b><u style={`left:${row.pace}%`}></u></span>
           <span class="p" data-target={i === 0 && row.runsOut ? "used" : undefined}>{row.used}%</span>

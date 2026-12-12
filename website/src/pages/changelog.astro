@@ -2,7 +2,10 @@
 import Layout from "../layouts/Layout.astro";
 import Logo from "../components/Logo.astro";
 import Footer from "../components/Footer.astro";
-import { releases } from "../changelog";
+import { publishedReleases } from "../changelog";
+import text from "../../../CHANGELOG.md?raw";
+
+const releases = publishedReleases(text);
 
 const day = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
 ---
@@ -12,7 +15,7 @@ const day = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }
     <div class="mx-auto max-w-[720px]">
       <a href="/" class="inline-flex items-center gap-2.5 font-semibold"><Logo class="size-6" />AI Token Usage</a>
       <h1 class="mt-14 font-serif text-4xl leading-[1.06] font-semibold tracking-tight md:text-6xl">Changelog</h1>
-      <p class="mt-4 text-lg text-ink-soft">What changed in each version. The app offers each update itself.</p>
+      <p class="mt-4 text-lg text-ink-soft">What changed in each version. Turn on automatic checks in Settings to get updates.</p>
 
       <ol class="mt-12">
         {releases.map((release) => (

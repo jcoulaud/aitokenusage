@@ -82,6 +82,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh
 
+      - name: Show the changelog follow-up
+        if: github.ref_type == 'tag'
+        run: |
+          echo "On an up-to-date main, run \`scripts/confirm-release.sh ${GITHUB_REF_NAME#v}\` and open a changelog PR." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Update the Homebrew cask
         if: github.ref_type == 'tag'
         env:

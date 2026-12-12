@@ -9,14 +9,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="${1:-}"
-n='(0|[1-9][0-9]*)'
-if [[ ! "$version" =~ ^$n\.$n\.$n$ ]]; then
+source scripts/release-metadata.sh
+if ! valid_version "$version"; then
   echo "usage: make release VERSION=<version>, such as 0.1.3" >&2
   exit 1
 fi
 tag="v$version"
 plist=Resources/Info.plist
-value() { sed -n "/<key>$1<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$plist"; }
 
 git fetch --quiet --tags origin main
 if [ "$(git branch --show-current)" != main ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
@@ -31,27 +30,19 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
   echo "$tag already exists." >&2
   exit 1
 fi
-current="$(value CFBundleShortVersionString)"
-if [ "$version" = "$current" ] || [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$version" ]; then
-  echo "$version is not above the current $current." >&2
-  exit 1
-fi
-notes="$(awk '/^## /{p = ($0 == "## Unreleased"); next} p' CHANGELOG.md | sed '/^[[:space:]]*$/d')"
-if [ -z "$notes" ]; then
-  echo "CHANGELOG.md has nothing under Unreleased: add what changed first." >&2
-  exit 1
-fi
+current="$(plist_value CFBundleShortVersionString < "$plist")"
+check_version "$version" "$current"
+notes="$(release_notes Unreleased CHANGELOG.md)"
+pending="$(prepare_changelog "$version" CHANGELOG.md)"
 
-build=$(($(value CFBundleVersion) + 1))
+build=$(($(plist_value CFBundleVersion < "$plist") + 1))
 branch="release/$tag"
 git switch --quiet --create "$branch"
 sed -i.bak \
   -e "/<key>CFBundleShortVersionString<\/key>/{n;s|<string>.*</string>|<string>$version</string>|;}" \
   -e "/<key>CFBundleVersion<\/key>/{n;s|<string>.*</string>|<string>$build</string>|;}" "$plist"
 rm "$plist.bak"
-awk -v heading="## $version - $(date +%Y-%m-%d)" '{print} $0 == "## Unreleased" {print ""; print heading}' \
-  CHANGELOG.md > CHANGELOG.md.new
-mv CHANGELOG.md.new CHANGELOG.md
+printf '%s\n' "$pending" > CHANGELOG.md
 git commit --quiet --all --message "Release $version"
 git push --quiet --set-upstream origin "$branch"
 gh pr create --title "Release $version" --body "$notes"
@@ -69,7 +60,8 @@ gh pr merge "$branch" --squash --delete-branch
 # The merge commit itself, even if another pull request landed after it.
 merged="$(gh pr view "$branch" --json mergeCommit --jq .mergeCommit.oid)"
 git fetch --quiet origin main
-if ! git show "$merged:$plist" | grep -q "<string>$version</string>"; then
+merged_version="$(git show "$merged:$plist" | plist_value CFBundleShortVersionString)"
+if [ "$merged_version" != "$version" ]; then
   echo "The merge commit $merged does not have $version. Tag it by hand once main does." >&2
   exit 1
 fi

@@ -3,7 +3,7 @@ import Foundation
 /// A provider's service status, from its public status page.
 package struct ServiceStatus: Hashable, Sendable {
     package enum Severity: Sendable {
-        case operational, maintenance, minor, major
+        case operational, maintenance, minor, major, unknown
     }
 
     package let provider: Provider
@@ -41,5 +41,33 @@ package struct ServiceStatus: Hashable, Sendable {
             default: .minor
             }
         return ServiceStatus(provider: provider, severity: severity, summary: status.description, page: page)
+    }
+}
+
+/// A missing poll is not a recovery. Show the previous incident for at most
+/// two missed polls, then report that the provider's status is unknown.
+package struct StatusHistory: Sendable {
+    private var last: [Provider: (status: ServiceStatus, date: Date)] = [:]
+    package init() {}
+
+    package mutating func restrict(to providers: [Provider]) {
+        last = last.filter { providers.contains($0.key) }
+    }
+
+    package mutating func update(providers: [Provider], results: [Provider: ServiceStatus], at now: Date) -> [ServiceStatus] {
+        restrict(to: providers)
+        return providers.compactMap { provider in
+            guard let page = provider.statusPage else { return nil }
+            if let status = results[provider] {
+                last[provider] = (status, now)
+                return status.severity == .operational ? nil : status
+            }
+            if let cached = last[provider], cached.status.severity != .operational, now.timeIntervalSince(cached.date) <= 11 * 60 {
+                return ServiceStatus(
+                    provider: provider, severity: cached.status.severity,
+                    summary: "\(cached.status.summary) (last checked \(TimeText.ago(cached.date, now: now)))", page: page)
+            }
+            return ServiceStatus(provider: provider, severity: .unknown, summary: "Status unavailable", page: page)
+        }
     }
 }

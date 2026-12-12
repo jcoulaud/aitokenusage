@@ -15,8 +15,7 @@ const clis = [
   { name: "codex", asks: "account/rateLimits/read", logo: codex },
   { name: "agy", asks: "usage --json", logo: antigravity },
 ];
-// The hero's first account, without its "Runs out" lines.
-const shown = accounts.slice(0, 1).map((account) => ({ ...account, rows: account.rows.map((row) => ({ ...row, runsOut: undefined })) }));
+const shown = accounts.slice(0, 1);
 ---
 
 <section id="privacy" class="px-2 pb-2 sm:px-4 sm:pb-4">

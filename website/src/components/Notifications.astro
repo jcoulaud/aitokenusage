@@ -2,57 +2,7 @@
 import CurlyArrow from "./CurlyArrow.astro";
 import Logo from "./Logo.astro";
 
-type Moment = {
-  when: string;
-  nick: string;
-  limit: string;
-  used: number;
-  pace?: number;
-  resets?: string;
-  warn?: boolean;
-  // The notification, worded as Sources/AITokenUsageCore/UsageAlert.swift words it.
-  title: string;
-  body: string;
-  rule: string;
-  star?: boolean;
-};
-
-// The hero's work account, later that week. Titles name the config folder (~/.claude-work), never the email.
-const moments: Moment[] = [
-  {
-    when: "Monday, 9:52 PM",
-    nick: "nearly full",
-    limit: "Session",
-    used: 81,
-    pace: 60,
-    resets: "11:53 PM",
-    warn: true,
-    title: "Claude Code · work: 81% of the session is used",
-    body: "It resets in 2 hours",
-    rule: "Get an alert at 80% and again at 100%. You can change the first threshold.",
-  },
-  {
-    when: "Monday, 11:54 PM",
-    nick: "back to zero",
-    limit: "Session",
-    used: 0,
-    title: "Claude Code · work: the session limit reset",
-    body: "All of it is available again.",
-    rule: "Only if you reached your alert threshold before the reset.",
-  },
-  {
-    when: "Thursday, 7:20 PM",
-    nick: "time left to use it",
-    limit: "Week",
-    used: 41,
-    pace: 93,
-    resets: "Fri 7:17 AM",
-    title: "Claude Code · work (Max 5x): 59% of the week is unused",
-    body: "It resets in 11 hours. The rest is lost then.",
-    rule: "By default, you get a reminder if a plan-wide weekly or monthly limit resets within 12 hours and over half is left.",
-    star: true,
-  },
-];
+import moments from "../notifications.json";
 ---
 
 <section id="notifications" class="px-2 pb-2 sm:px-4 sm:pb-4">
@@ -76,7 +26,7 @@ const moments: Moment[] = [
 
             <div class:list={["meter", { warn: m.warn }]}>
               <span class="l">{m.limit}</span>
-              <span class="bar"><b style={`width:${m.used}%`}></b>{m.pace && <u style={`left:${m.pace}%`}></u>}</span>
+              <span class="bar"><b style={`width:${m.used}%`}></b>{m.pace > 0 && <u style={`left:${m.pace}%`}></u>}</span>
               <span class="p">{m.used}%</span>
               <span class="t">{m.resets}</span>
             </div>

@@ -90,7 +90,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         }
         #expect([account("work", []), codex("Codex")].tags == ["Wo", "Co"])
         // Two names that start alike tell their ends, and two folders named alike their tools.
-        #expect([account("work1", []), account("work2", []), account("personal", [])].tags == ["W1", "W2", "Pl"])
+        #expect([account("work1", []), account("work2", []), account("personal", [])].tags == ["W1", "W2", "Pe"])
         #expect([account("work", []), codex("Codex · work")].tags == ["Cl", "Co"])
     }
 
@@ -184,7 +184,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
     @Test func tellsWhenANearlyUsedLimitResets() {
         let previous = [account("a", [(.session, 90, -60), (.weekly, 40, -60), (.weekly, 95, 3600)], checkedAt: now.addingTimeInterval(-120))]
-        let alerts = UsageAlert.reset(previous: previous, fresh: previous, at: now, percent: 80)
+        let alerts = UsageAlert.reset(previous: previous, fresh: [account("a", [(.session, 90, -60)])], at: now, percent: 80)
         #expect(alerts.map(\.title) == ["Claude Code · a: the session limit reset"])
     }
 
@@ -219,7 +219,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(UsageAlert.nearLimit(for: accounts, at: now, percent: 80, scope: .sessions).map(\.title) == ["Claude Code · a: 85% of the session is used"])
         #expect(UsageAlert.nearLimit(for: accounts, at: now, percent: 80, scope: .longer).map(\.title) == ["Claude Code · a: 90% of the week is used"])
         let previous = [account("a", [(.session, 90, -60), (.weekly, 95, -60)], checkedAt: now.addingTimeInterval(-120))]
-        let resets = UsageAlert.reset(previous: previous, fresh: previous, at: now, percent: 80, scope: .longer)
+        let resets = UsageAlert.reset(
+            previous: previous, fresh: [account("a", [(.session, 90, -60), (.weekly, 95, -60)])], at: now, percent: 80, scope: .longer)
         #expect(resets.map(\.title) == ["Claude Code · a: the week limit reset"])
     }
 
@@ -339,30 +340,13 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(PercentShown.left.text(37.6) == "62%")
     }
 
-    /// 40% two hours into a session runs out at the reset, but 35 of it came in the last hour.
-    @Test func forecastsFromARecentBurst() throws {
-        let reading = { (used: Double, minutesAgo: Double, hoursLeft: Double) in
-            [account("a", [(.session, used, hoursLeft * 3600)], checkedAt: now.addingTimeInterval(-minutesAgo * 60))]
-        }
-        var history = UsageHistory()
-        // The reading 90 minutes old is past the last hour, a fifth of the session.
-        _ = history.record(reading(1, 90, 3))
-        _ = history.record(reading(5, 60, 3))
-        // The reset time may move by a second between two readings.
-        let burst = try #require(history.record(reading(40, 0, 3 + 1.0 / 3600)).first?.windows[0].pace(at: now)?.runsOutAt)
-        #expect(abs(burst.timeIntervalSince(now) - 60 * 3600 / 35) < 1)
-        // A window that reset starts over: 45% in 2.1 hours runs out too close to the reset.
-        #expect(history.record(reading(45, 0, 2.9)).first?.windows[0].pace(at: now)?.runsOutAt == nil)
-
-        // A reading 20 minutes old tells too little.
-        var short = UsageHistory()
-        _ = short.record(reading(30, 20, 3))
-        #expect(short.record(reading(40, 0, 3)).first?.windows[0].pace(at: now)?.runsOutAt == nil)
-
-        // The pace since the window started still counts when it is the faster one.
-        var slowed = UsageHistory()
-        _ = slowed.record(reading(58, 60, 3))
-        #expect(slowed.record(reading(60, 0, 3)).first?.windows[0].pace(at: now)?.runsOutAt == now.addingTimeInterval(4 * 3600 / 3))
+    @Test func forecastsFromTheCurrentReadingAlone() {
+        let steady = window(used: 40, hoursLeft: 3)
+        #expect(steady.pace(at: now)?.runsOutAt == nil)
+        let fast = window(used: 60, hoursLeft: 3)
+        #expect(fast.pace(at: now)?.runsOutAt == now.addingTimeInterval(4 * 3600 / 3))
+        // Waiting for the clock cannot make a reading taken too early reliable.
+        #expect(fast.pace(at: now, measuredAt: now.addingTimeInterval(-3900))?.runsOutAt == nil)
     }
 
     @Test func dropsAForecastThatHasPassed() {
@@ -388,12 +372,8 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
     @Test func readsEachToolAtItsOwnPace() {
         let policy = RefreshPolicy()
-        let active = policy.next(lastRead: now, lastActivity: now, failedRefreshes: 0, reset: nil, now: now)
-        let idle = policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: nil, now: now)
-        #expect(active == now.addingTimeInterval(policy.activeInterval))
-        #expect(idle == now.addingTimeInterval(policy.idleInterval))
-        // A reset brings the read forward.
-        #expect(policy.next(lastRead: now, lastActivity: nil, failedRefreshes: 0, reset: now.addingTimeInterval(60), now: now) == now.addingTimeInterval(75))
+        let active = now.addingTimeInterval(policy.activeInterval)
+        let idle = now.addingTimeInterval(policy.idleInterval)
         #expect(policy.due([.claude: active, .codex: idle], at: active) == [.claude])
         // Reads due within a minute of each other share a refresh.
         #expect(policy.due([.claude: active, .codex: active.addingTimeInterval(50)], at: active) == [.claude, .codex])
@@ -412,7 +392,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
 @Suite struct ToolStatusTests {
     @Test(arguments: [
-        (ToolStatus.State.off, false), (.notInstalled, false), (.ready(accounts: 1, problem: nil), false), (.ready(accounts: 1, problem: "x"), false),
+        (ToolStatus.State.off, false), (.notInstalled, false), (.ready(accounts: 1, problem: nil), false), (.ready(accounts: 1, problem: "x"), true),
         (.signedOut, true), (.missingCLI, true), (.tooOld(version: "1"), true), (.failing("x"), true),
     ])
     func asksForAStepOnlyFromAToolThatIsThere(state: ToolStatus.State, needsAttention: Bool) {
@@ -470,5 +450,133 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(TimeText.freeResets(resets, now: now) == "2 free resets, first expires \(TimeText.reset(ends, now: now))")
         let one = try #require(FreeResets([FreeResets.Grant(count: 1, endsAt: nil)], at: now))
         #expect(TimeText.freeResets(one, now: now) == "1 free reset")
+    }
+}
+
+@Suite struct RefreshScheduleTests {
+    @Test func aSlowToolCannotConsumeTheResetCheck() {
+        let reading = account("work", [(.session, 91, 3)])
+        let slow = now.addingTimeInterval(4)
+        var schedule = RefreshSchedule()
+        schedule.update(requested: [.claude, .antigravity], off: [.codex], accounts: [reading], fresh: [reading.id], failed: [], at: slow)
+        #expect(schedule.earliest == now.addingTimeInterval(18))
+        #expect(schedule.due(at: slow).isEmpty)
+        #expect(schedule.due(at: now.addingTimeInterval(18)) == [.claude])
+        #expect(UsageAlert.reset(previous: [reading], fresh: [reading], at: slow, percent: 80).isEmpty)
+        #expect(reading.freshnessNote(at: slow, stale: false)?.contains("estimated") == true)
+        #expect(reading.summary(at: slow, shown: .left, hidingEmail: true).contains("estimated"))
+        #expect([reading].withMostRoom(besides: account("full", []), at: slow) == nil)
+
+        // A refresh just before the grace period ends can still get the old window.
+        let early = account("work", [(.session, 91, 3)], checkedAt: slow)
+        schedule.update(requested: [.claude], off: [.codex], accounts: [early], fresh: [early.id], failed: [], at: slow)
+        #expect(schedule.earliest == now.addingTimeInterval(18))
+        let later = now.addingTimeInterval(19)
+        let current = account("work", [(.session, 3, 3600)], checkedAt: later)
+        schedule.update(requested: [.claude], off: [.codex], accounts: [current], fresh: [current.id], failed: [], at: later)
+        #expect(schedule.due(at: later).isEmpty)
+        #expect(current.freshnessNote(at: later, stale: false) == nil)
+        #expect(UsageAlert.reset(previous: [reading], fresh: [current], at: later, percent: 80).map(\.body) == ["97% is left now."])
+    }
+
+    @Test func aFailedEarlyRefreshKeepsTheResetCheck() {
+        var schedule = RefreshSchedule()
+        let reading = account("work", [(.session, 90, 30)])
+        let check = now.addingTimeInterval(45)
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [reading.id], failed: [], at: now)
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [], failed: [.claude], at: now.addingTimeInterval(10))
+        #expect(schedule.earliest == check)
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [], failed: [.claude], at: check)
+        #expect(schedule.earliest == check.addingTimeInterval(120))
+    }
+
+    @Test func preservesOverdueChecksAcrossOtherReadsAndBacksOffOnFailure() {
+        var schedule = RefreshSchedule()
+        let reading = account("work", [(.session, 91, 3)])
+        let end = now.addingTimeInterval(40)
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [reading.id], failed: [], at: end)
+        schedule.update(requested: [.codex], off: [], accounts: [reading], fresh: [], failed: [], at: end)
+        #expect(schedule.due(at: end) == [.claude])
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [], failed: [.claude], at: end)
+        #expect(schedule.earliest == end.addingTimeInterval(60))
+        #expect(schedule.due(at: end).isEmpty)
+        #expect(reading.summary(at: end, shown: .used, hidingEmail: true, stale: true).contains("Last read"))
+        let retry = end.addingTimeInterval(60)
+        schedule.update(requested: [.claude], off: [], accounts: [reading], fresh: [], failed: [.claude], at: retry)
+        #expect(schedule.earliest == retry.addingTimeInterval(120))
+        schedule.update(requested: [.claude], off: [.claude], accounts: [], fresh: [], failed: [], at: retry)
+        #expect(schedule.earliest == end.addingTimeInterval(900))
+        schedule.active(.codex, at: retry)
+        #expect(schedule.earliest == end.addingTimeInterval(120))
+        schedule.wake(at: retry)
+        #expect(schedule.due(at: retry) == [.codex])
+    }
+}
+
+@Suite struct DisplayTests {
+    @Test func keepsModelWarningsSeparateFromPlanLimits() throws {
+        let plan = UsageWindow(id: "plan", kind: .weekly, usedPercent: 10, resetsAt: now.addingTimeInterval(3600))
+        let model = modelWindow("preview", model: "Preview", used: 100)
+        let reading = { (windows: [UsageWindow]) in
+            AccountUsage(provider: .codex, accountID: "work", name: "work", folderName: "Codex · work", plan: nil, windows: windows, checkedAt: now)
+        }
+        let mixed = reading([model, plan])
+        let other = account("other", [(.weekly, 50, 3600)])
+        #expect(UsageAlert.nearLimit(for: [mixed], at: now, percent: 80, others: [other]).first?.body.contains("other") == false)
+        #expect(mixed.needsCare(at: now, nearLimit: 80))
+        #expect(mixed.rings(at: now, shown: .used).outer == 0.1)
+        #expect([mixed].gauges(at: now).first?.menuBarText(at: now, shown: .used) == "10%")
+        #expect(mixed.windowGroups.ungrouped.count == 2)
+        let only = try #require([reading([model])].gauges(at: now).first)
+        #expect(only.window.label == "Preview week")
+        #expect(only.backAt(now) != nil)
+        #expect(only.menuBarText(at: now, shown: .used) == "Preview 1h 0m")
+    }
+
+    @Test func keepsTheLastFractionDistinctFromZero() {
+        let reading = account("work", [(.session, 99.6, 200)])
+        #expect([reading].gauges(at: now).first?.menuBarText(at: now, shown: .used) == ">99%")
+        #expect(reading.summary(at: now, shown: .left, hidingEmail: true).contains("<1% left"))
+        #expect(PercentShown.left.text(100) == "0%")
+        #expect(PercentShown.used.text(0.1) == "<1%")
+        #expect(PercentShown.used.text(100) == "100%")
+        #expect(reading.freshnessNote(at: now, stale: false) == nil)
+        #expect(reading.freshnessNote(at: now.addingTimeInterval(120), stale: true) == "Last read 2 min ago")
+    }
+
+    @Test func keepsPrivateLabelsDistinctAndStableAcrossReadOrder() throws {
+        let raw = ["b", "a", "c"].map { id in
+            AccountUsage(
+                provider: .codex, accountID: id, name: "alex@example.org", folderName: "Codex · alex@example.org", plan: nil,
+                windows: [UsageWindow(id: "w", kind: .session, usedPercent: 85, resetsAt: nil)], checkedAt: now)
+        }
+        let named = raw.labeled(aliases: ["codex:b": "  Work  ", "codex:c": "person@example.org"])
+        #expect(named[0].shownName(hidingEmail: false) == "Work")
+        #expect(named[1].shownName(hidingEmail: true) == "Codex · Account 1")
+        #expect(named[2].shownName(hidingEmail: true) == "Codex · Account 2")
+        #expect(named.allSatisfy { !$0.summary(at: now, shown: .used, hidingEmail: true).contains("@") })
+        #expect(UsageAlert.nearLimit(for: named, at: now, percent: 80).allSatisfy { !$0.title.contains("@") })
+        let same = raw.labeled(aliases: Dictionary(uniqueKeysWithValues: raw.map { ($0.id, "Work") }))
+        let reserved = raw.labeled(aliases: ["codex:b": "Account 1"])
+        #expect(Set(reserved.map(\.folderName)).count == 3)
+        #expect(Set(same.tags).count == 3)
+        #expect(same.tags == Array(Array(same.reversed()).tags.reversed()))
+        #expect(AccountUsage.alias(String(repeating: "A", count: 40))?.count == 32)
+    }
+
+    @Test func outagesSurviveTwoMissedPollsAndClearOnRecovery() throws {
+        let page = try #require(Provider.claude.statusPage)
+        let incident = ServiceStatus(provider: .claude, severity: .major, summary: "Outage", page: page)
+        let ok = ServiceStatus(provider: .claude, severity: .operational, summary: "OK", page: page)
+        var history = StatusHistory()
+        #expect(history.update(providers: [.claude], results: [.claude: incident], at: now) == [incident])
+        let cached = history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(600))
+        #expect(cached.first?.severity == .major)
+        #expect(cached.first?.summary.contains("last checked") == true)
+        #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(900)).first?.severity == .unknown)
+        #expect(history.update(providers: [.claude], results: [.claude: ok], at: now.addingTimeInterval(901)).isEmpty)
+        #expect(history.update(providers: [.claude], results: [:], at: now.addingTimeInterval(902)).first?.severity == .unknown)
+        history.restrict(to: [])
+        #expect(history.update(providers: [.antigravity], results: [:], at: now).isEmpty)
     }
 }

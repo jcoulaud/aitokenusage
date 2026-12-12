@@ -29,7 +29,8 @@ trap 'rm -rf "$work"' EXIT
 
 # Exports only the Developer ID identity: `security export -t identities`
 # takes every identity, and fails whole on one that cannot be exported.
-export P12_PASSWORD="$($openssl rand -hex 24)"
+P12_PASSWORD="$($openssl rand -hex 24)"
+export P12_PASSWORD
 swift - "$identity" > "$work/export.p12" <<'SWIFT'
 import CryptoKit
 import Foundation

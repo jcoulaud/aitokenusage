@@ -1,10 +1,6 @@
-// The released versions in the repository's CHANGELOG.md, newest first.
-import text from "../../CHANGELOG.md?raw";
-
 export interface Release {
   version: string;
   date: string;
-  // Each change as HTML: escaped text with `code` spans.
   changes: string[];
 }
 
@@ -15,13 +11,16 @@ const html = (line: string) =>
     .replace(/>/g, "&gt;")
     .replace(/`([^`]+)`/g, "<code>$1</code>");
 
-export const releases: Release[] = text
-  .split(/^## /m)
-  .slice(1)
-  .flatMap((section) => {
+export function publishedReleases(text: string): Release[] {
+  return text.split(/^## /m).slice(1).flatMap((section) => {
     const [heading = "", ...body] = section.split("\n");
-    const [version = "", date = ""] = heading.split(" - ").map((part) => part.trim());
-    if (version === "Unreleased") return [];
+    const match = /^(\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})$/.exec(heading.trim());
+    if (!match) return [];
+    const [, version, date] = match;
+    const timestamp = Date.parse(date);
+    if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== date) {
+      throw new Error(`Invalid release date for ${version}: ${date}`);
+    }
     const changes = body
       .join("\n")
       .split(/^- /m)
@@ -29,3 +28,4 @@ export const releases: Release[] = text
       .map((change) => html(change.replace(/\s+/g, " ").trim()));
     return [{ version, date, changes }];
   });
+}

@@ -8,6 +8,37 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Forecasts use only your current reading and the time since the limit
+  started. The app keeps no usage history.
+- The menu bar shows your plan limit even if one model is already full.
+  The popover still shows each model’s limits.
+- A limit with a fraction left shows “>99% used” or “<1% left”.
+- The app uses the newest reading when two folders share an account.
+  Switching accounts clears the previous reading even if the command is missing.
+- A slow tool no longer makes the app skip another tool’s reset check.
+- The ≈ symbol in the menu bar marks an old reading or an estimated reset.
+  The tooltip and copied limits tell you when the app last read the account.
+- Give accounts local names in Settings › Tools. “Hide email addresses”
+  also hides addresses in folder names and paths.
+- If one folder fails, the popover shows the problem. Retry checks only
+  that tool. Codex explains when an API key has no plan limits.
+- Antigravity keeps its last reading during a sign-in service outage.
+- Claude shows spending even without a budget. A problem with free reset
+  details no longer hides the rest of your limits.
+- Alerts can appear while the app is active. If you choose “Not Now”,
+  the app waits for you to turn on notifications in Settings.
+- A small change to a reset time no longer repeats a warning. A new
+  session near its limit gets one warning without a conflicting reset alert.
+- Usage warnings work even when the reset time is unknown.
+- Reminders for unused limits and expiring free resets have separate
+  switches. You can set the warning threshold even with alerts off.
+- Outage checks default to tools with accounts. A failed check shows the
+  last known incident briefly, then says the status is unavailable.
+- Account actions stay visible. VoiceOver names the tool, and the pace
+  mark explains the time left in Left mode.
+- Settings lists only supported tools. The app tells you if it cannot
+  change Open at Login.
+
 ## 0.3.0 - 2026-12-10
 
 - Once a limit is used up, the menu bar counts down to its reset, such as

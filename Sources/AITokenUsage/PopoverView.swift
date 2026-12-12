@@ -19,19 +19,29 @@ struct PopoverView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
-                accounts(now: timeline.date)
-                if needsAttention {
-                    Tile(vertical: 10) {
-                        VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, tools: model.toolsNeedingAttention, showsSwitches: false) }
-                    }
+                ViewThatFits(in: .vertical) {
+                    content(now: timeline.date)
+                    ScrollView { content(now: timeline.date) }
                 }
-                if let version = model.availableUpdate { UpdateTile(version: version, show: showUpdate) }
+                .frame(maxHeight: max(100, screen.height - Self.screenMargin))
                 footer(now: timeline.date)
             }
             .padding(16)
             .frame(width: 372)
             .background(Theme.background)
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.visibleOutages, id: \.provider) { OutageTile(status: $0) }
+            accounts(now: now)
+            if needsAttention {
+                Tile(vertical: 10) {
+                    VStack(alignment: .leading, spacing: 8) { ToolsView(model: model, tools: model.toolsNeedingAttention, showsSwitches: false) }
+                }
+            }
+            if let version = model.availableUpdate { UpdateTile(version: version, show: showUpdate) }
         }
     }
 
@@ -42,7 +52,7 @@ struct PopoverView: View {
             Tile {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(emptyText)
-                    if model.lastRefresh != nil, !needsAttention {
+                    if model.lastAttempt != nil, !needsAttention {
                         Button("Open Settings", action: openSettings).buttonStyle(.link)
                     }
                 }
@@ -51,11 +61,7 @@ struct PopoverView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            ViewThatFits(in: .vertical) {
-                accountList(now: now)
-                ScrollView { accountList(now: now) }.scrollIndicators(.automatic)
-            }
-            .frame(maxHeight: screen.height - Self.screenMargin)
+            accountList(now: now)
         }
     }
 
@@ -72,12 +78,18 @@ struct PopoverView: View {
                 if index > 0 { Theme.line.frame(height: 1) }
                 let actions = actions(for: account)
                 // While a limit is used up, the account to use meanwhile.
-                let room = account.windows.contains { $0.percent(at: now) >= 100 } ? fresh.withMostRoom(besides: account, at: now) : nil
+                let room = account.windows.contains { $0.model == nil && $0.percent(at: now) >= 100 } ? fresh.withMostRoom(besides: account, at: now) : nil
                 AccountSection(
                     account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
                     isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
                     resetTimes: model.preferences.resetTimes, nearLimitPercent: nearLimit, labelWidth: labelWidth,
-                    room: room.map { UsageAlert.roomText($0, name: $0.account.shownName(hidingEmail: model.preferences.hidesEmails)) },
+                    room: room.map { gauge in
+                        let hide = model.preferences.hidesEmails
+                        let name =
+                            gauge.account.provider == account.provider
+                            ? gauge.account.shownName(hidingEmail: hide) : gauge.account.nameWithTool(hidingEmail: hide)
+                        return UsageAlert.roomText(gauge, name: name)
+                    },
                     isCollapsed: isCompact && !expanded.contains(account.id),
                     toggle: isCompact ? { expanded.formSymmetricDifference([account.id]) } : nil, actions: actions, now: now
                 )
@@ -95,7 +107,8 @@ struct PopoverView: View {
             AccountAction(id: .copy, title: "Copy Limits") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(
-                    account.summary(at: .now, shown: preferences.percentShown, hidingEmail: preferences.hidesEmails), forType: .string)
+                    account.summary(at: .now, shown: preferences.percentShown, hidingEmail: preferences.hidesEmails, stale: model.stale[account.id] != nil),
+                    forType: .string)
             },
         ]
         if account.provider.hasConfigFolders, let folder = model.folders(of: account).first {
@@ -118,11 +131,20 @@ struct PopoverView: View {
     }
 
     private var emptyText: String {
-        if model.lastRefresh == nil { return "Reading your accounts…" }
+        if model.lastAttempt == nil { return "Reading your accounts…" }
+        if model.tools.allSatisfy({ $0.state == .off }) { return "All tools are off. Turn one on in Settings › Tools." }
         if needsAttention { return "No limits to show yet. Each tool below needs a step first." }
+        if model.tools.contains(where: { $0.state == .pending }) { return "New accounts will appear on the next refresh." }
+        if model.tools.contains(where: { $0.state == .noPlan }) { return "This Codex API key has no plan limits. You can turn off Codex in Settings › Tools." }
         if model.tools.contains(where: { $0.state == .hidden }) { return "Every account is hidden. Show one again in Settings › Tools." }
         let names = Provider.allCases.map(\.displayName).formatted(.list(type: .and))
         return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
+    }
+
+    private func refreshText(now: Date) -> String {
+        if model.isRefreshing { return "Updating…" }
+        if !model.stale.isEmpty || model.tools.contains(where: \.hasFailure) { return "Refresh incomplete" }
+        return model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? "Refresh"
     }
 
     /// The time of the last reading, which reads again when clicked, and Settings.
@@ -132,7 +154,7 @@ struct PopoverView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
                         .symbolEffect(.pulse, isActive: model.isRefreshing)
-                    Text(model.isRefreshing ? "Updating…" : model.lastRefresh.map { "Updated \(TimeText.ago($0, now: now))" } ?? " ")
+                    Text(refreshText(now: now))
                 }
             }
             .buttonStyle(QuietButtonStyle())
@@ -189,8 +211,8 @@ private struct OutageTile: View {
     var body: some View {
         Tile(vertical: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(status.severity == .major ? Theme.critical : Theme.warn)
+                Image(systemName: status.severity == .unknown ? "questionmark.circle" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(status.severity == .unknown ? Theme.tertiaryInk : status.severity == .major ? Theme.critical : Theme.warn)
                 Text("\(status.provider.displayName): \(status.summary)")
                     .foregroundStyle(Theme.secondaryInk)
                 Spacer()
@@ -250,7 +272,10 @@ private struct AccountSection: View {
     let toggle: (() -> Void)?
     let actions: [AccountAction]
     let now: Date
-    @State private var isHovered = false
+    private var freshness: String? {
+        guard let note = account.freshnessNote(at: now, stale: staleReason != nil) else { return nil }
+        return note + (staleReason.map { " · \($0)" } ?? "")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -268,7 +293,7 @@ private struct AccountSection: View {
                         .help("Shown first in the menu bar")
                         .accessibilityLabel("Pinned to the menu bar")
                 }
-                // The same commands as the right-click menu, in sight under the pointer.
+                // Keep account actions visible for keyboard users.
                 Menu {
                     ForEach(actions) { Button($0.title, action: $0.perform) }
                 } label: {
@@ -277,7 +302,6 @@ private struct AccountSection: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .opacity(isHovered ? 1 : 0)
                 .help("Account actions")
                 // VoiceOver reaches the same commands as actions of the whole account.
                 .accessibilityHidden(true)
@@ -299,7 +323,6 @@ private struct AccountSection: View {
         }
         .padding(.vertical, 8)
         .contentShape(.rect)
-        .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityActions {
             if let toggle { Button(isCollapsed ? "Show Limits" : "Hide Limits", action: toggle) }
@@ -312,6 +335,7 @@ private struct AccountSection: View {
         HStack(spacing: 8) {
             ProviderMark(provider: account.provider)
             Text(name)
+                .accessibilityLabel(account.nameWithTool(hidingEmail: !name.contains("@")))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -322,12 +346,12 @@ private struct AccountSection: View {
             }
             Spacer(minLength: 0)
             if isCollapsed, let gauge = [account].gauges(at: now).first {
-                if let staleReason {
+                if let freshness {
                     Image(systemName: "clock.badge.exclamationmark")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiaryInk)
-                        .help("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
-                        .accessibilityLabel("Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+                        .help(freshness)
+                        .accessibilityLabel(freshness)
                 }
                 Text("\(gauge.window.label) \(percentShown.text(gauge.percent))")
                     .font(.system(size: 12).monospacedDigit())
@@ -359,8 +383,8 @@ private struct AccountSection: View {
             if let room {
                 Caption(text: room).lineLimit(1).truncationMode(.middle).padding(.top, 4)
             }
-            if let staleReason {
-                Caption(text: "Last read \(TimeText.ago(account.checkedAt, now: now)): \(staleReason)")
+            if let freshness {
+                Caption(text: freshness)
                     .lineLimit(2)
                     .padding(.top, 4)
                     .help("Read at \(account.checkedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -405,7 +429,7 @@ private struct LimitRow: View {
 
     var body: some View {
         let percent = window.percent(at: now)
-        let isUnused = Int(percent.rounded()) == 0
+        let isUnused = percent == 0
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Self.spacing) {
                 Text(label)
@@ -437,6 +461,8 @@ private struct LimitRow: View {
         .lineLimit(1)
         .padding(.top, 5)
         .help(help(percent))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([help(percent), note(percent)].compactMap(\.self).joined(separator: " "))
     }
 
     /// Under a used-up limit, when it comes back; under one running out
@@ -461,10 +487,14 @@ private struct LimitRow: View {
     /// countdown: "38% of the 5-hour session has passed, 25% used. The tick
     /// marks the time passed. Resets 23:59, in 2h 41m."
     private func help(_ percent: Double) -> String {
-        let used = "\(Int(percent.rounded()))%"
-        let tickNote = tick(percent) == nil ? "" : ". The tick marks the time passed"
-        let passed = pace.map { "\(Int(($0.elapsed * 100).rounded()))% of the \(window.longPhrase) has passed, \(used) used\(tickNote)" }
-        let use = passed ?? "\(used) of the \(window.longPhrase) used"
+        let amount = percentShown.text(percent)
+        let time = percentShown == .used ? "passed" : "remaining"
+        let tickNote = tick(percent) == nil ? "" : ". The tick marks the time \(time)"
+        let use =
+            "\(window.longPhrase), \(amount) \(percentShown.rawValue)"
+            + (pace.map {
+                ". \(percentShown.text($0.elapsed * 100)) of the time \(time)\(tickNote)"
+            } ?? "")
         guard let resetsAt = window.resetsAt, resetsAt > now else { return use }
         return "\(use). Resets \(TimeText.reset(resetsAt, now: now)), in \(TimeText.countdown(resetsAt, now: now))."
     }

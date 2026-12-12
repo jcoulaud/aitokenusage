@@ -56,8 +56,12 @@ enum AntigravityProbe {
     static func accountUsage(_ output: Data, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
         guard let report = try? JSONDecoder.snakeCase.decode(Report.self, from: output) else { throw ProbeError.noLimits }
         guard report.status == "SUCCESS" else {
-            let text = String(decoding: output, as: UTF8.self).lowercased()
-            throw ["sign in", "signed in", "log in", "login", "authenticat"].contains { text.contains($0) } ? ProbeError.notSignedIn : ProbeError.noLimits
+            let message = (try? JSONDecoder().decode(Failure.self, from: output))?.response.lowercased() ?? ""
+            let request = /\b(?:not (?:signed|logged) in|(?:sign in|log in|login) (?:to continue|required)|please (?:sign in|log in))\b/
+            if ["NOT_SIGNED_IN", "SIGNED_OUT", "LOGIN_REQUIRED"].contains(report.status) || message.contains(request) {
+                throw ProbeError.notSignedIn
+            }
+            throw ProbeError.noLimits
         }
         let windows = (report.command?.data?.groups ?? []).flatMap { group in
             (group.buckets ?? []).compactMap { bucket -> UsageWindow? in
@@ -103,6 +107,10 @@ enum AntigravityProbe {
             throw CLIError.launchFailed(errno)
         }
         return folder
+    }
+
+    private struct Failure: Decodable {
+        let response: String
     }
 
     struct Report: Decodable {

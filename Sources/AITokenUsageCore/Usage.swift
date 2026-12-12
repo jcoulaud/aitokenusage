@@ -30,11 +30,12 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     /// From 0 to 100.
     let usedPercent: Double
     package let resetsAt: Date?
+    /// A pending check can survive a missing date. Never used to forecast
+    /// usage or to show an unconfirmed reset as a reported one.
+    fileprivate(set) var scheduledReset: Date?
     /// The window's length: 5 hours for a session, a week for a week, and
     /// the calendar month before the reset for a month, unless the CLI says otherwise.
     let duration: TimeInterval?
-    /// An earlier reading of this window, which tells the recent pace.
-    var earlier: UsageHistory.Reading?
 
     /// Such as "Session" or "Week".
     package var period: String { kind.name.capitalized }
@@ -44,8 +45,8 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     package var phrase: String { model.map { "\($0) \(kind.name)" } ?? kind.name }
     /// The phrase with a session's length in hours: "5-hour session".
     package var longPhrase: String {
-        guard kind == .session, let duration, duration.truncatingRemainder(dividingBy: 3600) == 0 else { return phrase }
-        return [model, "\(Int(duration / 3600))-hour session"].compactMap(\.self).joined(separator: " ")
+        guard kind == .session, let duration, let hours = Int(exactly: duration / 3600) else { return phrase }
+        return [model, "\(hours)-hour session"].compactMap(\.self).joined(separator: " ")
     }
 
     init(id: String, kind: Kind, model: String? = nil, usedPercent: Double, resetsAt: Date?, duration: TimeInterval? = nil) {
@@ -54,6 +55,7 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         self.model = model
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
+        self.scheduledReset = resetsAt
         self.duration = duration ?? kind.usualDuration ?? resetsAt.flatMap(Self.monthBefore)
     }
 
@@ -65,6 +67,9 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
         return calendar.date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) }
     }
 
+    /// How far the deadline of one window can move between CLI replies.
+    static let resetDrift: TimeInterval = 60
+
     /// The share of a window that must go by before a forecast means more than noise.
     static let forecastStart = 0.2
     /// The share of a window a forecast must leave before the reset, so a
@@ -73,18 +78,17 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
 
     /// How far into the window `date` is, and when the limit runs out if use
     /// goes on at the pace it had at `measuredAt`, when the percent was read:
-    /// the faster of the pace since the window started and the pace since
-    /// the `earlier` reading, so a recent burst counts. Nil without a reset
-    /// time and length.
+    /// using only this reading and the time since the window started.
     package func pace(at date: Date, measuredAt: Date? = nil) -> Pace? {
         guard let resetsAt, let duration, duration > 0, resetsAt > date else { return nil }
         let start = resetsAt.addingTimeInterval(-duration)
         let elapsed = min(max(date.timeIntervalSince(start) / duration, 0), 1)
         let measured = measuredAt ?? date
-        guard elapsed >= Self.forecastStart, usedPercent > 0, usedPercent < 100, measured > start else { return Pace(elapsed: elapsed, runsOutAt: nil) }
+        guard measured.timeIntervalSince(start) >= duration * Self.forecastStart, usedPercent > 0, usedPercent < 100 else {
+            return Pace(elapsed: elapsed, runsOutAt: nil)
+        }
         // Percents per second.
-        var rate = usedPercent / measured.timeIntervalSince(start)
-        if let earlier, measured > earlier.at { rate = max(rate, (usedPercent - earlier.percent) / measured.timeIntervalSince(earlier.at)) }
+        let rate = usedPercent / measured.timeIntervalSince(start)
         let runsOutAt = measured.addingTimeInterval((100 - usedPercent) / rate)
         return Pace(elapsed: elapsed, runsOutAt: runsOutAt > date && runsOutAt < resetsAt.addingTimeInterval(-duration * Self.forecastMargin) ? runsOutAt : nil)
     }
@@ -112,52 +116,6 @@ package struct UsageWindow: Hashable, Sendable, Identifiable {
     package func percent(at date: Date) -> Double {
         if let resetsAt, resetsAt <= date { return 0 }
         return usedPercent
-    }
-}
-
-/// The readings of each limit over the last fifth of its window, kept in
-/// memory, from which a forecast follows the recent pace.
-package struct UsageHistory: Sendable {
-    struct Reading: Hashable, Sendable {
-        let at: Date
-        let percent: Double
-    }
-
-    /// The share of a window's length the recent pace looks back over: an
-    /// hour of a 5-hour session, a day and a half of a week.
-    static let lookback = 0.2
-
-    /// By account and window, with the reset they are of: a window that reset starts over.
-    private var readings: [String: (resetsAt: Date, readings: [Reading])] = [:]
-    /// How far a window's reset time may move between two readings of it,
-    /// as the CLIs do not always give the same second.
-    static let resetDrift: TimeInterval = 60
-
-    package init() {}
-
-    /// Keeps the reading of each window of `accounts`, and returns them
-    /// with each window's oldest reading of its lookback, once that one is
-    /// at least half the lookback old: a shorter stretch tells too little.
-    package mutating func record(_ accounts: [AccountUsage]) -> [AccountUsage] {
-        var kept: [String: (resetsAt: Date, readings: [Reading])] = [:]
-        let recorded = accounts.map { account in
-            var account = account
-            account.windows = account.windows.map { window in
-                guard let resetsAt = window.resetsAt, let duration = window.duration else { return window }
-                let key = "\(account.id)|\(window.id)"
-                let lookback = duration * Self.lookback
-                let earlier = readings[key].flatMap { abs($0.resetsAt.timeIntervalSince(resetsAt)) <= Self.resetDrift ? $0.readings : nil } ?? []
-                var own = earlier.filter { $0.at >= account.checkedAt.addingTimeInterval(-lookback) }
-                if own.last.map({ $0.at < account.checkedAt }) ?? true { own.append(Reading(at: account.checkedAt, percent: window.usedPercent)) }
-                kept[key] = (resetsAt, own)
-                var window = window
-                window.earlier = own.first.flatMap { $0.at <= account.checkedAt.addingTimeInterval(-lookback / 2) ? $0 : nil }
-                return window
-            }
-            return account
-        }
-        readings = kept
-        return recorded
     }
 }
 
@@ -204,8 +162,9 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     /// Its config folder's name, such as "Claude Code · work", which names
     /// it where an email must not show.
     private(set) var folderName: String
+    fileprivate var needsNeutralLabel: Bool
     package let plan: String?
-    package internal(set) var windows: [UsageWindow]
+    package fileprivate(set) var windows: [UsageWindow]
     package let freeResets: FreeResets?
     /// The extra usage spent this month, while it is on.
     package let extraUsage: ExtraUsage?
@@ -218,7 +177,8 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         self.id = Self.id(provider: provider, accountID: accountID)
         self.provider = provider
         self.name = name
-        self.folderName = folderName
+        self.needsNeutralLabel = folderName.contains("@")
+        self.folderName = folderName.contains("@") ? provider.displayName : folderName
         self.plan = plan
         self.windows = windows.enumerated()
             .sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }
@@ -236,9 +196,25 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
     /// in to the same account, read it: under `folder`'s own name.
     func read(through folder: ConfigFolder, insteadOf original: ConfigFolder) -> AccountUsage {
         var usage = self
-        usage.folderName = folder.displayName
+        usage.needsNeutralLabel = folder.displayName.contains("@")
+        usage.folderName = folder.displayName.contains("@") ? provider.displayName : folder.displayName
         if name == original.accountName { usage.name = folder.accountName }
         return usage
+    }
+
+    package static func alias(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("@"), !trimmed.contains(where: \.isNewline) else { return nil }
+        return String(trimmed.prefix(32))
+    }
+
+    /// A safe label for this reading, without changing its identity or config path.
+    func labeled(_ label: String, replacingName: Bool) -> AccountUsage {
+        var copy = self
+        copy.needsNeutralLabel = false
+        copy.folderName = "\(provider.displayName) · \(label)"
+        if replacingName { copy.name = label }
+        return copy
     }
 
     /// The account's email, or its config folder's name while emails are
@@ -258,14 +234,15 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
 
     /// The account's limits as text to paste: its folder, email and plan,
     /// then a line for each limit, then its extra usage.
-    package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool) -> String {
+    package func summary(at date: Date, shown: PercentShown, hidingEmail: Bool, stale: Bool = false) -> String {
         let name = shownName(hidingEmail: hidingEmail)
         let title = (name.contains("@") ? "\(folderName) · \(name)" : folderName) + (plan.map { " (\($0))" } ?? "")
         let limits = windows.map { window in
             let reset = window.resetsAt.flatMap { $0 > date ? ", resets \(TimeText.reset($0, now: date))" : nil } ?? ""
             return "\(window.label): \(shown.text(window.percent(at: date))) \(shown.rawValue)\(reset)"
         }
-        return ([title] + limits + [extraUsage?.text()].compactMap(\.self)).joined(separator: "\n")
+        let age = freshnessNote(at: date, stale: stale)
+        return ([title] + [age].compactMap(\.self) + limits + [extraUsage?.text()].compactMap(\.self)).joined(separator: "\n")
     }
 
     /// True when a limit shows a warning: used up, used to `nearLimit`
@@ -288,11 +265,35 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
         )
     }
 
+    /// A model-specific limit does not block the rest of a plan.
+    package var gaugeWindows: [UsageWindow] {
+        let plan = windows.filter { $0.model == nil }
+        return plan.isEmpty ? windows : plan
+    }
+
+    func nextResetCheck(delay: TimeInterval) -> Date? {
+        windows.compactMap { window -> Date? in
+            guard window.usedPercent > 0, let date = window.scheduledReset else { return nil }
+            let check = date.addingTimeInterval(delay)
+            return check > checkedAt ? check : nil
+        }.min()
+    }
+
+    package func freshnessNote(at date: Date, stale: Bool) -> String? {
+        let inferred = windows.contains { window in
+            guard let reset = window.resetsAt else { return false }
+            return window.usedPercent > 0 && reset > checkedAt && reset <= date
+        }
+        let age = "Last read \(TimeText.ago(checkedAt, now: date))"
+        if inferred { return "\(age). Reset estimated until the next reading." }
+        return stale ? age : nil
+    }
+
     /// The fullest longer limit and the fullest session limit at `date`,
     /// each from 0 to 1 as `shown`; 0 for a kind the account does not have.
     package func rings(at date: Date, shown: PercentShown) -> (outer: Double, inner: Double) {
         let fullest = { (isSession: Bool) in
-            windows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: date) }.max().map(shown.fraction) ?? 0
+            gaugeWindows.filter { ($0.kind == .session) == isSession }.map { $0.percent(at: date) }.max().map(shown.fraction) ?? 0
         }
         return (fullest(false), fullest(true))
     }
@@ -301,15 +302,15 @@ package struct AccountUsage: Hashable, Sendable, Identifiable {
 /// Usage paid past the plan's limits, from a monthly budget. It never stops
 /// the person, so it is not a limit.
 package struct ExtraUsage: Hashable, Sendable {
-    /// The share of the budget spent, from 0 to 100.
-    let percent: Double
+    /// Absent when the CLI reports spending without a budget.
+    let percent: Double?
     /// What was spent and the budget, when the CLI tells them in money.
     let spent: Decimal?
     let budget: Decimal?
     let currency: String?
 
-    init(percent: Double, spent: Decimal? = nil, budget: Decimal? = nil, currency: String? = nil) {
-        self.percent = percent
+    init(percent: Double?, spent: Decimal? = nil, budget: Decimal? = nil, currency: String? = nil) {
+        self.percent = percent.flatMap { $0.isFinite ? min(max($0, 0), 100) : nil }
         self.spent = spent
         self.budget = budget
         self.currency = currency
@@ -323,8 +324,11 @@ package struct ExtraUsage: Hashable, Sendable {
 
     /// "€10.00 of €40.00 this month", or "25% of this month's budget spent".
     func amountText(locale: Locale = .current) -> String {
-        guard let spent, let budget, let currency else { return "\(Int(percent.rounded()))% of this month's budget spent" }
+        guard let spent, let currency else {
+            return percent.map { "\(PercentShown.used.text($0)) of this month's budget spent" } ?? "Budget unavailable"
+        }
         let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+        guard let budget else { return "\(spent.formatted(style)) this month" }
         return "\(spent.formatted(style)) of \(budget.formatted(style)) this month"
     }
 }
@@ -343,11 +347,32 @@ package struct AccountGauge: Hashable, Sendable {
     /// What the menu bar shows: the percent as `shown`, or the time until
     /// the reset once the limit is used up, such as "1h 12m".
     package func menuBarText(at date: Date, shown: PercentShown) -> String {
-        backAt(date).map { TimeText.countdown($0, now: date) } ?? shown.text(percent)
+        let amount = backAt(date).map { TimeText.countdown($0, now: date) } ?? shown.text(percent)
+        guard let model = window.model, !model.isEmpty else { return amount }
+        let label = model.count > 8 ? "\(model.prefix(7))…" : model
+        return "\(label) \(amount)"
     }
 }
 
 extension Array where Element == AccountUsage {
+    /// Carry forward only a pending deadline for the same account and limit.
+    /// The new reading supplies all percentages and all forecast inputs.
+    package func keepingPendingResets(from previous: [AccountUsage]) -> [AccountUsage] {
+        map { account in
+            guard let before = previous.first(where: { $0.id == account.id }) else { return account }
+            var current = account
+            for index in current.windows.indices {
+                let window = current.windows[index]
+                guard window.resetsAt == nil, window.usedPercent > 0,
+                    let old = before.windows.first(where: { $0.id == window.id && $0.kind == window.kind && $0.model == window.model }),
+                    let deadline = old.scheduledReset, deadline > current.checkedAt
+                else { continue }
+                current.windows[index].scheduledReset = deadline
+            }
+            return current
+        }
+    }
+
     /// Each account's fullest window, of two used up the one that resets
     /// later, which holds the account back longer: the `pinned` account
     /// first, then the fullest, so the menu bar shows the account closest to
@@ -355,7 +380,7 @@ extension Array where Element == AccountUsage {
     package func gauges(at date: Date, pinned: AccountUsage.ID? = nil) -> [AccountGauge] {
         let rank = { (gauge: AccountGauge) in (gauge.percent, gauge.backAt(date) ?? .distantPast) }
         return compactMap { account in
-            account.windows
+            account.gaugeWindows
                 .map { AccountGauge(account: account, window: $0, percent: $0.percent(at: date)) }
                 .max { rank($0) < rank($1) }
         }
@@ -363,12 +388,42 @@ extension Array where Element == AccountUsage {
     }
 
     /// The account to use while `account` is used up: of the others with
-    /// 1% or more of every limit left, one of the same tool first, then the
+    /// 1% or more of the plan left, one of the same tool first, then the
     /// one with the most left.
     package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
         gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent <= 99.5 }
+            .filter { $0.account.id != account.id && $0.percent <= 99 && $0.account.freshnessNote(at: date, stale: false) == nil }
             .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
+    }
+
+    /// Aliases are local. Keep addresses out of alerts even with privacy mode off.
+    package func labeled(aliases: [String: String]) -> [AccountUsage] {
+        let named = map { account in
+            guard let alias = aliases[account.id].flatMap(AccountUsage.alias) else { return account }
+            return account.labeled(alias, replacingName: true)
+        }
+        let groups = Dictionary(grouping: named, by: \.folderName)
+        // Reserve literal labels first, including aliases like "Account 1".
+        var taken = Set(groups.keys)
+        var numbered: [String: String] = [:]
+        for key in groups.keys.sorted() {
+            guard let group = groups[key], group.count > 1 || group.first?.needsNeutralLabel == true else { continue }
+            var number = 0
+            for account in group.sorted(by: { $0.id < $1.id }) {
+                let tool = account.provider.displayName
+                let base = key == tool ? "Account" : String(key.split(separator: " · ").last ?? "")
+                var label: String
+                repeat {
+                    number += 1
+                    label = "\(base) \(number)"
+                } while !taken.insert("\(tool) · \(label)").inserted
+                numbered[account.id] = label
+            }
+        }
+        return named.map { account in
+            guard let label = numbered[account.id] else { return account }
+            return account.labeled(label, replacingName: !account.name.contains("@"))
+        }
     }
 
     /// Two letters that tell each account beside its percent in the menu
@@ -377,11 +432,20 @@ extension Array where Element == AccountUsage {
     /// and last letters, "W1" and "W2", else the start of each tool's name.
     package var tags: [String] {
         let names = map { $0.folderName.split(separator: " · ").last.map(String.init) ?? $0.folderName }
-        let choices = [
-            names.map { String($0.prefix(2)).capitalized }, names.map { "\($0.prefix(1))\($0.suffix(1))".capitalized },
-            map { String($0.provider.displayName.prefix(2)) },
-        ]
-        return choices.first { Set($0).count == count } ?? choices[0]
+        var tags = names.map { String($0.prefix(2)).capitalized }
+        for alternate in [names.map { "\($0.prefix(1))\($0.suffix(1))".capitalized }, map { String($0.provider.displayName.prefix(2)) }] {
+            let counts = Dictionary(grouping: tags, by: { $0 })
+            for i in indices where (counts[tags[i]]?.count ?? 0) > 1 { tags[i] = alternate[i] }
+        }
+        var taken = Set<String>()
+        for i in indices.sorted(by: { self[$0].id < self[$1].id }) {
+            var number = 1
+            while !taken.insert(tags[i]).inserted {
+                tags[i] = "\(self[i].provider.displayName.prefix(1))\(number)"
+                number += 1
+            }
+        }
+        return tags
     }
 
     /// The soonest reset after `date` of a window with use, when the
@@ -402,7 +466,10 @@ package enum PercentShown: String, CaseIterable, Sendable {
 
     /// `usedPercent` as shown, rounded: "38%".
     package func text(_ usedPercent: Double) -> String {
-        "\(Int(value(usedPercent).rounded()))%"
+        let amount = value(usedPercent)
+        if amount > 99 && amount < 100 { return ">99%" }
+        if amount > 0 && amount < 1 { return "<1%" }
+        return "\(Int(amount.rounded()))%"
     }
 
     /// `usedPercent` as shown, from 0 to 1.

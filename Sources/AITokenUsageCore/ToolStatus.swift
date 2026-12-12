@@ -9,6 +9,9 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
         case notInstalled
         /// Installed, with no signed-in account.
         case signedOut
+        /// Discovered during a strict retry of another tool.
+        case pending
+        case noPlan
         /// Signed-in config folders or its desktop app, but no CLI on the search path.
         case missingCLI
         /// A CLI too old to report usage without running a model.
@@ -34,49 +37,41 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
     }
 }
 
-/// An AI tool found on this Mac whose limits only its login can read, so
-/// the app never shows them.
-package enum OtherTool: String, CaseIterable, Sendable {
-    case cursor = "cursor-agent"
-    case gemini
-    case opencode
-
-    package var displayName: String {
-        switch self {
-        case .cursor: "Cursor"
-        case .gemini: "Gemini CLI"
-        case .opencode: "OpenCode"
-        }
-    }
-
-    /// The tools whose CLI is on the search path.
-    static func installed(in context: ProbeContext) -> [OtherTool] {
-        allCases.filter { context.executable($0.rawValue) != nil }
-    }
-}
-
 extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
         _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, allHidden: Bool,
         isInstalled: Bool, hasApp: Bool
     ) -> ToolStatus {
-        let errors = folders.compactMap { folder -> (any Error)? in
-            if case .failure(let error) = results[folder.url] { return error }
-            return nil
+        let errors = folders.enumerated().compactMap { index, folder -> (name: String, error: any Error)? in
+            guard case .failure(let error) = results[folder.url] else { return nil }
+            return (folder.summaryName(index: index + 1), error)
         }
         let state: State
         if allHidden {
             state = .hidden
         } else if folders.isEmpty {
             state = isInstalled ? .signedOut : .notInstalled
-        } else if errors.contains(where: { ($0 as? ProbeError) == .cliNotFound }) {
+        } else if errors.contains(where: { ($0.error as? ProbeError) == .cliNotFound }) {
             state = !provider.hasConfigFolders && !hasApp ? .notInstalled : .missingCLI
-        } else if let version = errors.lazy.compactMap({ if case ProbeError.tooOld(let version) = $0 { version } else { nil } }).first {
+        } else if let version = errors.lazy.compactMap({ if case ProbeError.tooOld(let version) = $0.error { version } else { nil } }).first {
             state = .tooOld(version: version)
         } else {
-            let problem = errors.first { ($0 as? ProbeError) != .notSignedIn }.map(Self.describe)
-            state = accounts > 0 ? .ready(accounts: accounts, problem: problem) : problem.map(State.failing) ?? .signedOut
+            let problem = errors.first { error in
+                switch error.error {
+                case ProbeError.notSignedIn, ProbeError.noPlan: false
+                default: true
+                }
+            }
+            if accounts > 0 {
+                state = .ready(accounts: accounts, problem: problem.map { "\($0.name): \(Self.describe($0.error))" })
+            } else if folders.contains(where: { results[$0.url] == nil }) {
+                state = .pending
+            } else if let problem {
+                state = .failing(Self.describe(problem.error))
+            } else {
+                state = errors.contains { ($0.error as? ProbeError) == .noPlan } ? .noPlan : .signedOut
+            }
         }
         return ToolStatus(provider: provider, state: state)
     }
@@ -125,10 +120,12 @@ extension ToolStatus {
         case .off: "Off: its limits are not read."
         case .notInstalled: "Not installed."
         case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal."
+        case .pending: "Waiting for the next refresh."
+        case .noPlan: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
         case .missingCLI: "Found on this Mac, but not its `\(provider.executableName)` command."
         case .tooOld(let version): "Version \(version) is too old to report its usage."
         case .ready(let accounts, let problem):
-            (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Another couldn't be read: \($0)." } ?? "")
+            (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Couldn't read \($0)." } ?? "")
         case .failing(let reason): "Couldn't read its limits: \(reason)."
         case .hidden: "Every account is hidden."
         }
@@ -138,8 +135,8 @@ extension ToolStatus {
         switch state {
         case .notInstalled, .missingCLI, .tooOld: .open(provider.installPage)
         case .signedOut: .copy(provider.signInCommand)
-        case .failing, .ready(_, .some): .retry
-        case .off, .ready(_, .none), .hidden: nil
+        case .pending, .failing, .ready(_, .some): .retry
+        case .off, .noPlan, .ready(_, .none), .hidden: nil
         }
     }
 
@@ -147,8 +144,8 @@ extension ToolStatus {
     /// worth a line where the limits show.
     package var needsAttention: Bool {
         switch state {
-        case .signedOut, .missingCLI, .tooOld, .failing: true
-        case .off, .notInstalled, .ready, .hidden: false
+        case .signedOut, .missingCLI, .tooOld, .failing, .ready(_, .some): true
+        case .off, .notInstalled, .pending, .noPlan, .ready(_, .none), .hidden: false
         }
     }
 }

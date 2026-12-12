@@ -6,7 +6,7 @@ How changes reach users. Three things ship, each on its own:
 | --- | --- | --- |
 | The app | You run `make release VERSION=<version>` | GitHub Actions builds, signs, notarizes and publishes |
 | The Homebrew cask | The same workflow | It points `jcoulaud/homebrew-tap` at the new version |
-| The website | A merge to `main` that changes `website/` or `CHANGELOG.md` | Cloudflare builds and deploys it |
+| The website | A merge to `main` that changes `website/`, `CHANGELOG.md` or `Resources/Logos/` | Cloudflare builds and deploys it |
 
 Merging app code releases nothing. Users get new app code only from a release.
 
@@ -40,17 +40,35 @@ next line by two spaces.
 - The popover no longer jumps when an account finishes refreshing.
 ```
 
-`make release` refuses to start while Unreleased is empty, and moves its
-lines under the new version. Fix a typo in an older section any time: the
-website picks it up on the next deploy, but GitHub and the app keep the text
-they shipped with.
+`make release` requires at least one bullet under Unreleased. It moves the
+bullets under a pending version. GitHub and Sparkle use those notes when
+the release ships. The website lists only versions with publication dates.
+If you fix a typo later, only the website picks it up.
 
 ## Every pull request
 
-CI (`.github/workflows/ci.yml`) runs `make lint`, `swift build` and `swift test`
-on macOS for every pull request and every push to `main`. Merge only when it
-passes. For `website/` changes, Cloudflare also builds a preview and links it
-on the pull request.
+CI (`.github/workflows/ci.yml`) checks every pull request and push to `main`,
+including changes to the changelog and shared logos. On macOS it runs
+`make lint`, `swift build`, `swift test`, `scripts/test-release.sh` and
+`scripts/check-examples.sh`. The release fixtures use a local stub for GitHub
+and require `jq`. The examples check uses the Swift core and sample data only.
+
+The website job uses Node 24 and Bun 1.4.5. From `website/`, run the same checks locally.
+
+```sh
+bun install --frozen-lockfile
+bun run check
+bun run build
+bun test
+```
+
+If your local Bun version differs, use
+`npm exec --yes --package=bun@1.4.5 -- sh -c 'bun install --frozen-lockfile && bun run check && bun run build && bun test'`.
+
+Use `website/src/limits.json` and `website/src/notifications.json` for the
+website and README examples. Run `scripts/check-examples.sh` from the repository
+root after changing them. It checks the Monday 9:41 PM popover, the forecast
+times and warning colors, and all three alerts against the app's rules.
 
 ## Release the app
 
@@ -66,7 +84,7 @@ the current one, and CHANGELOG.md has lines under Unreleased. Then it:
 
 1. raises `CFBundleShortVersionString` to the version and `CFBundleVersion`
    (the build number Sparkle compares) by one in `Resources/Info.plist`,
-2. moves the Unreleased lines under `## 0.1.3 - <date>`,
+2. moves the Unreleased lines under `## 0.1.3 - Pending`,
 3. opens the pull request "Release 0.1.3", waits for CI, and merges it,
 4. tags the merge commit `v0.1.3` and pushes the tag.
 
@@ -82,11 +100,26 @@ Release. About 15 minutes later it has:
   section as its notes (also shown in the app's update prompt),
 - updated the Homebrew cask to the new version and checksum.
 
-The release PR also updates CHANGELOG.md, so the website's changelog page
-redeploys with the new version.
+### Confirm publication
 
-Then check the release page, and Settings › About › Check for Updates in the
-installed app.
+After GitHub publishes the release, start a follow-up branch from current
+`main`. Run this command with the version you released.
+
+```sh
+scripts/confirm-release.sh 0.1.3
+```
+
+The script checks that the public release has an uploaded `AITokenUsage.dmg`.
+It replaces `Pending` with the UTC publication date from GitHub. Review the
+one-line change to `CHANGELOG.md` and merge it through a pull request.
+Cloudflare then rebuilds the changelog. Until that merge, the page still
+lists the previous version first. The download link updates as soon as GitHub
+publishes the DMG. Each version has its own confirmation. An unpublished
+version can stay pending while you prepare its replacement. If you skip that
+version, move any changes that will ship into the new release notes.
+
+Check the release page, the website changelog and Settings › About › Check
+for Updates in the installed app.
 
 The workflow refuses to publish a version that is already released, or a
 `CFBundleVersion` that is not above the last release's, so a mistake fails
@@ -123,12 +156,14 @@ this build.
 
 ### If a release fails
 
+Leave the heading pending until the DMG is available.
 The GitHub release is created only after the build, notarization and appcast
 all succeed, so a failure before it publishes nothing: fix the cause and run
 the workflow again: Re-run jobs on the failed run. If the fix needs a commit,
 merge it, then move the tag to the new `main`:
 `git tag -f v0.1.3 && git push -f origin v0.1.3`. If the release was created but the cask step failed, run
-`scripts/bump-cask.sh <version>` from any checkout; it is safe to run twice.
+`scripts/bump-cask.sh <version>` from any checkout. It is safe to run twice.
+Confirm publication even if the cask update failed.
 
 A release cannot be replaced: Sparkle and Homebrew have seen its version. To
 fix a bad release, ship a new version.
@@ -194,7 +229,8 @@ SIGN_IDENTITY="Developer ID Application: Julien Coulaud (46DR2RY722)" PUBLISH=1 
 scripts/bump-cask.sh <version>
 ```
 
-Raise the version and update CHANGELOG.md first, as `make release` does.
+Raise the version and add the pending heading first, as `make release` does.
+After publication, follow [Confirm publication](#confirm-publication).
 Without `PUBLISH=1`, `scripts/release.sh` builds everything and prints the
 `gh release create` command instead of running it.
 
@@ -203,18 +239,23 @@ Without `PUBLISH=1`, `scripts/release.sh` builds everything and prints the
 `website/` is served by the Cloudflare Worker `aitokenusage-website`
 (`website/wrangler.jsonc`) at aitokenusage.app and www.aitokenusage.app.
 
-- **Automatic.** Cloudflare's Git integration builds every push to `main` that
-  changes `website/` or `CHANGELOG.md`: `bun run build`, then `bunx wrangler deploy`. Pull
-  requests get a preview URL. Build logs are in the Cloudflare dashboard ›
-  Workers & Pages › aitokenusage-website › Deployments.
-- **By hand**, if needed: `cd website && bun run deploy`, logged in with
-  `bunx wrangler login`.
-- **Roll back**: Cloudflare dashboard › aitokenusage-website › Deployments,
-  then roll back to an earlier version.
+Cloudflare builds production from `main` and previews from pull requests.
+In Workers & Pages › aitokenusage-website › Settings › Build, configure both
+triggers with these settings.
 
-The Git integration settings, if they ever need redoing: Workers & Pages ›
-aitokenusage-website › Settings › Build › Connect, repository
-`jcoulaud/aitokenusage`, branch `main`, root directory `website`, build command
-`bun run build`, deploy command `bunx wrangler deploy`, non-production branch
-deploy command `bunx wrangler versions upload`, build watch paths `website/*`
-and `CHANGELOG.md` (for both triggers).
+| Setting | Value |
+| --- | --- |
+| Repository | `jcoulaud/aitokenusage` |
+| Root directory | `website` |
+| Build variables | `BUN_VERSION=1.4.5`, `NODE_VERSION=24` |
+| Build command | `bun install --frozen-lockfile && bun run check && bun run build && bun test` |
+| Production deploy command | `bunx wrangler deploy` |
+| Preview deploy command | `bunx wrangler versions upload` |
+| Watch paths | `website/*`, `CHANGELOG.md`, `Resources/Logos/*` |
+
+Keep the Bun version in sync with `website/package.json` and CI. The site
+reads the changelog and logos from the checkout at build time.
+
+For a manual deploy, run the website checks above, then `bunx wrangler deploy`
+from `website/` with a signed-in Wrangler account. To inspect logs or roll
+back, open Workers & Pages › aitokenusage-website › Deployments.
