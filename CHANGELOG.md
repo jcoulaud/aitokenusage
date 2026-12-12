@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.4.0 - Pending
+
 - Forecasts use only your current reading and the time since the limit
   started. The app keeps no usage history.
 - The menu bar shows your plan limit even if one model is already full.
