@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.5.0 - Pending
+## 0.5.0 - 2026-12-12
 
 - The popover shows one bar per tool, with the average across accounts
   and the number of free resets. Click a tool to see each account’s limits.
