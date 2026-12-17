@@ -21,6 +21,8 @@ struct AccountSection: View {
     let isPinned: Bool
     let percentShown: PercentShown
     let resetTimes: ResetTimes
+    let showsPaceNotes: Bool
+    let showsUsedUpNotes: Bool
     let nearLimitPercent: Double
     let labelWidth: CGFloat
     /// The account with room to use instead, while this one is used up.
@@ -162,7 +164,7 @@ struct AccountSection: View {
     private func limit(_ window: UsageWindow, label: String) -> some View {
         LimitRow(
             window: window, label: label, pace: window.pace(at: now, measuredAt: account.checkedAt), color: color(of: window), percentShown: percentShown,
-            resetTimes: resetTimes, labelWidth: labelWidth, now: now)
+            resetTimes: resetTimes, showsPaceNotes: showsPaceNotes, showsUsedUpNotes: showsUsedUpNotes, labelWidth: labelWidth, now: now)
     }
 }
 
@@ -175,6 +177,8 @@ struct LimitRow: View {
     let color: Color?
     let percentShown: PercentShown
     let resetTimes: ResetTimes
+    let showsPaceNotes: Bool
+    let showsUsedUpNotes: Bool
     let labelWidth: CGFloat
     let now: Date
 
@@ -188,6 +192,10 @@ struct LimitRow: View {
     var body: some View {
         let percent = window.percent(at: now)
         let isUnused = percent == 0
+        let note = note(percent)
+        let showsNote = percent >= 100 ? showsUsedUpNotes : showsPaceNotes
+        // A hidden note stays a hover away, as it explains the color.
+        let help = [help(percent), note].compactMap(\.self).joined(separator: " ")
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Self.spacing) {
                 Text(label)
@@ -203,12 +211,12 @@ struct LimitRow: View {
                     // The longest reset text sizes the column, so every row lines up.
                     ForEach(TimeText.resetSamples, id: \.self) { Text($0).hidden() }
                     // The note under a used-up limit already tells its reset.
-                    Text(window.resetsAt.map { $0 > now && percent < 100 ? resetTimes.text($0, now: now) : "" } ?? "")
+                    Text(window.resetsAt.map { $0 > now && (percent < 100 || !showsUsedUpNotes) ? resetTimes.text($0, now: now) : "" } ?? "")
                         .foregroundStyle(Theme.tertiaryInk)
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let note = note(percent) {
+            if showsNote, let note {
                 Text(note)
                     .font(.system(size: 11))
                     .foregroundStyle(color ?? Theme.warn)
@@ -218,9 +226,9 @@ struct LimitRow: View {
         .font(.system(size: Self.fontSize).monospacedDigit())
         .lineLimit(1)
         .padding(.top, 5)
-        .help(help(percent))
+        .help(help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([help(percent), note(percent)].compactMap(\.self).joined(separator: " "))
+        .accessibilityLabel(help)
     }
 
     /// Under a used-up limit, when it comes back; under one running out

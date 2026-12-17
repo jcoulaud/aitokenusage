@@ -73,6 +73,10 @@ final class Preferences {
     var resetTimes: ResetTimes { didSet { defaults.set(resetTimes.rawValue, forKey: Key.resetTimes) } }
     /// Shows each account as one line, with its limits a click away.
     var compactPopover: Bool { didSet { defaults.set(compactPopover, forKey: Key.compactPopover) } }
+    /// Shows, under a limit that runs out before its reset at the pace so far, when.
+    var showsPaceNotes: Bool { didSet { defaults.set(showsPaceNotes, forKey: Key.showsPaceNotes) } }
+    /// Shows, under a used-up limit, when it comes back.
+    var showsUsedUpNotes: Bool { didSet { defaults.set(showsUsedUpNotes, forKey: Key.showsUsedUpNotes) } }
     /// Shows config folder names instead of emails, as on a shared screen.
     var hidesEmails: Bool { didSet { defaults.set(hidesEmails, forKey: Key.hidesEmails) } }
     var nearLimitAlerts: Bool { didSet { defaults.set(nearLimitAlerts, forKey: Key.nearLimitAlerts) } }
@@ -111,6 +115,8 @@ final class Preferences {
         defaults.register(defaults: [
             Key.menuBarStyle: MenuBarStyle.fullest.rawValue,
             Key.outageBadge: true,
+            Key.showsPaceNotes: true,
+            Key.showsUsedUpNotes: true,
             Key.nearLimitAlerts: true,
             Key.nearLimitPercent: 80,
             Key.resetAlerts: true,
@@ -129,6 +135,8 @@ final class Preferences {
         tintsMenuBar = defaults.bool(forKey: Key.tintsMenuBar)
         resetTimes = defaults.string(forKey: Key.resetTimes).flatMap(ResetTimes.init) ?? .clock
         compactPopover = defaults.bool(forKey: Key.compactPopover)
+        showsPaceNotes = defaults.bool(forKey: Key.showsPaceNotes)
+        showsUsedUpNotes = defaults.bool(forKey: Key.showsUsedUpNotes)
         hidesEmails = defaults.bool(forKey: Key.hidesEmails)
         nearLimitAlerts = defaults.bool(forKey: Key.nearLimitAlerts)
         nearLimitPercent = defaults.integer(forKey: Key.nearLimitPercent)
@@ -182,6 +190,8 @@ final class Preferences {
         static let addedFolderPaths = "addedFolderPaths"
         static let resetTimes = "resetTimes"
         static let compactPopover = "compactPopover"
+        static let showsPaceNotes = "showsPaceNotes"
+        static let showsUsedUpNotes = "showsUsedUpNotes"
         static let hidesEmails = "hidesEmails"
         static let alertScope = "alertScope"
         static let extraUsageAlerts = "extraUsageAlerts"
