@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.6.0 - Pending
+
 - A closed tool shows when its limit resets, in place of the free reset
   count. Free resets still show with the account.
 - A tool with one account opens straight to its limits, even with one
