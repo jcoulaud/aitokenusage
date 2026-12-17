@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.6.0 - Pending
+## 0.6.0 - 2026-12-17
 
 - A closed tool shows when its limit resets, in place of the free reset
   count. Free resets still show with the account.
