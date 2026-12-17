@@ -80,13 +80,34 @@ import Testing
         #expect(unknown.backAt == nil)
     }
 
-    @Test func countsUnexpiredFreeResetsOnlyFromFreshAccounts() throws {
-        let grants = FreeResets([.init(count: 2, endsAt: nil), .init(count: 1, endsAt: now.addingTimeInterval(30))], at: now)
-        let accounts = ["work", "studio", "other"].map { account($0, [session(50)], resets: grants) }
-        let stale = [accounts[0].id: "Timeout"]
-        #expect(accounts.byProvider(at: now, stale: stale).first?.resetText == "6 confirmed free resets")
-        #expect(accounts.byProvider(at: now, stale: [:]).first?.resetText == "9 free resets")
-        #expect(accounts.byProvider(at: now.addingTimeInterval(30), stale: stale).first?.resetText == "4 confirmed free resets")
+    @Test func tellsTheResetOfTheLimitShownOrWhenTheToolIsBack() throws {
+        let week = UsageWindow(id: "week", kind: .weekly, usedPercent: 48, resetsAt: now.addingTimeInterval(3 * 86_400 + 4 * 3600))
+        let one = try #require([account("work", [session(10), week])].byProvider(at: now, stale: [:]).first)
+        #expect(one.status == "Week")
+        #expect(one.resetText(at: now, countdown: true) == "Resets in 3d 4h")
+        #expect(one.resetText(at: now, countdown: false) == "Resets \(TimeText.reset(now.addingTimeInterval(3 * 86_400 + 4 * 3600), now: now))")
+        let two = try #require([account("work", [session(100, reset: 1200)]), account("home", [session(0), week])].byProvider(at: now, stale: [:]).first)
+        #expect(two.status == "1 of 2 available")
+        #expect(two.resetText(at: now, countdown: true) == "Next reset in 20m")
+        let full = try #require([account("work", [session(100, reset: 1200)])].byProvider(at: now, stale: [:]).first)
+        #expect(full.status == "Limit reached")
+        #expect(full.resetText(at: now, countdown: true) == "Back in 20m")
+        #expect(full.resetText(at: now, countdown: false) == "Back at \(TimeText.reset(now.addingTimeInterval(1200), now: now))")
+        let unused = try #require([account("work", [session(0, reset: nil)])].byProvider(at: now, stale: [:]).first)
+        #expect(unused.resetText(at: now, countdown: true) == nil)
+    }
+
+    @Test func warnsLikeTheLimitRows() throws {
+        // Half the session gone with 90% used runs out before the reset.
+        let fast = account("fast", [session(90, reset: 2.5 * 3600)])
+        let calm = account("calm", [session(10)])
+        let full = account("full", [session(100)])
+        let level = { (accounts: [AccountUsage]) in accounts.byProvider(at: self.now, stale: [:]).first?.level(at: self.now, nearLimit: 95) }
+        #expect(level([calm]) == .normal)
+        #expect(level([calm, fast]) == .warn)
+        #expect(level([calm, full]) == .warn)
+        #expect(level([full]) == .critical)
+        #expect(level([account("model", [session(10), session(100, model: "Preview")])]) == .normal)
     }
 
     @Test func waitsForAllBlockingWindowsBeforeShowingAnAccountAsBack() throws {

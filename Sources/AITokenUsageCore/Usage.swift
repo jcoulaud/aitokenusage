@@ -388,15 +388,6 @@ extension Array where Element == AccountUsage {
         .sorted { ($0.account.id == pinned ? 1 : 0, $0.percent) > ($1.account.id == pinned ? 1 : 0, $1.percent) }
     }
 
-    /// The account to use while `account` is used up: of the others with
-    /// 1% or more of the plan left, one of the same tool first, then the
-    /// one with the most left.
-    package func withMostRoom(besides account: AccountUsage, at date: Date) -> AccountGauge? {
-        gauges(at: date)
-            .filter { $0.account.id != account.id && $0.percent <= 99 && !$0.account.gaugeWindows.contains(where: { $0.hasEstimatedReset(at: date) }) }
-            .min { ($0.account.provider == account.provider ? 0 : 1, $0.percent) < ($1.account.provider == account.provider ? 0 : 1, $1.percent) }
-    }
-
     /// Aliases are local. Keep addresses out of alerts even with privacy mode off.
     package func labeled(aliases: [String: String]) -> [AccountUsage] {
         let named = map { account in

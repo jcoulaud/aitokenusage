@@ -8,6 +8,15 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- A closed tool shows when its limit resets, in place of the free reset
+  count. Free resets still show with the account.
+- A tool with one account opens straight to its limits, even with one
+  line per account turned on.
+- A tool’s bar turns amber when one of its limits does.
+- A used-up account no longer points to another account or tool, in the
+  popover or in its notification.
+- The popover’s arrow has the same color as the popover.
+
 ## 0.5.1 - 2026-12-17
 
 - Hide the “At this pace, runs out …” line or the “Used up until …” line

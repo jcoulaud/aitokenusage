@@ -24,13 +24,14 @@ from its own config folder shows too, such as `~/.claude-work` or
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
   while it is on. Each account's menu pins it, copies its limits, opens its
-  config folder or hides it. While an account is used up, it names the
-  account with the most room. Settings can show one line per account, with
-  its limits a click away. Right-click the item for Refresh, Settings,
+  config folder or hides it. Settings can show one line per account, with
+  its limits a click away, for a tool with several accounts. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.
 - **One bar per tool.** Click a card to see its accounts. The bar averages
   the fullest limit of each account, giving each account equal weight.
-  The card counts available accounts and unexpired free resets. An ≈ marks
+  The card names the limit of a single account or counts the available
+  accounts, and tells the next reset. It turns amber when a plan limit of
+  an account does. An ≈ marks
   an average that excludes a stale reading or includes an estimated reset
   on a contributing limit. If all readings are stale, it shows “Unknown”.
   When a tool reports only model limits, the card names the fullest one.

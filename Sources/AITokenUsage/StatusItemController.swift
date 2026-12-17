@@ -10,6 +10,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let updates: SPUStandardUpdaterController
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
+    /// The popover's color behind its whole frame, so the arrow matches the panel.
+    private let backdrop = NSBox()
     private let menu = NSMenu()
     private var settingsWindow: NSWindow?
     private let settingsRoute = SettingsRoute()
@@ -41,6 +43,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         popover.behavior = .transient
+        backdrop.boxType = .custom
+        backdrop.borderWidth = 0
+        backdrop.fillColor = NSColor(Theme.background)
+        backdrop.autoresizingMask = [.width, .height]
 
         menu.delegate = self
         let refreshItem = NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r")
@@ -200,7 +206,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         popoverDisplay = button.window?.screen?.displayNumber
         model.refreshIfOld()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        let window = popover.contentViewController?.view.window
+        if let frame = window?.contentView?.superview, backdrop.superview !== frame {
+            backdrop.frame = frame.bounds
+            frame.addSubview(backdrop, positioned: .below, relativeTo: nil)
+        }
+        window?.makeKey()
     }
 
     /// Brings Sparkle's window for the update a scheduled check found to the front.

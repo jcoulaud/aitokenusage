@@ -22,7 +22,7 @@ import Testing
     private func due(
         _ account: AccountUsage, previous: [AccountUsage] = [], choices: AlertSettings? = nil, after: TimeInterval = 0, sent: inout [String: Date]
     ) -> [UsageAlert] {
-        UsageAlert.due(previous: previous, fresh: [account], others: [], at: now.addingTimeInterval(after), settings: choices ?? settings, sent: &sent)
+        UsageAlert.due(previous: previous, fresh: [account], at: now.addingTimeInterval(after), settings: choices ?? settings, sent: &sent)
     }
 
     @Test func matchesTheCurrentLimitBeforeAnnouncingAReset() {
@@ -235,12 +235,5 @@ import Testing
         choices.unused = false
         choices.freeResets = true
         #expect(due(account, choices: choices, sent: &sent).map(\.title) == ["Work: a free reset expires soon"])
-    }
-
-    @Test func namesTheOtherToolEvenWithAnAlias() {
-        let alert = UsageAlert.nearLimit(
-            for: [reading(100, nil)], at: now, percent: 80, others: [reading(15, nil, provider: .codex)].labeled(aliases: ["codex:a": "Home"]))
-        #expect(alert.first?.body.contains("Codex · Home has 85%") == true)
-        #expect(alert.first?.body.contains("@") == false)
     }
 }

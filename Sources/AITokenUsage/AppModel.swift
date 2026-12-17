@@ -256,8 +256,7 @@ final class AppModel {
             let current = accounts.filter { stale[$0.id] == nil }
             var sent = preferences.sentAlerts
             let due = UsageAlert.due(
-                previous: previous, fresh: current.filter { readNow.contains($0.id) },
-                others: current, at: .now, settings: preferences.alertSettings, sent: &sent)
+                previous: previous, fresh: current.filter { readNow.contains($0.id) }, at: .now, settings: preferences.alertSettings, sent: &sent)
             if sent != preferences.sentAlerts { preferences.sentAlerts = sent }
             guard let alert = due.first(where: { !attempted.contains($0.id) }) else { return }
             if !canPost {
