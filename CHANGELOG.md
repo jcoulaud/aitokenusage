@@ -8,6 +8,9 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Hide the “At this pace, runs out …” line or the “Used up until …” line
+  under a limit in Settings › General. Point at the limit to still see it.
+
 ## 0.5.0 - 2026-12-12
 
 - The popover shows one bar per tool, with the average across accounts

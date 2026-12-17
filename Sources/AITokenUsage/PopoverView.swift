@@ -97,7 +97,8 @@ struct PopoverView: View {
                         AccountSection(
                             account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
                             isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
-                            resetTimes: model.preferences.resetTimes, nearLimitPercent: nearLimit, labelWidth: labelWidth,
+                            resetTimes: model.preferences.resetTimes, showsPaceNotes: model.preferences.showsPaceNotes,
+                            showsUsedUpNotes: model.preferences.showsUsedUpNotes, nearLimitPercent: nearLimit, labelWidth: labelWidth,
                             room: room.map { gauge in
                                 let hide = model.preferences.hidesEmails
                                 let name =

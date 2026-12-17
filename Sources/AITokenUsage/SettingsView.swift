@@ -50,7 +50,7 @@ struct SettingsView: View {
 
     private static let sidebarWidth: CGFloat = 190
     /// Tall enough for General and Notifications to show without scrolling.
-    private static let size = CGSize(width: 680, height: 590)
+    private static let size = CGSize(width: 680, height: 650)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -158,6 +158,8 @@ private struct GeneralPane: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("One line per account, with its limits a click away", isOn: $preferences.compactPopover)
+                Toggle("Show when a limit runs out at this pace", isOn: $preferences.showsPaceNotes)
+                Toggle("Show when a used-up limit comes back", isOn: $preferences.showsUsedUpNotes)
                 Toggle("Hide email addresses", isOn: $preferences.hidesEmails)
             }
             Section {
