@@ -28,20 +28,16 @@ package struct UsageAlert: Hashable, Sendable {
     }
 
     /// Limits of `scope` used up to `percent` or more, and used up entirely.
-    /// A used-up limit names the one of `others` with the most room, the
-    /// account to use meanwhile. Titles name the config folder, never the
+    /// Titles name the config folder, never the
     /// email: notifications can show on a locked or shared screen.
     package static func nearLimit(
-        for accounts: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all, others: [AccountUsage] = []
+        for accounts: [AccountUsage], at now: Date, percent threshold: Double, scope: Scope = .all
     ) -> [UsageAlert] {
         alerts(for: accounts) { account, window in
             let percent = window.percent(at: now)
             guard scope.includes(window), percent >= threshold, percent > 0 else { return nil }
             let isFull = percent >= 100
-            var body = window.resetsAt.map { "It resets \(relative($0, to: now))" } ?? "The reset time is unknown"
-            if isFull, window.model == nil, let gauge = others.withMostRoom(besides: account, at: now) {
-                body += ". \(roomText(gauge, name: gauge.account.folderName))."
-            }
+            let body = window.resetsAt.map { "It resets \(relative($0, to: now))" } ?? "The reset time is unknown"
             return UsageAlert(
                 id: id(account, window, kind: isFull ? "full" : "near"),
                 title: isFull
@@ -49,12 +45,6 @@ package struct UsageAlert: Hashable, Sendable {
                     : "\(account.folderName): \(PercentShown.used.text(percent)) of the \(window.phrase) is used",
                 body: body, expiresAt: window.scheduledReset ?? .distantFuture, covers: isFull ? [id(account, window, kind: "near")] : [])
         }
-    }
-
-    /// "Claude Code · work has 65% of its week left": the room of an
-    /// account by its fullest limit, under `name`.
-    package static func roomText(_ gauge: AccountGauge, name: String) -> String {
-        "\(name) has \(PercentShown.left.text(gauge.percent)) of its \(gauge.window.phrase) left"
     }
 
     /// Extra usage, once per month and step: when the first of it is spent,

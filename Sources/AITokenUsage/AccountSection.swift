@@ -25,8 +25,6 @@ struct AccountSection: View {
     let showsUsedUpNotes: Bool
     let nearLimitPercent: Double
     let labelWidth: CGFloat
-    /// The account with room to use instead, while this one is used up.
-    let room: String?
     /// True when only the account's line shows, with its fullest limit.
     let isCollapsed: Bool
     /// Shows or hides the limits; nil unless each account shows as one line.
@@ -139,9 +137,6 @@ struct AccountSection: View {
             }
             if let extra = account.extraUsage {
                 Caption(text: extra.text()).padding(.top, 4)
-            }
-            if let room {
-                Caption(text: room).lineLimit(1).truncationMode(.middle).padding(.top, 4)
             }
             if let freshness {
                 Caption(text: freshness)

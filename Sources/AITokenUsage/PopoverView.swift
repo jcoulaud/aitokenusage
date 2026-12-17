@@ -29,7 +29,6 @@ struct PopoverView: View {
             }
             .padding(16)
             .frame(width: 372)
-            .background(Theme.background)
         }
     }
 
@@ -72,10 +71,10 @@ struct PopoverView: View {
         let visible = model.accounts
         let accounts = visible.filter { $0.needsCare(at: now, nearLimit: nearLimit) } + visible.filter { !$0.needsCare(at: now, nearLimit: nearLimit) }
         let labelWidth = Self.labelWidth(visible)
-        let isCompact = model.preferences.compactPopover
-        let fresh = visible.filter { model.stale[$0.id] == nil }
         ForEach(accounts.byProvider(at: now, stale: model.stale)) { group in
             let isOpen = expandedProviders.contains(group.provider)
+            // A tool with one account opens straight to its limits.
+            let isCompact = model.preferences.compactPopover && group.accounts.count > 1
             Tile(vertical: 2) {
                 Button {
                     expandedProviders.formSymmetricDifference([group.provider])
@@ -92,20 +91,11 @@ struct PopoverView: View {
                     ForEach(group.accounts) { account in
                         Theme.line.frame(height: 1)
                         let actions = actions(for: account)
-                        let full = account.windows.contains { $0.model == nil && $0.percent(at: now) >= 100 }
-                        let room = full ? fresh.withMostRoom(besides: account, at: now) : nil
                         AccountSection(
                             account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
                             isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
                             resetTimes: model.preferences.resetTimes, showsPaceNotes: model.preferences.showsPaceNotes,
                             showsUsedUpNotes: model.preferences.showsUsedUpNotes, nearLimitPercent: nearLimit, labelWidth: labelWidth,
-                            room: room.map { gauge in
-                                let hide = model.preferences.hidesEmails
-                                let name =
-                                    gauge.account.provider == account.provider
-                                    ? gauge.account.shownName(hidingEmail: hide) : gauge.account.nameWithTool(hidingEmail: hide)
-                                return UsageAlert.roomText(gauge, name: name)
-                            },
                             isCollapsed: isCompact && !expanded.contains(account.id),
                             toggle: isCompact ? { expanded.formSymmetricDifference([account.id]) } : nil, actions: actions, now: now
                         )
@@ -233,9 +223,12 @@ private struct ProviderHeader: View {
     let now: Date
 
     private var warningColor: Color? {
-        guard let percent = group.usedPercent else { return Theme.tertiaryInk }
-        if percent >= 100 { return Theme.critical }
-        return percent >= nearLimit ? Theme.warn : nil
+        guard group.usedPercent != nil else { return Theme.tertiaryInk }
+        switch group.level(at: now, nearLimit: nearLimit) {
+        case .critical: return Theme.critical
+        case .warn: return Theme.warn
+        case .normal: return nil
+        }
     }
 
     var body: some View {
@@ -262,11 +255,7 @@ private struct ProviderHeader: View {
             HStack(spacing: 6) {
                 Text(group.status)
                 Spacer(minLength: 0)
-                if let resets = group.resetText { Text(resets).fixedSize() }
-            }
-            if group.available == 0, let date = group.backAt {
-                let time = resetTimes.text(date, now: now)
-                Text(resetTimes == .clock ? "Back at \(time)" : "Back in \(time)")
+                if let resets = group.resetText(at: now, countdown: resetTimes == .countdown) { Text(resets).fixedSize() }
             }
         }
         .font(.system(size: 12).monospacedDigit())

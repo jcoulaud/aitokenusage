@@ -33,12 +33,12 @@ package struct AlertSettings: Equatable, Sendable {
 extension UsageAlert {
     /// Returns unsent alerts for successful readings and updates the remembered deadlines without claiming delivery.
     package static func due(
-        previous: [AccountUsage], fresh: [AccountUsage], others: [AccountUsage], at now: Date, settings: AlertSettings, sent: inout [String: Date]
+        previous: [AccountUsage], fresh: [AccountUsage], at now: Date, settings: AlertSettings, sent: inout [String: Date]
     ) -> [UsageAlert] {
         reconcile(fresh, previous: previous, at: now, threshold: settings.percent, sent: &sent)
         var alerts: [UsageAlert] = []
         if settings.nearLimit {
-            alerts += nearLimit(for: fresh, at: now, percent: settings.percent, scope: settings.scope, others: others)
+            alerts += nearLimit(for: fresh, at: now, percent: settings.percent, scope: settings.scope)
         }
         if settings.reset {
             alerts += reset(previous: previous, fresh: fresh, at: now, percent: settings.percent, scope: settings.scope, warnsNearLimit: settings.nearLimit)

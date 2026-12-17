@@ -224,24 +224,6 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(resets.map(\.title) == ["Claude Code · a: the week limit reset"])
     }
 
-    @Test func namesTheAccountWithRoomWhenALimitIsUsedUp() {
-        let full = account("a", [(.session, 100, 3600)])
-        let codex = AccountUsage(
-            provider: .codex, accountID: "c", name: "c", folderName: "Codex", plan: nil,
-            windows: [UsageWindow(id: "w", kind: .session, usedPercent: 5, resetsAt: nil)], checkedAt: now)
-        let others = [full, account("b", [(.session, 10, 3600), (.weekly, 35, 86400)]), account("d", [(.weekly, 90, 86400)]), codex]
-        // The same tool's account comes before one with more left, by its fullest limit.
-        let alert = UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: others).first
-        #expect(alert?.body.hasSuffix(". Claude Code · b has 65% of its week left.") == true)
-        #expect(others.withMostRoom(besides: others[1], at: now)?.account.id == "claude:d")
-        #expect([full, others[1], codex].withMostRoom(besides: others[1], at: now)?.account.id == "codex:c")
-        // An account with less than 1% left is no place to go.
-        #expect([full, account("e", [(.weekly, 99.8, 86400)])].withMostRoom(besides: full, at: now) == nil)
-        // No other account has room, and a limit only near its end names none.
-        #expect(UsageAlert.nearLimit(for: [full], at: now, percent: 80, others: [full]).first?.body.contains("left") == false)
-        #expect(UsageAlert.nearLimit(for: [others[2]], at: now, percent: 80, others: others).first?.body.contains("left") == false)
-    }
-
     @Test func warnsOnceAStepWhenExtraUsageIsSpent() {
         let extra = { (percent: Double) in
             AccountUsage(
@@ -465,12 +447,10 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         #expect(UsageAlert.reset(previous: [reading], fresh: [reading], at: slow, percent: 80).isEmpty)
         #expect(reading.freshnessNote(at: slow, stale: false)?.contains("estimated") == true)
         #expect(reading.summary(at: slow, shown: .left, hidingEmail: true).contains("estimated"))
-        #expect([reading].withMostRoom(besides: account("full", []), at: slow) == nil)
 
         // A refresh just before the grace period ends can still get the old window.
         let early = account("work", [(.session, 91, 3)], checkedAt: slow)
         #expect(early.freshnessNote(at: slow, stale: false)?.contains("estimated") == true)
-        #expect([early].withMostRoom(besides: account("full", []), at: slow) == nil)
         schedule.update(requested: [.claude], off: [.codex], accounts: [early], fresh: [early.id], failed: [], at: slow)
         #expect(schedule.earliest == now.addingTimeInterval(18))
         let later = now.addingTimeInterval(19)
@@ -523,13 +503,9 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
             AccountUsage(provider: .codex, accountID: "work", name: "work", folderName: "Codex · work", plan: nil, windows: windows, checkedAt: now)
         }
         let mixed = reading([model, plan])
-        let other = account("other", [(.weekly, 50, 3600)])
-        #expect(UsageAlert.nearLimit(for: [mixed], at: now, percent: 80, others: [other]).first?.body.contains("other") == false)
         let expired = UsageWindow(id: "old", kind: .weekly, model: "Fable", usedPercent: 90, resetsAt: now.addingTimeInterval(-30))
         let available = reading([expired, plan])
         #expect(available.freshnessNote(at: now, stale: false) != nil)
-        #expect([available].withMostRoom(besides: other, at: now)?.percent == 10)
-        #expect([reading([expired])].withMostRoom(besides: other, at: now) == nil)
         #expect(mixed.needsCare(at: now, nearLimit: 80))
         #expect(mixed.rings(at: now, shown: .used).outer == 0.1)
         #expect([mixed].gauges(at: now).first?.menuBarText(at: now, shown: .used) == "10%")
