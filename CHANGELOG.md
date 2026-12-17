@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.5.1 - Pending
+## 0.5.1 - 2026-12-17
 
 - Hide the “At this pace, runs out …” line or the “Used up until …” line
   under a limit in Settings › General. Point at the limit to still see it.
