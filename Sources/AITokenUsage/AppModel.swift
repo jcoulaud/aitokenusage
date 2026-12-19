@@ -20,6 +20,10 @@ final class AppModel {
     private(set) var lastAttempt: Date?
     private(set) var lastRefresh: Date?
     private(set) var isRefreshing = false
+    /// Providers currently waiting for an explicit browser sign-in.
+    private(set) var signingIn: Set<Provider> = []
+    /// Providers whose last browser sign-in failed, offering Terminal copy instead.
+    private(set) var signInFailed: Set<Provider> = []
     /// The version a scheduled check found, until the person installs or skips it.
     var availableUpdate: String?
     /// The chosen shortcut, when it could not be registered.
@@ -35,6 +39,9 @@ final class AppModel {
     @ObservationIgnored private var monitored: [Provider] = []
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var signInTasks: [Provider: Task<Void, Never>] = [:]
+    /// Providers whose sign-in finished while a refresh was already running, drained once it ends.
+    @ObservationIgnored private var pendingSignInRefreshes: Set<Provider> = []
     /// Scheduled reads wait while the Mac is offline or its displays sleep:
     /// a CLI cannot reach its server, or nobody looks at the limits.
     @ObservationIgnored private var isOffline = false
@@ -161,12 +168,46 @@ final class AppModel {
     func refreshIfOld() {
         let old = schedule.olderThan(Self.popoverRefreshAge, off: preferences.offTools, at: .now)
         let missing = Set(tools.filter { $0.state == .missingCLI }.map(\.provider)).subtracting(preferences.offTools)
-        let due = old.union(missing)
+        let due = old.union(missing).subtracting(signingIn)
         if !due.isEmpty { read(only: due) }
     }
 
     func retry(_ provider: Provider) {
         read(only: [provider], includeNew: false)
+    }
+
+    /// Starts an explicit browser sign-in for `tool`, refreshing immediately on success.
+    func startSignIn(_ tool: ToolStatus) {
+        let provider = tool.provider
+        guard !preferences.offTools.contains(provider), !signingIn.contains(provider), !tool.hasAmbiguousSignInFolders else { return }
+        signInFailed.remove(provider)
+        signingIn.insert(provider)
+        signInTasks[provider] = Task { [weak self] in
+            guard let self else { return }
+            let ok = await self.reader.signIn(
+                provider, folder: tool.signInFolder, executable: tool.executable, executables: self.preferences.customExecutableURLs)
+            guard !Task.isCancelled else { return }
+            self.signInTasks[provider] = nil
+            if ok {
+                self.signInFailed.remove(provider)
+                if self.isRefreshing {
+                    self.pendingSignInRefreshes.insert(provider)
+                } else {
+                    self.signingIn.remove(provider)
+                    self.read(only: [provider], includeNew: true)
+                }
+            } else {
+                self.signingIn.remove(provider)
+                self.signInFailed.insert(provider)
+            }
+        }
+    }
+
+    func cancelSignIn(_ provider: Provider) {
+        signInTasks[provider]?.cancel()
+        signInTasks[provider] = nil
+        pendingSignInRefreshes.remove(provider)
+        signingIn.remove(provider)
     }
 
     private func read(only providers: Set<Provider>?, includeNew: Bool = true) {
@@ -184,6 +225,10 @@ final class AppModel {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
+                for provider in self.preferences.offTools {
+                    self.cancelSignIn(provider)
+                    self.signInFailed.remove(provider)
+                }
                 self.reading?.cancel()
                 // Let an accepted notification finish recording before the next
                 // read decides whether to send it again.
@@ -212,6 +257,7 @@ final class AppModel {
         show(snapshot, previous: previous)
         // A tool still reading would show as signed out, so the tools wait for every answer.
         tools = snapshot.tools
+        for tool in tools where tool.state != .signedOut { signInFailed.remove(tool.provider) }
         let now = Date.now
         lastAttempt = now
         lastRefresh = readings.map(\.checkedAt).max()
@@ -225,7 +271,14 @@ final class AppModel {
         await sendAlerts(previous: previous.filter { !snapshot.signedOutIDs.contains($0.id) }, readNow: snapshot.readNow)
         guard !Task.isCancelled else { return }
         isRefreshing = false
-        scheduleNext()
+        let queued = pendingSignInRefreshes.subtracting(preferences.offTools)
+        pendingSignInRefreshes.removeAll()
+        if !queued.isEmpty {
+            signingIn.subtract(queued)
+            read(only: queued, includeNew: true)
+        } else {
+            scheduleNext()
+        }
     }
 
     private func show(_ snapshot: UsageSnapshot, previous: [AccountUsage]) {

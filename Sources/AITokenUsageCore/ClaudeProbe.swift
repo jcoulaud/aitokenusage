@@ -26,15 +26,58 @@ enum ClaudeProbe {
         #"{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}"#,
     ]
 
+    static let authStatusTimeout = Duration.seconds(10)
+
     static func read(_ folder: ConfigFolder, executable: ResolvedExecutable? = nil, in context: ProbeContext) async throws -> AccountUsage {
         guard let account = folder.claudeAccount(home: context.home) else { throw ProbeError.notSignedIn }
         let managedMCP = FileManager.default.fileExists(atPath: managedMCPConfig.path)
         let command = try context.command(
             for: folder, executable: executable, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
-        let usage = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Reply())
+        let usage: Usage
+        do {
+            usage = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Reply())
+        } catch ProbeError.noLimits {
+            throw await classifyMissingLimits(for: folder, executable: executable, in: context)
+        }
         // The CLI loads its login after the app read the account: a switch in between gives another account's limits.
         guard folder.claudeAccount(home: context.home)?.id == account.id else { throw ProbeError.accountChanged }
-        return try accountUsage(usage, account: account, folder: folder, checkedAt: .now)
+        do {
+            return try accountUsage(usage, account: account, folder: folder, checkedAt: .now)
+        } catch ProbeError.noLimits {
+            throw await classifyMissingLimits(for: folder, executable: executable, in: context)
+        }
+    }
+
+    /// Asks `claude auth status --json` when `get_usage` had no limits, to tell
+    /// a signed-out CLI or an API/third-party login from a missing-limits reply.
+    static func classifyMissingLimits(for folder: ConfigFolder, executable: ResolvedExecutable?, in context: ProbeContext) async -> ProbeError {
+        guard
+            var statusCommand = try? context.command(
+                for: folder, executable: executable, arguments: ["auth", "status", "--json"], extraEnvironment: environment, input: [])
+        else { return .noLimits }
+        statusCommand.closesInput = true
+        guard let output = try? await CLIProcess.output(of: statusCommand, timeout: authStatusTimeout) else { return .noLimits }
+        return classifyAuthStatus(output)
+    }
+
+    /// Classifies `claude auth status --json` output. Invalid JSON and unknown
+    /// identifiers stay `.noLimits` so future auth methods never falsely trigger `.noPlan`.
+    static func classifyAuthStatus(_ output: Data) -> ProbeError {
+        guard let status = try? JSONDecoder().decode(AuthStatus.self, from: output), let loggedIn = status.loggedIn else {
+            return .noLimits
+        }
+        guard loggedIn else { return .notSignedIn }
+        let thirdPartyProviders: Set<String> = ["bedrock", "vertex", "foundry"]
+        let apiKeyMethods: Set<String> = ["api_key", "apiKey", "api_key_helper", "apiKeyHelper", "console"]
+        if let provider = status.apiProvider?.lowercased(), thirdPartyProviders.contains(provider) { return .noPlan }
+        if let method = status.authMethod, apiKeyMethods.contains(method) { return .noPlan }
+        return .noLimits
+    }
+
+    struct AuthStatus: Decodable {
+        let loggedIn: Bool?
+        let authMethod: String?
+        let apiProvider: String?
     }
 
     /// The usage in the answer to the `usage` request.
@@ -43,7 +86,14 @@ enum ClaudeProbe {
             guard let message = try? JSONDecoder.snakeCase.decode(ControlResponse.self, from: line),
                 message.type == "control_response", message.response.requestId == "usage"
             else { return nil }
-            guard message.response.subtype == "success", let usage = message.response.response else { throw ProbeError.noLimits }
+            guard message.response.subtype == "success", let usage = message.response.response else {
+                let signIn =
+                    /\b(?:not (?:signed|logged) in|unauthenticated|authentication required|(?:sign|log) in (?:to continue|required)|please (?:sign|log) in)\b/
+                if let error = message.response.error?.lowercased(), error.contains(signIn) {
+                    throw ProbeError.notSignedIn
+                }
+                throw ProbeError.noLimits
+            }
             return usage
         }
     }
@@ -81,6 +131,7 @@ enum ClaudeProbe {
             let subtype: String
             let requestId: String
             let response: Usage?
+            let error: String?
         }
 
         let type: String

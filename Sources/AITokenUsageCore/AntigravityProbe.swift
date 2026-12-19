@@ -8,13 +8,24 @@ enum AntigravityProbe {
     /// The first version with `agy usage`. An older `agy` could take the
     /// request for a prompt, or start a sign-in, so it is never asked.
     static let minimumVersion = [1, 5, 22]
+    /// The first version with standalone `agy login`.
+    static let signInMinimumVersion = [1, 5, 28]
     static let versionTimeout = Duration.seconds(10)
     /// It starts a language server first, so it answers slower than the others.
     static let reportTimeout = Duration.seconds(60)
 
     /// The `agy` files whose version has the usage report, by path, until
     /// the file changes: an update replaces it.
-    private static let checkedBinaries = OSAllocatedUnfairLock<[String: FileSignature]>(initialState: [:])
+    private static let checkedBinaries = OSAllocatedUnfairLock<[String: (signature: FileSignature, version: [Int])]>(initialState: [:])
+
+    /// True when the cached version of `url` supports standalone `agy login`.
+    static func supportsBrowserSignIn(at url: URL) -> Bool {
+        let resolved = url.resolvingSymlinksInPath()
+        guard let signature = FileSignature(of: resolved), let entry = checkedBinaries.withLock({ $0[resolved.path] }),
+            entry.signature == signature
+        else { return false }
+        return !entry.version.lexicographicallyPrecedes(signInMinimumVersion)
+    }
 
     static func read(_ folder: ConfigFolder, executable: ResolvedExecutable? = nil, in context: ProbeContext) async throws -> AccountUsage {
         var command = try context.command(
@@ -29,9 +40,9 @@ enum AntigravityProbe {
         command.executable = command.executable.resolvingSymlinksInPath()
         let binary = command.executable.path
         let signature = FileSignature(of: command.executable)
-        if signature == nil || checkedBinaries.withLock({ $0[binary] }) != signature {
-            try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
-            checkedBinaries.withLock { $0[binary] = signature }
+        if signature == nil || checkedBinaries.withLock({ $0[binary]?.signature }) != signature {
+            let parsed = try checkVersion(String(decoding: try await CLIProcess.output(of: command, timeout: versionTimeout), as: UTF8.self))
+            if let signature { checkedBinaries.withLock { $0[binary] = (signature, parsed) } }
         }
         command.arguments = arguments
         let output = try await CLIProcess.output(of: command, timeout: reportTimeout)
@@ -39,11 +50,13 @@ enum AntigravityProbe {
     }
 
     /// Throws `ProbeError.tooOld` unless `text` names a version with the usage report.
-    static func checkVersion(_ text: String) throws {
+    @discardableResult
+    static func checkVersion(_ text: String) throws -> [Int] {
         let found = version(in: text)
         guard let found, !found.lexicographicallyPrecedes(minimumVersion) else {
             throw ProbeError.tooOld(found.map { $0.map(String.init).joined(separator: ".") } ?? "unknown")
         }
+        return found
     }
 
     /// The first `major.minor.patch` in `text`.

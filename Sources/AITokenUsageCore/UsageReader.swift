@@ -85,6 +85,20 @@ package actor UsageReader {
         return final
     }
 
+    /// Runs an explicit, user-initiated CLI browser sign-in for `provider`.
+    /// Uses `executable` when it is still eligible, else resolves freshly.
+    /// Returns true when the CLI exits cleanly (status 0).
+    package func signIn(
+        _ provider: Provider, folder: ConfigFolder? = nil, executable: ResolvedExecutable? = nil, executables: [Provider: URL] = [:],
+        timeout: Duration = .seconds(5 * 60)
+    ) async -> Bool {
+        let active = context.prepared(off: [], overrides: executables)
+        try? active.prepare()
+        guard let command = try? active.signInCommand(for: provider, folder: folder, executable: executable) else { return false }
+        let code = try? await CLIProcess.run(command, timeout: timeout)
+        return code == 0
+    }
+
     private static func snapshot(
         results: Results, fresh: Set<URL>, last: [URL: AccountUsage], folders: [ConfigFolder], readFolders: [ConfigFolder], off: Set<Provider>,
         usedExecutables: [Provider: ResolvedExecutable], withTools: Bool, context: ProbeContext
@@ -92,13 +106,15 @@ package actor UsageReader {
         let merged = merge(folders: readFolders, results: results, last: last, fresh: fresh) { $0.accountID(home: context.home) }
         let tools = Provider.allCases.filter { _ in withTools }.map { provider in
             let own = readFolders.filter { $0.provider == provider }
+            let executable = usedExecutables[provider] ?? context.executable(for: provider)
+            let browserSignIn = provider != .antigravity || executable.map { AntigravityProbe.supportsBrowserSignIn(at: $0.url) } ?? false
             return off.contains(provider)
                 ? ToolStatus(provider: provider, state: .off)
                 : ToolStatus.from(
                     provider, folders: own, results: results.filter { !merged.passing.contains($0.key) },
                     accounts: merged.accounts.count { $0.provider == provider },
                     allHidden: own.isEmpty && folders.contains { $0.provider == provider },
-                    executable: usedExecutables[provider] ?? context.executable(for: provider), hasApp: context.hasApp(provider))
+                    executable: executable, hasApp: context.hasApp(provider), supportsBrowserSignIn: browserSignIn)
         }
         return UsageSnapshot(
             accounts: merged.accounts, stale: merged.stale, tools: tools, folders: folders,

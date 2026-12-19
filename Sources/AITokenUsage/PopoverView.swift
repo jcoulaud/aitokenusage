@@ -143,7 +143,11 @@ struct PopoverView: View {
         if model.tools.allSatisfy({ $0.state == .off }) { return "All tools are off. Turn one on in Settings › Tools." }
         if needsAttention { return "No limits to show yet. Each tool below needs a step first." }
         if model.tools.contains(where: { $0.state == .pending }) { return "New accounts will appear on the next refresh." }
-        if model.tools.contains(where: { $0.state == .noPlan }) { return "This Codex API key has no plan limits. You can turn off Codex in Settings › Tools." }
+        if let noPlan = model.tools.first(where: { $0.state == .noPlan }) {
+            return noPlan.provider == .codex
+                ? "This Codex API key has no plan limits. You can turn off Codex in Settings › Tools."
+                : "\(noPlan.provider.displayName) uses a login without plan limits. You can turn off \(noPlan.provider.displayName) in Settings › Tools."
+        }
         if model.tools.contains(where: { $0.state == .hidden }) { return "Every account is hidden. Show one again in Settings › Tools." }
         let names = Provider.allCases.map(\.displayName).formatted(.list(type: .and))
         return "No AI tool found. AI Token Usage shows the limits of \(names) once one is installed."
@@ -272,12 +276,13 @@ private struct OutageTile: View {
     var body: some View {
         let message = "\(status.provider.displayName): \(status.summary)"
         Tile(vertical: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: status.severity == .unknown ? "questionmark.circle" : "exclamationmark.triangle.fill")
                     .foregroundStyle(status.severity == .unknown ? Theme.tertiaryInk : status.severity == .major ? Theme.critical : Theme.warn)
                 Text(message)
                     .foregroundStyle(Theme.secondaryInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.9)
                     .truncationMode(.tail)
                     .layoutPriority(1)
                     .help(message)

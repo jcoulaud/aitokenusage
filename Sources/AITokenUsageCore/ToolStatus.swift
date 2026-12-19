@@ -28,12 +28,30 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
     package let state: State
     /// The CLI executable resolved for this tool, when one was found.
     package let executable: ResolvedExecutable?
+    /// The single visible folder targeted by sign-in, when one exists.
+    package let signInFolder: ConfigFolder?
+    /// True when several visible folders are signed out and browser sign-in
+    /// cannot pick one unambiguously.
+    package let hasAmbiguousSignInFolders: Bool
+    /// True when the resolved CLI supports non-TTY browser sign-in.
+    package let supportsBrowserSignIn: Bool
+    /// True when a bundled desktop app (such as ChatGPT.app) exists without any
+    /// config folder for this tool, so Settings offers Sign in without nagging in
+    /// the popover or menu bar.
+    package let suppressesAttention: Bool
     package var id: Provider { provider }
 
-    package init(provider: Provider, state: State, executable: ResolvedExecutable? = nil) {
+    package init(
+        provider: Provider, state: State, executable: ResolvedExecutable? = nil, signInFolder: ConfigFolder? = nil,
+        hasAmbiguousSignInFolders: Bool = false, supportsBrowserSignIn: Bool? = nil, suppressesAttention: Bool = false
+    ) {
         self.provider = provider
         self.state = state
         self.executable = executable
+        self.signInFolder = signInFolder
+        self.hasAmbiguousSignInFolders = hasAmbiguousSignInFolders
+        self.supportsBrowserSignIn = supportsBrowserSignIn ?? (provider != .antigravity)
+        self.suppressesAttention = suppressesAttention
     }
 
     /// True when a read failed this time, so the app retries soon.
@@ -49,7 +67,7 @@ extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
         _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, allHidden: Bool,
-        executable: ResolvedExecutable?, hasApp: Bool
+        executable: ResolvedExecutable?, hasApp: Bool, supportsBrowserSignIn: Bool? = nil
     ) -> ToolStatus {
         let isInstalled = executable != nil
         let errors = folders.enumerated().compactMap { index, folder -> (name: String, error: any Error)? in
@@ -82,7 +100,12 @@ extension ToolStatus {
                 state = errors.contains { ($0.error as? ProbeError) == .noPlan } ? .noPlan : .signedOut
             }
         }
-        return ToolStatus(provider: provider, state: state, executable: executable)
+        let isPassiveChatGPTOnly =
+            provider == .codex && state == .signedOut && folders.isEmpty && executable?.source == .bundled
+            && executable?.url.path.contains("/ChatGPT.app/") == true
+        return ToolStatus(
+            provider: provider, state: state, executable: executable, signInFolder: folders.count == 1 ? folders.first : nil,
+            hasAmbiguousSignInFolders: folders.count > 1, supportsBrowserSignIn: supportsBrowserSignIn, suppressesAttention: isPassiveChatGPTOnly)
     }
 
     /// A short reason for a failed read.
@@ -101,6 +124,7 @@ extension ToolStatus {
 
 /// What the person can do about a tool's state.
 package enum ToolAction: Equatable, Sendable {
+    case signIn(fallbackCommand: String)
     case copy(String)
     case locate
     case open(URL, title: String)
@@ -108,6 +132,7 @@ package enum ToolAction: Equatable, Sendable {
 
     package var title: String {
         switch self {
+        case .signIn: "Sign in"
         case .copy: "Copy"
         case .locate: "Locate…"
         case .open(_, let title): title
@@ -117,6 +142,7 @@ package enum ToolAction: Equatable, Sendable {
 
     package var help: String {
         switch self {
+        case .signIn: "Open your browser to sign in"
         case .copy(let command): "Copy “\(command)” to paste in Terminal"
         case .locate: "Choose the command on this Mac"
         case .open(let url, _): "Open \(url.host() ?? "the guide")"
@@ -132,13 +158,26 @@ extension ToolStatus {
         case .off: "Off: its limits are not read."
         case .notInstalled: "The `\(provider.executableName)` command isn’t installed or couldn’t be found."
         case .signedOut:
-            if let executable, executable.source != .searchPath {
-                "Signed out. Sign in in \(provider.displayName), or copy the Terminal command."
+            if hasAmbiguousSignInFolders {
+                "Signed out. Sign in to the folder you want in Terminal."
+            } else if supportsBrowserSignIn {
+                if provider == .claude, executable?.source == .bundled {
+                    "Claude Desktop and Claude Code use separate sign-ins. Continue in your browser once."
+                } else {
+                    "Signed out. Sign in once in your browser."
+                }
+            } else if (executable != nil && executable?.source != .searchPath) || signInFolder?.isDefault == false {
+                "Signed out. Copy and run the sign-in command in Terminal."
             } else {
                 "Signed out. Run `\(provider.signInCommand)` in Terminal."
             }
         case .pending: "Waiting for the next refresh."
-        case .noPlan: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
+        case .noPlan:
+            switch provider {
+            case .codex: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
+            case .claude: "Claude Code uses an API or third-party login with no plan limits. You can turn off Claude Code here."
+            case .antigravity: "This account has no plan limits. You can turn off Antigravity here."
+            }
         case .missingCLI: "Couldn’t find the `\(provider.executableName)` command. Choose it if it’s already installed."
         case .tooOld(let version):
             if let minimum = provider.minimumVersion {
@@ -153,17 +192,20 @@ extension ToolStatus {
         }
     }
 
+    private var terminalSignInCommand: String {
+        let executableURL = executable?.source == .searchPath ? nil : executable?.url
+        return provider.signInCommand(for: executableURL, folder: signInFolder)
+    }
+
     package var action: ToolAction? {
         switch state {
         case .notInstalled: .open(provider.installPage, title: "Setup Guide ↗")
         case .missingCLI: .locate
         case .tooOld: .open(provider.installPage, title: "Update Guide ↗")
         case .signedOut:
-            if let executable, executable.source != .searchPath {
-                .copy(provider.signInCommand(for: executable.url))
-            } else {
-                .copy(provider.signInCommand)
-            }
+            supportsBrowserSignIn && !hasAmbiguousSignInFolders
+                ? .signIn(fallbackCommand: terminalSignInCommand)
+                : .copy(terminalSignInCommand)
         case .pending, .failing, .ready(_, .some): .retry
         case .off, .noPlan, .ready(_, .none), .hidden: nil
         }
@@ -172,7 +214,8 @@ extension ToolStatus {
     /// Installed, or expected to be, and in need of a step from the person:
     /// worth a line where the limits show.
     package var needsAttention: Bool {
-        switch state {
+        if suppressesAttention { return false }
+        return switch state {
         case .signedOut, .missingCLI, .tooOld, .failing, .ready(_, .some): true
         case .off, .notInstalled, .pending, .noPlan, .ready(_, .none), .hidden: false
         }

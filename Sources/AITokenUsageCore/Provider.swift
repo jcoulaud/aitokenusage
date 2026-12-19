@@ -55,23 +55,46 @@ package enum Provider: String, CaseIterable, Sendable {
         }
     }
 
+    /// Arguments that start a non-TTY browser sign-in flow when the person clicks Sign in.
+    var signInArguments: [String]? {
+        switch self {
+        case .claude: ["auth", "login"]
+        case .codex: ["login"]
+        case .antigravity: ["login"]
+        }
+    }
+
     /// The command that signs in to the CLI, run in Terminal.
     var signInCommand: String {
         switch self {
-        case .claude: "claude /login"
+        case .claude: "claude auth login"
         case .codex: "codex login"
         case .antigravity: "agy"
         }
     }
 
-    /// The command that signs in to `executable` in Terminal, with its path quoted for the shell.
-    func signInCommand(for executable: URL) -> String {
-        let quoted = "'\(executable.path.replacing("'", with: "'\\''"))'"
-        return switch self {
-        case .claude: "\(quoted) /login"
-        case .codex: "\(quoted) login"
-        case .antigravity: quoted
+    /// The command that signs in to `executable` in Terminal, with paths quoted for the shell.
+    func signInCommand(for executable: URL?, folder: ConfigFolder? = nil) -> String {
+        let base: String
+        if let executable {
+            let quoted = Self.shellQuoted(executable.path)
+            base =
+                switch self {
+                case .claude: "\(quoted) auth login"
+                case .codex: "\(quoted) login"
+                case .antigravity: quoted
+                }
+        } else {
+            base = signInCommand
         }
+        if let folder, !folder.isDefault, let variable = folderVariable {
+            return "\(variable)=\(Self.shellQuoted(folder.url.path)) \(base)"
+        }
+        return base
+    }
+
+    private static func shellQuoted(_ path: String) -> String {
+        "'\(path.replacing("'", with: "'\\''"))'"
     }
 
     /// The Apple Developer Team ID that signs official bundled binaries.

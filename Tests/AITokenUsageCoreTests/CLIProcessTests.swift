@@ -70,4 +70,18 @@ import Testing
         command.executable = URL(filePath: "/nonexistent/cli")
         await #expect(throws: CLIError.self) { try await collect(command) }
     }
+
+    @Test func runsAQuietCommandAndReturnsItsExitCode() async throws {
+        #expect(try await CLIProcess.run(shell("echo secret-url; exit 0"), timeout: .seconds(5)) == 0)
+        #expect(try await CLIProcess.run(shell("exit 7"), timeout: .seconds(5)) == 7)
+    }
+
+    @Test func stopsARunningCommandWhenCancelled() async throws {
+        let task = Task { try await CLIProcess.run(shell("sleep 30"), timeout: .seconds(30)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let start = ContinuousClock.now
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
 }
