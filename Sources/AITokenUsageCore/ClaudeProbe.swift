@@ -44,16 +44,15 @@ enum ClaudeProbe {
                 message.type == "control_response", message.response.requestId == "usage"
             else { return nil }
             guard message.response.subtype == "success", let usage = message.response.response else {
-                if let error = message.response.error?.lowercased(), error.contains(Self.signInRequest) {
+                let signIn =
+                    /\b(?:not (?:signed|logged) in|unauthenticated|authentication required|(?:sign|log) in (?:to continue|required)|please (?:sign|log) in)\b/
+                if let error = message.response.error?.lowercased(), error.contains(signIn) {
                     throw ProbeError.notSignedIn
                 }
                 throw ProbeError.noLimits
             }
             return usage
         }
-
-        private static let signInRequest =
-            /\b(?:not (?:signed|logged) in|unauthenticated|authentication required|(?:sign|log) in (?:to continue|required)|please (?:sign|log) in)\b/
     }
 
     static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
