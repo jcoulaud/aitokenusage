@@ -14,16 +14,21 @@ from its own config folder shows too, such as `~/.claude-work` or
 
 - **The fullest limit in the menu bar.** The app icon's two rings, filled with
   the week and the session, beside the percent of the limit closest to full.
-  Show the icon only, the fullest limit, or the two fullest accounts, each
+  Choose the rings or the tool’s icon. The rings can appear on their own,
+  with the fullest limit, or with the two fullest accounts, each
   with a short account label. When the CLI reports a plan limit, the menu
   shows that limit. The popover also shows individual model limits. For a
   tool with only model limits, the menu names the model.
   Once a limit is used up, the percent
   becomes the time until it resets. Pin an account to always show it first. The item can turn orange near a limit and
   red once one is used up.
+- **Separate menu bar icons.** In Settings › Menu Bar, choose one icon per
+  tool or per account, with or without percentages. Each tool shows its
+  fullest account. Command-drag icons to rearrange them. Click an icon
+  to open its details. Accounts you leave out stay in the popover.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
-  while it is on. Each account's menu pins it, copies its limits, opens its
+  while it is on. Each account’s menu copies its limits, opens its
   config folder or hides it. Settings can show one line per account, with
   its limits a click away, for a tool with several accounts. Right-click the item for Refresh, Settings,
   Check for Updates and Quit.

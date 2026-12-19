@@ -7,6 +7,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     case icon
     case fullest
     case twoFullest
+    case tool
 
     var id: Self { self }
 
@@ -14,7 +15,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     var shownLimits: Int {
         switch self {
         case .icon: 0
-        case .fullest: 1
+        case .fullest, .tool: 1
         case .twoFullest: 2
         }
     }
@@ -24,6 +25,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
         case .icon: "Icon only"
         case .fullest: "Fullest limit"
         case .twoFullest: "Two fullest accounts"
+        case .tool: "Tool icon and percentage"
         }
     }
 }
@@ -53,6 +55,10 @@ enum ResetTimes: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class Preferences {
+    var menuBarLayout: MenuBarLayout { didSet { defaults.set(menuBarLayout.rawValue, forKey: Key.menuBarLayout) } }
+    var menuBarIconsOnly: Bool { didSet { defaults.set(menuBarIconsOnly, forKey: Key.menuBarIconsOnly) } }
+    var hiddenMenuTools: Set<Provider> { didSet { defaults.set(hiddenMenuTools.map(\.rawValue), forKey: Key.hiddenMenuTools) } }
+    var hiddenMenuAccounts: Set<String> { didSet { defaults.set(Array(hiddenMenuAccounts), forKey: Key.hiddenMenuAccounts) } }
     var menuBarStyle: MenuBarStyle { didSet { defaults.set(menuBarStyle.rawValue, forKey: Key.menuBarStyle) } }
     /// The account the menu bar shows first; nil shows the fullest.
     var pinnedAccountID: String? { didSet { defaults.set(pinnedAccountID, forKey: Key.pinnedAccountID) } }
@@ -128,6 +134,10 @@ final class Preferences {
             Key.alertHoursBeforeReset: 12,
             Key.alertMaxUsedPercent: 50,
         ])
+        menuBarLayout = defaults.string(forKey: Key.menuBarLayout).flatMap(MenuBarLayout.init) ?? .single
+        menuBarIconsOnly = defaults.bool(forKey: Key.menuBarIconsOnly)
+        hiddenMenuTools = Set((defaults.stringArray(forKey: Key.hiddenMenuTools) ?? []).compactMap(Provider.init))
+        hiddenMenuAccounts = Set(defaults.stringArray(forKey: Key.hiddenMenuAccounts) ?? [])
         menuBarStyle = defaults.string(forKey: Key.menuBarStyle).flatMap(MenuBarStyle.init) ?? .fullest
         pinnedAccountID = defaults.string(forKey: Key.pinnedAccountID)
         monitorAllTools = defaults.bool(forKey: Key.monitorAllTools)
@@ -188,6 +198,10 @@ final class Preferences {
     }
 
     private enum Key {
+        static let menuBarLayout = "menuBarLayout"
+        static let menuBarIconsOnly = "menuBarIconsOnly"
+        static let hiddenMenuTools = "hiddenMenuTools"
+        static let hiddenMenuAccounts = "hiddenMenuAccounts"
         static let menuBarStyle = "menuBarStyle"
         static let pinnedAccountID = "pinnedAccountID"
         static let monitorAllTools = "monitorAllTools"

@@ -8,10 +8,6 @@ struct PopoverView: View {
     let screen: PopoverScreen
     let openSettings: () -> Void
     let showUpdate: () -> Void
-    @State private var expandedProviders: Set<Provider> = []
-    /// The accounts showing their limits while each account shows as one line.
-    @State private var expanded: Set<AccountUsage.ID> = []
-
     /// How often the times and percents catch up with the clock.
     private static let tick: TimeInterval = 30
     /// The screen height the popover leaves for the menu bar and its own edges.
@@ -71,13 +67,14 @@ struct PopoverView: View {
         let visible = model.accounts
         let accounts = visible.filter { $0.needsCare(at: now, nearLimit: nearLimit) } + visible.filter { !$0.needsCare(at: now, nearLimit: nearLimit) }
         let labelWidth = Self.labelWidth(visible)
-        ForEach(accounts.byProvider(at: now, stale: model.stale)) { group in
-            let isOpen = expandedProviders.contains(group.provider)
+        let groups = accounts.byProvider(at: now, stale: model.stale)
+        ForEach(groups.sorted { $0.provider == screen.provider && $1.provider != screen.provider }) { group in
+            let isOpen = screen.expandedProviders.contains(group.provider)
             // A tool with one account opens straight to its limits.
             let isCompact = model.preferences.compactPopover && group.accounts.count > 1
             Tile(vertical: 2) {
                 Button {
-                    expandedProviders.formSymmetricDifference([group.provider])
+                    screen.expandedProviders.formSymmetricDifference([group.provider])
                 } label: {
                     ProviderHeader(
                         group: group, isOpen: isOpen, shown: model.preferences.percentShown, nearLimit: nearLimit,
@@ -88,16 +85,17 @@ struct PopoverView: View {
                 .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
                 .accessibilityHint(isOpen ? "Hide accounts" : "Show accounts")
                 if isOpen {
-                    ForEach(group.accounts) { account in
+                    ForEach(group.accounts.sorted { $0.id == screen.accountID && $1.id != screen.accountID }) { account in
                         Theme.line.frame(height: 1)
                         let actions = actions(for: account)
                         AccountSection(
                             account: account, name: account.shownName(hidingEmail: model.preferences.hidesEmails), staleReason: model.stale[account.id],
-                            isPinned: account.id == model.preferences.pinnedAccountID, percentShown: model.preferences.percentShown,
+                            isPinned: model.preferences.menuBarLayout == .single && account.id == model.preferences.pinnedAccountID,
+                            percentShown: model.preferences.percentShown,
                             resetTimes: model.preferences.resetTimes, showsPaceNotes: model.preferences.showsPaceNotes,
                             showsUsedUpNotes: model.preferences.showsUsedUpNotes, nearLimitPercent: nearLimit, labelWidth: labelWidth,
-                            isCollapsed: isCompact && !expanded.contains(account.id),
-                            toggle: isCompact ? { expanded.formSymmetricDifference([account.id]) } : nil, actions: actions, now: now
+                            isCollapsed: isCompact && !screen.expanded.contains(account.id),
+                            toggle: isCompact ? { screen.expanded.formSymmetricDifference([account.id]) } : nil, actions: actions, now: now
                         )
                         .contextMenu { ForEach(actions) { Button($0.title, action: $0.perform) } }
                     }
@@ -119,6 +117,7 @@ struct PopoverView: View {
                     forType: .string)
             },
         ]
+        if preferences.menuBarLayout != .single { actions.removeAll { $0.id == .pin } }
         if account.provider.hasConfigFolders, let folder = model.folders(of: account).first {
             actions.append(AccountAction(id: .openFolder, title: "Open Config Folder") { NSWorkspace.shared.open(folder.url) })
             actions.append(AccountAction(id: .hide, title: "Hide Account") { model.hide(account) })
@@ -195,11 +194,31 @@ struct PopoverView: View {
     }
 }
 
-/// The height of the screen under the menu bar item, set before the popover opens.
+/// The available height and the tool or account to open under the clicked icon.
 @MainActor
 @Observable
 final class PopoverScreen {
     var height: CGFloat = 800
+    var expandedProviders: Set<Provider> = []
+    var expanded: Set<AccountUsage.ID> = []
+    var provider: Provider?
+    var accountID: AccountUsage.ID?
+
+    func focus(_ id: MenuBarItem.ID, accounts: [AccountUsage]) {
+        accountID = nil
+        switch id {
+        case .single:
+            provider = nil
+            return
+        case .tool(let tool):
+            provider = tool
+        case .account(let key):
+            accountID = key
+            provider = accounts.first { $0.id == key }?.provider
+        }
+        if let provider { expandedProviders = [provider] }
+        expanded = accountID.map { [$0] } ?? []
+    }
 }
 
 /// A rounded card with a hairline edge.

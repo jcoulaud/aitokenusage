@@ -8,6 +8,9 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- In Settings › Menu Bar, choose one icon for all accounts, one per tool,
+  or one per account. Click a tool or account icon to open its limits.
+
 ## 0.7.1 - 2026-12-19
 
 - Finds Codex inside newer ChatGPT desktop app builds, without nagging in the

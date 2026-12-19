@@ -8,17 +8,19 @@ import UserNotifications
 /// The panes of the settings window, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general
+    case menuBar
     case tools
     case notifications
     case about
 
     var id: Self { self }
 
-    var title: String { rawValue.capitalized }
+    var title: String { self == .menuBar ? "Menu Bar" : rawValue.capitalized }
 
     fileprivate var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .menuBar: "menubar.rectangle"
         case .tools: "terminal.fill"
         case .notifications: "bell.badge.fill"
         case .about: "info"
@@ -28,6 +30,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     fileprivate var tint: Color {
         switch self {
         case .general: .gray
+        case .menuBar: .teal
         case .tools: .indigo
         case .notifications: .red
         case .about: .blue
@@ -63,6 +66,7 @@ struct SettingsView: View {
                     .padding(.top, 4)
                 switch route.pane {
                 case .general: GeneralPane(model: model)
+                case .menuBar: MenuBarPane(model: model)
                 case .tools: ToolsPane(model: model)
                 case .notifications: NotificationsPane(preferences: model.preferences)
                 case .about: AboutPane(updater: updater)
@@ -129,29 +133,6 @@ private struct GeneralPane: View {
     var body: some View {
         @Bindable var preferences = model.preferences
         SettingsForm {
-            Section("Menu bar") {
-                Picker("Show", selection: $preferences.menuBarStyle) {
-                    ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("Account", selection: $preferences.pinnedAccountID) {
-                    Text("The fullest").tag(String?.none)
-                    ForEach(model.accounts) {
-                        Text($0.nameWithTool(hidingEmail: preferences.hidesEmails)).tag(Optional($0.id))
-                    }
-                    if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
-                        Text("An account not read now").tag(Optional(pinned))
-                    }
-                }
-                Picker("Percents", selection: $preferences.percentShown) {
-                    ForEach(PercentShown.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
-                if preferences.outageBadge {
-                    Toggle("Check enabled tools even without accounts", isOn: $preferences.monitorAllTools)
-                }
-                Toggle("Orange near a limit, red once one is used up", isOn: $preferences.tintsMenuBar)
-            }
             Section("Popover") {
                 Picker("Reset times", selection: $preferences.resetTimes) {
                     ForEach(ResetTimes.allCases) { Text($0.title).tag($0) }
@@ -183,8 +164,6 @@ private struct GeneralPane: View {
         }
     }
 
-    private static let statusPageNames = Provider.allCases.filter { $0.statusPage != nil }.map(\.displayName).formatted(.list(type: .or))
-
     /// On while the login item is on or waits for approval; only a click
     /// registers or removes it.
     private var opensAtLogin: Binding<Bool> {
@@ -194,6 +173,112 @@ private struct GeneralPane: View {
             LoginItem.setEnabled(opens)
             loginStatus = SMAppService.mainApp.status
         }
+    }
+}
+
+private struct MenuBarPane: View {
+    let model: AppModel
+    private var preferences: Preferences { model.preferences }
+    private static let statusPageNames = Provider.allCases.filter { $0.statusPage != nil }.map(\.displayName).formatted(.list(type: .or))
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        SettingsForm {
+            Section {
+                TimelineView(.periodic(from: .now, by: 30)) { tick in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 16) {
+                            ForEach(model.menuBarDisplays(at: tick.date)) { item in
+                                Image(nsImage: item.image)
+                                    .foregroundStyle(item.tint.map { Color(nsColor: $0) } ?? .primary)
+                                    .help(item.summary)
+                                    .accessibilityLabel(item.summary)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                }
+                Picker("Layout", selection: $preferences.menuBarLayout) {
+                    Text("One icon").tag(MenuBarLayout.single)
+                    Text("Per tool").tag(MenuBarLayout.tool)
+                    Text("Per account").tag(MenuBarLayout.account)
+                }
+                .pickerStyle(.segmented)
+                if preferences.menuBarLayout == .single {
+                    Picker("Show", selection: $preferences.menuBarStyle) {
+                        ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
+                    }
+                    Picker("Account", selection: $preferences.pinnedAccountID) {
+                        Text("The fullest").tag(String?.none)
+                        ForEach(model.accounts) {
+                            Text($0.nameWithTool(hidingEmail: preferences.hidesEmails)).tag(Optional($0.id))
+                        }
+                        if let pinned = preferences.pinnedAccountID, !model.accounts.contains(where: { $0.id == pinned }) {
+                            Text("An account not read now").tag(Optional(pinned))
+                        }
+                    }
+                } else {
+                    Picker("Show", selection: $preferences.menuBarIconsOnly) {
+                        Text("Icon and percentage").tag(false)
+                        Text("Icon only").tag(true)
+                    }
+                }
+                Picker("Percents", selection: $preferences.percentShown) {
+                    ForEach(PercentShown.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            if preferences.menuBarLayout != .single {
+                selection
+            }
+            Section("Warnings") {
+                Toggle("Warning sign during a \(Self.statusPageNames) outage", isOn: $preferences.outageBadge)
+                if preferences.outageBadge {
+                    Toggle("Check enabled tools even without accounts", isOn: $preferences.monitorAllTools)
+                }
+                Toggle("Orange near a limit, red once one is used up", isOn: $preferences.tintsMenuBar)
+            }
+        }
+    }
+
+    private var selection: some View {
+        let accounts = model.accounts.filter { !$0.gaugeWindows.isEmpty }
+        let tools = Provider.allCases.filter { tool in accounts.contains { $0.provider == tool } }
+        return Section {
+            if accounts.isEmpty {
+                Text("Accounts appear here when the app reads their limits.").foregroundStyle(.secondary)
+            } else if preferences.menuBarLayout == .tool {
+                ForEach(tools, id: \.self) { tool in
+                    visibility(tool.displayName, id: tool, choices: tools, hidden: \.hiddenMenuTools)
+                }
+            } else {
+                ForEach(accounts) { account in
+                    visibility(
+                        account.nameWithTool(hidingEmail: preferences.hidesEmails), id: account.id, choices: accounts.map(\.id), hidden: \.hiddenMenuAccounts)
+                }
+            }
+        } header: {
+            Text("Show in menu bar")
+        } footer: {
+            Text(
+                preferences.menuBarLayout == .tool
+                    ? "Each tool shows the account closest to its limit. All accounts stay in the popover."
+                    : "Accounts for the same tool have short labels. All accounts stay in the popover.")
+        }
+    }
+
+    private func visibility<ID: Hashable>(_ title: String, id: ID, choices: [ID], hidden: ReferenceWritableKeyPath<Preferences, Set<ID>>) -> some View {
+        let selected = Set(choices).subtracting(preferences[keyPath: hidden])
+        return Toggle(
+            title,
+            isOn: Binding {
+                !preferences[keyPath: hidden].contains(id)
+            } set: { show in
+                if show { preferences[keyPath: hidden].remove(id) } else { preferences[keyPath: hidden].insert(id) }
+            }
+        )
+        .disabled(selected == [id])
     }
 }
 

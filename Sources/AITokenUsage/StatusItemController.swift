@@ -3,12 +3,15 @@ import AppKit
 import Sparkle
 import SwiftUI
 
-/// The menu bar item, its popover, its menu, and the settings window.
+/// The menu bar items, their shared popover and menu, and the settings window.
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let updates: SPUStandardUpdaterController
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var items: [MenuBarItem.ID: NSStatusItem] = [:]
+    private var primary: NSStatusItem?
+    private weak var anchor: NSStatusBarButton?
+    private weak var menuOwner: NSStatusItem?
     private let popover = NSPopover()
     /// The popover's color behind its whole frame, so the arrow matches the panel.
     private let backdrop = NSBox()
@@ -20,17 +23,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var popoverDisplay: NSNumber?
     /// Draws the item again when a limit resets or a countdown moves, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
-    /// What the item shows now, so a change elsewhere in the model draws nothing.
-    private var drawn: Drawn?
+    private var drawn: [MenuBarItem.ID: MenuBarDisplay] = [:]
 
-    private struct Drawn: Equatable {
-        let lines: [String]
-        let rings: [Double]
-        let hasOutage: Bool
-        let needsAttention: Bool
-        let tint: NSColor?
-        let summary: String
-    }
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
     init(model: AppModel, updates: SPUStandardUpdaterController) {
@@ -61,15 +55,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             NSMenuItem(title: "Quit AI Token Usage", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
         ]
 
-        // The person may drag the item out of the menu bar; opening the app again brings it back.
-        statusItem.behavior = .removalAllowed
-        statusItem.autosaveName = "AITokenUsage"
-        // The autosaved state would keep a removed item hidden after a relaunch.
-        statusItem.isVisible = true
-        guard let button = statusItem.button else { return }
-        button.target = self
-        button.action = #selector(handleClick)
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         render()
         followShortcut()
         NotificationCenter.default.addObserver(self, selector: #selector(itemMoved), name: NSWindow.didMoveNotification, object: nil)
@@ -81,7 +66,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// pushes the item sideways off the screen; only the horizontal position
     /// counts, as a menu bar that hides itself moves the item up.
     @objc private func itemMoved(_ notification: Notification) {
-        guard popover.isShown, let window = statusItem.button?.window, notification.object as? NSWindow === window,
+        guard popover.isShown, let window = anchor?.window, notification.object as? NSWindow === window,
             let screen = NSScreen.screens.first(where: { $0.displayNumber == popoverDisplay })?.frame
         else { return }
         if !(screen.minX...screen.maxX).contains(window.frame.midX) { popover.performClose(nil) }
@@ -105,41 +90,47 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
+    private func makeItem(_ id: MenuBarItem.ID) -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        switch id {
+        case .single:
+            item.behavior = .removalAllowed
+            item.autosaveName = "AITokenUsage"
+        case .tool(let provider): item.autosaveName = "AITokenUsage.tool.\(provider.rawValue)"
+        case .account(let account): item.autosaveName = "AITokenUsage.account.\(account)"
+        }
+        item.isVisible = true
+        item.button?.target = self
+        item.button?.action = #selector(handleClick(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        return item
+    }
+
     private func draw() {
-        guard let button = statusItem.button else { return }
         let now = Date.now
-        let gauges = model.accounts.gauges(at: now, pinned: model.preferences.pinnedAccountID)
-        let shown = gauges.prefix(model.preferences.menuBarStyle.shownLimits)
-        let percentShown = model.preferences.percentShown
-        // What the tooltip tells, also with the icon alone.
-        let told = shown.isEmpty ? Array(gauges.prefix(1)) : Array(shown)
-        // Among every account, so one keeps its tag whichever two show.
-        let tags = shown.count > 1 ? Dictionary(zip(model.accounts.map(\.id), model.accounts.tags)) { first, _ in first } : [:]
-        let rings = gauges.first?.account.rings(at: now, shown: percentShown) ?? (0, 0)
-        let uncertain = Set(
-            told.compactMap { gauge in
-                gauge.account.freshnessNote(at: now, stale: model.stale[gauge.account.id] != nil) == nil ? nil : gauge.account.id
-            })
-        let state = Drawn(
-            // Two bare percents do not tell their accounts apart, so each gets its account's tag.
-            lines: shown.map { gauge in
-                (tags[gauge.account.id].map { "\($0) " } ?? "") + (uncertain.contains(gauge.account.id) ? "≈" : "")
-                    + gauge.menuBarText(at: now, shown: percentShown)
-            },
-            rings: [rings.0, rings.1], hasOutage: model.visibleOutages.contains { $0.severity != .unknown },
-            needsAttention: !uncertain.isEmpty || !model.toolsNeedingAttention.isEmpty || model.availableUpdate != nil,
-            tint: tint(of: told), summary: summary(of: told, at: now, percentShown: percentShown))
-        if state != drawn {
-            drawn = state
-            button.image = MenuBarIcon.image(lines: state.lines, rings: rings, hasOutage: state.hasOutage, needsAttention: state.needsAttention)
+        let displays = model.menuBarDisplays(at: now)
+        let active = Set(displays.map(\.id))
+        for (id, item) in items where !active.contains(id) {
+            if anchor === item.button { popover.performClose(nil) }
+            NSStatusBar.system.removeStatusItem(item)
+            items[id] = nil
+            drawn[id] = nil
+        }
+        for state in displays where drawn[state.id] != state {
+            let item = items[state.id] ?? makeItem(state.id)
+            items[state.id] = item
+            guard let button = item.button else { continue }
+            drawn[state.id] = state
+            button.image = state.image
             button.contentTintColor = state.tint
             button.toolTip = state.summary.isEmpty ? "AI Token Usage" : state.summary
             button.setAccessibilityLabel(state.summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(state.summary)")
         }
+        primary = displays.first.flatMap { items[$0.id] }
         resetRedraw?.cancel()
         resetRedraw = nil
         // A countdown to a used-up limit's reset moves every minute.
-        let countdown = !uncertain.isEmpty || told.contains { $0.backAt(now) != nil } ? now.addingTimeInterval(30) : nil
+        let countdown = displays.contains(where: \.ticks) ? now.addingTimeInterval(30) : nil
         guard let next = [model.accounts.nextReset(after: now), countdown].compactMap(\.self).min() else { return }
         resetRedraw = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 1))
@@ -148,59 +139,37 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Red once a limit `gauges` show is used up, orange near one, when the person wants the color.
-    private func tint(of gauges: [AccountGauge]) -> NSColor? {
-        guard model.preferences.tintsMenuBar, let fullest = gauges.map(\.percent).max() else { return nil }
-        if fullest >= 100 { return .systemRed }
-        return fullest >= Double(model.preferences.nearLimitPercent) ? .systemOrange : nil
-    }
-
-    /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
-    private func summary(of gauges: [AccountGauge], at now: Date, percentShown: PercentShown) -> String {
-        let limits = gauges.map { gauge in
-            let name = gauge.account.nameWithTool(hidingEmail: model.preferences.hidesEmails)
-            let note = gauge.account.freshnessNote(at: now, stale: model.stale[gauge.account.id] != nil).map { ". \($0)" } ?? ""
-            let limit = "\(name), \(gauge.window.phrase)"
-            if let back = gauge.backAt(now) { return "\(limit) used up, back in \(TimeText.countdown(back, now: now))\(note)" }
-            return "\(limit) \(percentShown.text(gauge.percent)) \(percentShown.rawValue)\(note)"
-        }
-        let outages = model.visibleOutages.map { "\($0.provider.displayName): \($0.summary)" }
-        let attention = model.toolsNeedingAttention.map(\.provider.displayName)
-        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
-        let update = model.availableUpdate.map { "Version \($0) is available" }
-        return (limits + outages + [step, update].compactMap(\.self)).joined(separator: ". ")
-    }
-
     /// A left click opens the popover; a right click or Control-click, the menu.
-    @objc private func handleClick() {
+    @objc private func handleClick(_ sender: NSStatusBarButton) {
+        guard let (id, item) = items.first(where: { $0.value.button === sender }) else { return }
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
-            statusItem.menu = menu
-            statusItem.button?.performClick(nil)
+            menuOwner = item
+            item.menu = menu
+            sender.performClick(nil)
         } else {
-            togglePopover(activating: false)
+            togglePopover(activating: false, item: item, focus: id)
         }
     }
 
-    /// The menu is taken off again once it closes, so the next left click opens the popover.
     func menuDidClose(_ menu: NSMenu) {
-        statusItem.menu = nil
+        menuOwner?.menu = nil
+        menuOwner = nil
     }
 
-    /// Opening the app again while it runs shows the item and its popover.
     func reopen() {
-        statusItem.isVisible = true
+        primary?.isVisible = true
         if !popover.isShown { togglePopover(activating: true) }
     }
 
-    /// `activating` brings the app forward first, as a shortcut pressed in
-    /// another app needs for the popover to take keys.
-    private func togglePopover(activating: Bool) {
-        guard let button = statusItem.button else { return }
+    private func togglePopover(activating: Bool, item: NSStatusItem? = nil, focus: MenuBarItem.ID = .single) {
+        guard let button = (item ?? primary)?.button else { return }
         if popover.isShown {
             popover.performClose(nil)
-            return
+            if activating || anchor === button { return }
         }
+        anchor = button
+        popoverScreen.focus(focus, accounts: model.accounts)
         if activating { NSApp.activate() }
         if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
         popoverDisplay = button.window?.screen?.displayNumber
