@@ -133,7 +133,7 @@ extension ToolStatus {
         case .notInstalled: "The `\(provider.executableName)` command isn’t installed or couldn’t be found."
         case .signedOut:
             if let executable, executable.source != .searchPath {
-                "Signed out. Sign in in \(provider.displayName), or copy the Terminal command."
+                "Signed out. Copy and run the sign-in command in Terminal."
             } else {
                 "Signed out. Run `\(provider.signInCommand)` in Terminal."
             }

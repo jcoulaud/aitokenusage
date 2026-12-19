@@ -56,6 +56,9 @@ enum ClaudeProbe {
     }
 
     static func accountUsage(_ usage: Usage, account: ClaudeConfig.Account, folder: ConfigFolder, checkedAt: Date) throws -> AccountUsage {
+        if usage.rateLimitsAvailable == false, usage.subscriptionType == nil {
+            throw ProbeError.notSignedIn
+        }
         let limits = (usage.rateLimits?.limits ?? []).compactMap(window)
         guard usage.rateLimitsAvailable == true, !limits.isEmpty else { throw ProbeError.noLimits }
         let grants = (usage.rateLimits?.cedarEmber).flatMap { $0.eligible == true ? $0.grants : nil } ?? []

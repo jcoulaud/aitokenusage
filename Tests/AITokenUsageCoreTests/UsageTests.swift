@@ -396,7 +396,7 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
         let bundled = ToolStatus(
             provider: .codex, state: .signedOut,
             executable: ResolvedExecutable(url: URL(filePath: "/Applications/Codex.app/Contents/Resources/codex"), source: .bundled))
-        #expect(bundled.summary == "Signed out. Sign in in Codex, or copy the Terminal command.")
+        #expect(bundled.summary == "Signed out. Copy and run the sign-in command in Terminal.")
         #expect(bundled.action == .copy("'/Applications/Codex.app/Contents/Resources/codex' login"))
     }
 }

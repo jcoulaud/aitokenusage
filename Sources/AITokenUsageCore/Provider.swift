@@ -58,7 +58,7 @@ package enum Provider: String, CaseIterable, Sendable {
     /// The command that signs in to the CLI, run in Terminal.
     var signInCommand: String {
         switch self {
-        case .claude: "claude /login"
+        case .claude: "claude auth login"
         case .codex: "codex login"
         case .antigravity: "agy"
         }
@@ -68,7 +68,7 @@ package enum Provider: String, CaseIterable, Sendable {
     func signInCommand(for executable: URL) -> String {
         let quoted = "'\(executable.path.replacing("'", with: "'\\''"))'"
         return switch self {
-        case .claude: "\(quoted) /login"
+        case .claude: "\(quoted) auth login"
         case .codex: "\(quoted) login"
         case .antigravity: quoted
         }

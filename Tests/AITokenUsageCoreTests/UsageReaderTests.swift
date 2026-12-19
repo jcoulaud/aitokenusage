@@ -406,7 +406,7 @@ import Testing
         let status = try #require(snapshot.tools.first { $0.provider == .codex })
         #expect(status.state == .signedOut)
         #expect(status.executable == ResolvedExecutable(url: codex, source: .bundled))
-        #expect(status.summary.contains("Sign in in Codex"))
+        #expect(status.summary.contains("Copy and run the sign-in command in Terminal."))
         #expect(status.action == .copy("'\(codex.path)' login"))
     }
 
