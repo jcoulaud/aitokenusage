@@ -382,6 +382,20 @@ package struct ProbeContext: Sendable {
         if !folder.isDefault, let variable = folder.provider.folderVariable { environment[variable] = folder.url.path }
         return CLICommand(executable: chosen.url, arguments: arguments, environment: environment, workingDirectory: workingDirectory, input: input)
     }
+
+    /// The command for an explicit, user-initiated browser sign-in.
+    /// Discards stdout and stderr so sensitive OAuth URLs never enter the app,
+    /// while keeping macOS `open` available on PATH.
+    func signInCommand(for provider: Provider, folder: ConfigFolder? = nil, executable: ResolvedExecutable? = nil) throws -> CLICommand {
+        guard let arguments = provider.signInArguments else { throw ProbeError.cliNotFound }
+        guard let chosen = executable ?? self.executable(for: provider) else { throw ProbeError.cliNotFound }
+        let target = folder ?? ConfigFolder(provider: provider, url: home.appending(path: provider.folderPrefix ?? ""), isDefault: true)
+        let extra = provider == .claude ? ClaudeProbe.environment : [:]
+        var command = try command(for: target, executable: chosen, arguments: arguments, extraEnvironment: extra, input: [])
+        command.closesInput = true
+        command.discardsOutput = true
+        return command
+    }
 }
 
 enum ProbeError: Error, Equatable {

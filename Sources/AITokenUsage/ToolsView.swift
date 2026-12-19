@@ -11,15 +11,20 @@ struct ToolsView: View {
 
     var body: some View {
         ForEach(tools) { tool in
+            let isSigningIn = model.signingIn.contains(tool.provider)
+            let failedSignIn = model.signInFailed.contains(tool.provider)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     ProviderMark(provider: tool.provider)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tool.provider.displayName).font(.system(size: 13, weight: .semibold))
-                        Text(.init(tool.summary)).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(.init(summary(for: tool, isSigningIn: isSigningIn, failedSignIn: failedSignIn)))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    if let action = tool.action {
+                    if isSigningIn {
+                        Button("Cancel") { model.cancelSignIn(tool.provider) }.controlSize(.small)
+                    } else if let action = effectiveAction(for: tool, failedSignIn: failedSignIn) {
                         ActionButton(action: action, model: model, provider: tool.provider) { locateExecutable(for: tool.provider) }
                     }
                     if showsSwitches {
@@ -35,6 +40,19 @@ struct ToolsView: View {
                 folderRows(tool.provider)
             }
         }
+    }
+
+    private func summary(for tool: ToolStatus, isSigningIn: Bool, failedSignIn: Bool) -> String {
+        if isSigningIn { return "Waiting for browser sign-in…" }
+        if failedSignIn, case .signIn = tool.action {
+            return "Browser sign-in didn’t finish. Copy and run the command in Terminal."
+        }
+        return tool.summary
+    }
+
+    private func effectiveAction(for tool: ToolStatus, failedSignIn: Bool) -> ToolAction? {
+        guard failedSignIn, case .signIn(let fallback) = tool.action else { return tool.action }
+        return .copy(fallback)
     }
 
     @ViewBuilder private func executableRow(_ tool: ToolStatus) -> some View {
@@ -174,6 +192,7 @@ private struct ActionButton: View {
     var body: some View {
         Button {
             switch action {
+            case .signIn: model.startSignIn(provider)
             case .copy(let text):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)

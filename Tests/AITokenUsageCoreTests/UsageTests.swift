@@ -383,21 +383,34 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
 
     @Test func offersTheNextStep() {
         let action = { (state: ToolStatus.State) in ToolStatus(provider: .codex, state: state).action?.title }
-        #expect(action(.signedOut) == "Copy")
+        #expect(action(.signedOut) == "Sign in")
         #expect(action(.missingCLI) == "Locate…")
         #expect(action(.notInstalled) == "Setup Guide ↗")
         #expect(action(.tooOld(version: "1")) == "Update Guide ↗")
         #expect(action(.ready(accounts: 1, problem: "x")) == "Retry")
         #expect(action(.ready(accounts: 1, problem: nil)) == nil)
-        #expect(ToolStatus(provider: .codex, state: .signedOut).summary == "Signed out. Run `codex login` in Terminal.")
+        #expect(ToolStatus(provider: .codex, state: .signedOut).summary == "Signed out. Sign in once in your browser.")
+        #expect(ToolStatus(provider: .antigravity, state: .signedOut).action == .copy("agy"))
+        #expect(ToolStatus(provider: .antigravity, state: .signedOut).summary == "Signed out. Run `agy` in Terminal.")
         #expect(
             ToolStatus(provider: .antigravity, state: .tooOld(version: "1.5.20")).summary
                 == "Version 1.5.20 can’t report usage. Update to 1.5.22 or later.")
-        let bundled = ToolStatus(
+        let bundledCodex = ToolStatus(
             provider: .codex, state: .signedOut,
             executable: ResolvedExecutable(url: URL(filePath: "/Applications/Codex.app/Contents/Resources/codex"), source: .bundled))
-        #expect(bundled.summary == "Signed out. Copy and run the sign-in command in Terminal.")
-        #expect(bundled.action == .copy("'/Applications/Codex.app/Contents/Resources/codex' login"))
+        #expect(bundledCodex.summary == "Signed out. Sign in once in your browser.")
+        #expect(bundledCodex.action == .signIn(fallbackCommand: "'/Applications/Codex.app/Contents/Resources/codex' login"))
+        let bundledClaude = ToolStatus(
+            provider: .claude, state: .signedOut,
+            executable: ResolvedExecutable(
+                url: URL(filePath: "/Users/me/Library/Application Support/Claude/claude-code/2.1/hash/claude.app/Contents/MacOS/claude"),
+                source: .bundled))
+        #expect(bundledClaude.summary == "Claude Desktop and Claude Code use separate sign-ins. Continue in your browser once.")
+        #expect(
+            bundledClaude.action
+                == .signIn(
+                    fallbackCommand:
+                        "'/Users/me/Library/Application Support/Claude/claude-code/2.1/hash/claude.app/Contents/MacOS/claude' auth login"))
     }
 }
 

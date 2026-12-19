@@ -12,6 +12,9 @@ struct CLICommand: Sendable {
     /// Closes stdin after the input, for a CLI that reads it to the end
     /// before it answers.
     var closesInput = false
+    /// Redirects stdout to `/dev/null` as well as stderr, for commands such as
+    /// browser sign-in whose output may contain sensitive URLs.
+    var discardsOutput = false
 }
 
 enum CLIError: Error, Equatable {
@@ -51,6 +54,57 @@ package enum CLIProcess {
             var output = Data()
             for try await line in lines(of: command) { output.append(line + [UInt8(ascii: "\n")]) }
             return output
+        }
+    }
+
+    /// Runs `command` with stdout and stderr discarded and returns its exit code
+    /// (`0` on normal success), stopping its process group on cancellation or timeout.
+    static func run(_ command: CLICommand, timeout: Duration) async throws -> Int32 {
+        var quiet = command
+        quiet.closesInput = true
+        quiet.discardsOutput = true
+        return try await withTimeout(timeout) {
+            let state = OSAllocatedUnfairLock<(process: SpawnedProcess?, cancelled: Bool, resumed: Bool)>(initialState: (nil, false, false))
+            let finish = OSAllocatedUnfairLock<(@Sendable (Result<Int32, any Error>) -> Void)?>(initialState: nil)
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    let resume: @Sendable (Result<Int32, any Error>) -> Void = { result in
+                        let shouldResume = state.withLock { box in
+                            guard !box.resumed else { return false }
+                            box.resumed = true
+                            return true
+                        }
+                        if shouldResume { continuation.resume(with: result) }
+                    }
+                    finish.withLock { $0 = resume }
+                    if state.withLock({ $0.cancelled }) {
+                        resume(.failure(CancellationError()))
+                        return
+                    }
+                    do {
+                        let process = try SpawnedProcess(quiet, receive: { _ in }, onExit: { code in resume(.success(code)) })
+                        let alreadyCancelled = state.withLock { box in
+                            box.process = process
+                            return box.cancelled
+                        }
+                        if alreadyCancelled {
+                            process.stop()
+                            resume(.failure(CancellationError()))
+                        } else {
+                            process.startReading()
+                        }
+                    } catch {
+                        resume(.failure(error))
+                    }
+                }
+            } onCancel: {
+                let process = state.withLock { box -> SpawnedProcess? in
+                    box.cancelled = true
+                    return box.process
+                }
+                process?.stop()
+                finish.withLock({ $0 })?(.failure(CancellationError()))
+            }
         }
     }
 
@@ -143,28 +197,34 @@ private final class SpawnedProcess: @unchecked Sendable {
 
     private let input: FileHandle
     private let pid: pid_t
-    private let output: any DispatchSourceRead
+    private let output: (any DispatchSourceRead)?
     private let exited: any DispatchSourceProcess
     private let stopped = OSAllocatedUnfairLock(initialState: false)
 
     /// Starts `command`. `receive` gets each chunk of stdout, then nil once
     /// stdout closes or the child exits, after what it wrote: a process it
     /// left behind in a group of its own can keep stdout open.
-    init(_ command: CLICommand, receive: @escaping @Sendable (Data?) -> Void) throws {
+    init(_ command: CLICommand, receive: @escaping @Sendable (Data?) -> Void, onExit: (@Sendable (Int32) -> Void)? = nil) throws {
         var stdin: [Int32] = [-1, -1]
         var stdout: [Int32] = [-1, -1]
         guard pipe(&stdin) == 0 else { throw CLIError.launchFailed(errno) }
-        guard pipe(&stdout) == 0 else {
-            let code = errno
-            stdin.forEach { close($0) }
-            throw CLIError.launchFailed(code)
+        if !command.discardsOutput {
+            guard pipe(&stdout) == 0 else {
+                let code = errno
+                stdin.forEach { close($0) }
+                throw CLIError.launchFailed(code)
+            }
         }
 
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_adddup2(&actions, stdin[0], STDIN_FILENO)
-        posix_spawn_file_actions_adddup2(&actions, stdout[1], STDOUT_FILENO)
+        if command.discardsOutput {
+            posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+        } else {
+            posix_spawn_file_actions_adddup2(&actions, stdout[1], STDOUT_FILENO)
+        }
         posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
         posix_spawn_file_actions_addchdir_np(&actions, command.workingDirectory.path)
 
@@ -182,48 +242,73 @@ private final class SpawnedProcess: @unchecked Sendable {
         var pid: pid_t = 0
         let result = posix_spawn(&pid, command.executable.path, &actions, &attributes, argv, envp)
         close(stdin[0])
-        close(stdout[1])
+        if !command.discardsOutput { close(stdout[1]) }
         guard result == 0 else {
             close(stdin[1])
-            close(stdout[0])
+            if !command.discardsOutput { close(stdout[0]) }
             throw CLIError.launchFailed(result)
         }
 
         // A CLI that exits early must not end the app with SIGPIPE.
         _ = fcntl(stdin[1], F_SETNOSIGPIPE, 1)
-        _ = fcntl(stdout[0], F_SETFL, O_NONBLOCK)
         self.pid = pid
         self.input = FileHandle(fileDescriptor: stdin[1], closeOnDealloc: true)
-        let fd = stdout[0]
-        let output = DispatchSource.makeReadSource(fileDescriptor: fd, queue: Self.queue)
         let exited = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: Self.queue)
-        self.output = output
         self.exited = exited
-        Self.running.withLock { $0[self.pid] = self }
 
-        let end = {
-            guard !output.isCancelled else { return }
-            output.cancel()
-            exited.cancel()
-            receive(nil)
+        if command.discardsOutput {
+            self.output = nil
+            Self.running.withLock { $0[self.pid] = self }
+            let inputHandle = self.input
+            let stoppedLock = self.stopped
+            exited.setEventHandler {
+                guard
+                    stoppedLock.withLock({ wasStopped in
+                        defer { wasStopped = true }
+                        return !wasStopped
+                    })
+                else { return }
+                exited.cancel()
+                try? inputHandle.close()
+                var status: Int32 = 0
+                let waited = waitpid(pid, &status, 0)
+                // Clean up any helper processes left in the process group.
+                kill(-pid, SIGTERM)
+                Self.reap(pid, deadline: .now() + Self.stopGrace, reaped: waited > 0)
+                let code: Int32 = waited > 0 ? ((status & 0x7f) == 0 ? ((status >> 8) & 0xff) : -(status & 0x7f)) : -1
+                onExit?(code)
+            }
+        } else {
+            _ = fcntl(stdout[0], F_SETFL, O_NONBLOCK)
+            let fd = stdout[0]
+            let output = DispatchSource.makeReadSource(fileDescriptor: fd, queue: Self.queue)
+            self.output = output
+            Self.running.withLock { $0[self.pid] = self }
+
+            let end = {
+                guard !output.isCancelled else { return }
+                output.cancel()
+                exited.cancel()
+                receive(nil)
+            }
+            // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
+            output.setEventHandler { if Self.drain(fd, into: receive, chunks: 1) { end() } }
+            exited.setEventHandler {
+                // A stop meanwhile may have closed the descriptor.
+                guard !output.isCancelled else { return }
+                // Bounded: a process the CLI left behind may keep writing.
+                _ = Self.drain(fd, into: receive, chunks: CLIProcess.maxOutputBytes / Self.chunkSize + 1)
+                end()
+            }
+            output.setCancelHandler { close(fd) }
         }
-        // One chunk per event, so a CLI that floods its output never holds the queue every CLI shares.
-        output.setEventHandler { if Self.drain(fd, into: receive, chunks: 1) { end() } }
-        exited.setEventHandler {
-            // A stop meanwhile may have closed the descriptor.
-            guard !output.isCancelled else { return }
-            // Bounded: a process the CLI left behind may keep writing.
-            _ = Self.drain(fd, into: receive, chunks: CLIProcess.maxOutputBytes / Self.chunkSize + 1)
-            end()
-        }
-        output.setCancelHandler { close(fd) }
         try? input.write(contentsOf: Data(command.input.map { $0 + "\n" }.joined().utf8))
         if command.closesInput { try? input.close() }
     }
 
     /// Starts reading stdout; until then no chunk comes.
     func startReading() {
-        output.resume()
+        output?.resume()
         exited.resume()
     }
 
@@ -258,7 +343,7 @@ private final class SpawnedProcess: @unchecked Sendable {
             })
         else { return }
         exited.cancel()
-        output.cancel()
+        output?.cancel()
         try? input.close()
         kill(-pid, SIGTERM)
         Self.reap(pid, deadline: .now() + Self.stopGrace, reaped: false)

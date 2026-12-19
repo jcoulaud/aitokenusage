@@ -123,14 +123,16 @@ notarization. By default the bundle is signed ad hoc.
   account (its ids, email and plan tier) and keeps nothing else. It reads
   that file, or the file a link to it points at, only when it is a regular
   file of at most 32 MB.
-- **No prompts, no tokens spent, no sign-in.** No probe runs a model, opens
+- **No prompts, no tokens spent, no background sign-in.** No background probe runs a model, opens
   a browser or starts a sign-in:
 
   | Tool | What the app runs | Time limit |
   | --- | --- | --- |
-  | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests. Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s |
+  | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests (and `claude auth status --json` only when limits are unavailable to tell a signed-out CLI from an outage or API login). Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s |
   | Codex | `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`. | 20 s |
   | Antigravity | `agy --version`, then `agy usage --json` from version 1.5.22. An older `agy` is never asked. | 10 s, then 60 s |
+
+- **Explicit sign-in.** Only when you click **Sign in** on a signed-out Claude Code or Codex tool, the app runs `claude auth login` or `codex login` with stdout and stderr discarded so the official CLI can open your browser and save its own login. AI Token Usage never sees the login URL or credentials.
 
 - **Contained probes.** Each CLI starts with no shell, in an empty folder
   (`$TMPDIR/app.aitokenusage/probe`), with stderr discarded, in a process

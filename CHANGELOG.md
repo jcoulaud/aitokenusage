@@ -9,7 +9,10 @@ line under Unreleased. -->
 ## Unreleased
 
 - Finds Codex inside newer ChatGPT desktop app builds.
-- Shows sign-in instructions when Claude Code reports that it is signed out,
+- Adds a one-click **Sign in** button for signed-out Claude Code and Codex
+  tools that opens the official browser sign-in flow and refreshes
+  automatically once you finish (with a Terminal command fallback if needed).
+- Recognizes when Claude Code is signed out or uses an API/third-party login
   instead of saying its answer had no limits.
 - Fits longer outage banners on one line without cutting off the end, and keeps
   each tool's command controls grouped with its row in Settings › Tools.

@@ -406,8 +406,8 @@ import Testing
         let status = try #require(snapshot.tools.first { $0.provider == .codex })
         #expect(status.state == .signedOut)
         #expect(status.executable == ResolvedExecutable(url: codex, source: .bundled))
-        #expect(status.summary.contains("Copy and run the sign-in command in Terminal."))
-        #expect(status.action == .copy("'\(codex.path)' login"))
+        #expect(status.summary.contains("Sign in once in your browser."))
+        #expect(status.action == .signIn(fallbackCommand: "'\(codex.path)' login"))
     }
 
     @Test func fallsBackToNextAutomaticCandidateOnlyOnLaunchFailure() async throws {
@@ -462,7 +462,69 @@ import Testing
         let status = try #require(snapshot.tools.first { $0.provider == .codex })
         #expect(status.state == .signedOut)
         #expect(status.executable == ResolvedExecutable(url: codex, source: .bundled))
-        #expect(status.action == .copy("'\(codex.path)' login"))
+        #expect(status.action == .signIn(fallbackCommand: "'\(codex.path)' login"))
+    }
+
+    @Test func classifiesAmbiguousClaudeUsageThroughAuthStatus() async throws {
+        let noLimits =
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":"#
+            + #"{"subscription_type":null,"rate_limits_available":false}}}"#
+        try installScript(
+            "claude",
+            """
+            if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+              echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'
+              exit 1
+            fi
+            read init; read usage
+            echo '\(noLimits)'
+            """)
+        let signedOut = await reader().read()
+        #expect(signedOut.tools.first?.state == .signedOut)
+        #expect(signedOut.tools.first?.action == .signIn(fallbackCommand: "claude auth login"))
+
+        try installScript(
+            "claude",
+            """
+            if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+              echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}'
+              exit 0
+            fi
+            read init; read usage
+            echo '\(noLimits)'
+            """)
+        let apiKey = await reader().read()
+        #expect(apiKey.tools.first?.state == .noPlan)
+
+        try installScript(
+            "claude",
+            """
+            if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+              echo 'error: unknown option'
+              exit 1
+            fi
+            read init; read usage
+            echo '\(noLimits)'
+            """)
+        let unknown = await reader().read()
+        #expect(unknown.tools.first?.state == .failing("its answer had no limits"))
+    }
+
+    @Test func runsExplicitSignInAndReportsExitStatus() async throws {
+        try installScript(
+            "claude",
+            """
+            echo "$*" > "$HOME/signin-args"
+            [ "$1" = "auth" ] && [ "$2" = "login" ] && exit 0
+            exit 1
+            """)
+        let ok = await reader().signIn(.claude, timeout: .seconds(5))
+        #expect(ok)
+        #expect(try String(contentsOf: home.appending(path: "signin-args"), encoding: .utf8) == "auth login\n")
+
+        try installScript("claude", "exit 1")
+        let failed = await reader().signIn(.claude, timeout: .seconds(5))
+        #expect(!failed)
     }
 
     @Test func switchesBetweenExplicitOverrideAndAutomaticResolution() async throws {

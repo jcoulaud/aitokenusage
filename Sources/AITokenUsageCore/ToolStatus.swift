@@ -101,6 +101,7 @@ extension ToolStatus {
 
 /// What the person can do about a tool's state.
 package enum ToolAction: Equatable, Sendable {
+    case signIn(fallbackCommand: String)
     case copy(String)
     case locate
     case open(URL, title: String)
@@ -108,6 +109,7 @@ package enum ToolAction: Equatable, Sendable {
 
     package var title: String {
         switch self {
+        case .signIn: "Sign in"
         case .copy: "Copy"
         case .locate: "Locate…"
         case .open(_, let title): title
@@ -117,6 +119,7 @@ package enum ToolAction: Equatable, Sendable {
 
     package var help: String {
         switch self {
+        case .signIn: "Open your browser to sign in"
         case .copy(let command): "Copy “\(command)” to paste in Terminal"
         case .locate: "Choose the command on this Mac"
         case .open(let url, _): "Open \(url.host() ?? "the guide")"
@@ -132,13 +135,24 @@ extension ToolStatus {
         case .off: "Off: its limits are not read."
         case .notInstalled: "The `\(provider.executableName)` command isn’t installed or couldn’t be found."
         case .signedOut:
-            if let executable, executable.source != .searchPath {
+            if provider.signInArguments != nil {
+                if provider == .claude, executable?.source == .bundled {
+                    "Claude Desktop and Claude Code use separate sign-ins. Continue in your browser once."
+                } else {
+                    "Signed out. Sign in once in your browser."
+                }
+            } else if let executable, executable.source != .searchPath {
                 "Signed out. Copy and run the sign-in command in Terminal."
             } else {
                 "Signed out. Run `\(provider.signInCommand)` in Terminal."
             }
         case .pending: "Waiting for the next refresh."
-        case .noPlan: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
+        case .noPlan:
+            switch provider {
+            case .codex: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
+            case .claude: "Claude Code uses an API or third-party login with no plan limits. You can turn off Claude Code here."
+            case .antigravity: "This account has no plan limits. You can turn off Antigravity here."
+            }
         case .missingCLI: "Couldn’t find the `\(provider.executableName)` command. Choose it if it’s already installed."
         case .tooOld(let version):
             if let minimum = provider.minimumVersion {
@@ -159,11 +173,13 @@ extension ToolStatus {
         case .missingCLI: .locate
         case .tooOld: .open(provider.installPage, title: "Update Guide ↗")
         case .signedOut:
-            if let executable, executable.source != .searchPath {
-                .copy(provider.signInCommand(for: executable.url))
-            } else {
-                .copy(provider.signInCommand)
-            }
+            let command =
+                if let executable, executable.source != .searchPath {
+                    provider.signInCommand(for: executable.url)
+                } else {
+                    provider.signInCommand
+                }
+            return provider.signInArguments != nil ? .signIn(fallbackCommand: command) : .copy(command)
         case .pending, .failing, .ready(_, .some): .retry
         case .off, .noPlan, .ready(_, .none), .hidden: nil
         }

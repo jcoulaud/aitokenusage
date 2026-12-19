@@ -136,10 +136,19 @@ import Testing
 
     @Test func failsWithoutLimits() throws {
         let prefix = #"{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"#
-        let signedIn = try #require(try answer(prefix + #""subscription_type":"max","rate_limits_available":false}}}"#))
-        #expect(throws: ProbeError.noLimits) { try ClaudeProbe.accountUsage(signedIn, account: Self.account, folder: Self.folder, checkedAt: .now) }
-        let signedOut = try #require(try answer(prefix + #""subscription_type":null,"rate_limits_available":false}}}"#))
-        #expect(throws: ProbeError.notSignedIn) { try ClaudeProbe.accountUsage(signedOut, account: Self.account, folder: Self.folder, checkedAt: .now) }
+        let usage = try #require(try answer(prefix + #""rate_limits_available":false}}}"#))
+        #expect(throws: ProbeError.noLimits) { try ClaudeProbe.accountUsage(usage, account: Self.account, folder: Self.folder, checkedAt: .now) }
+    }
+
+    @Test func classifiesClaudeAuthStatus() {
+        let classify = { (json: String) in ClaudeProbe.classifyAuthStatus(Data(json.utf8)) }
+        #expect(classify(#"{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}"#) == .notSignedIn)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}"#) == .noPlan)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}"#) == .noPlan)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}"#) == .noLimits)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}"#) == .noLimits)
+        #expect(classify("not json") == .noLimits)
+        #expect(classify("{}") == .noLimits)
     }
 
     @Test func sendsOnlyControlRequests() throws {
