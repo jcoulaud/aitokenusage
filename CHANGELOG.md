@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.7.1 - Pending
+## 0.7.1 - 2026-12-19
 
 - Finds Codex inside newer ChatGPT desktop app builds, without nagging in the
   menu bar when you have not set up Codex.
