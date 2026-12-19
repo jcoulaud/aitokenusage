@@ -481,7 +481,11 @@ import Testing
             """)
         let signedOut = await reader().read()
         #expect(signedOut.tools.first?.state == .signedOut)
-        #expect(signedOut.tools.first?.action == .signIn(fallbackCommand: "claude auth login"))
+        // Two visible folders (`.claude` and `.claude-copy`): ambiguous, so offers Terminal copy.
+        #expect(signedOut.tools.first?.action == .copy("claude auth login"))
+        let singleFolder = await reader().read(hidden: [home.appending(path: ".claude-copy").path])
+        #expect(singleFolder.tools.first?.state == .signedOut)
+        #expect(singleFolder.tools.first?.action == .signIn(fallbackCommand: "claude auth login"))
 
         try installScript(
             "claude",
