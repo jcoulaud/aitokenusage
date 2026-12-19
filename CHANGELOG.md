@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.7.0 - Pending
+## 0.7.0 - 2026-12-19
 
 - Finds Claude Code and Codex automatically inside Claude Desktop, Codex,
   ChatGPT, editor extensions and more package-manager folders, without needing
