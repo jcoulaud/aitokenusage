@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.7.1 - Pending
+
 - Finds Codex inside newer ChatGPT desktop app builds, without nagging in the
   menu bar when you have not set up Codex.
 - Adds a one-click **Sign in** button for signed-out Claude Code, Codex, and
