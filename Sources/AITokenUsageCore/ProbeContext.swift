@@ -155,9 +155,14 @@ package struct ProbeContext: Sendable {
             guard (try? FileManager.default.contentsOfDirectory(atPath: macOS.path))?.contains("claude") == true else { return nil }
             return macOS.appending(path: "claude")
         case .codex:
-            let resources = bundle.appending(path: "Contents/Resources", directoryHint: .isDirectory)
-            guard (try? FileManager.default.contentsOfDirectory(atPath: resources.path))?.contains("codex") == true else { return nil }
-            return resources.appending(path: "codex")
+            for relative in ["Contents/Resources", "Contents/Resources/codex-cli/bin"] {
+                let folder = bundle.appending(path: relative, directoryHint: .isDirectory)
+                if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.contains("codex") == true {
+                    let candidate = folder.appending(path: "codex")
+                    if isExecutableRegularFile(candidate) { return candidate }
+                }
+            }
+            return nil
         case .antigravity:
             return nil
         }
@@ -272,12 +277,14 @@ package struct ProbeContext: Sendable {
         return candidates
     }
 
-    /// `{Codex,ChatGPT}.app/Contents/Resources/codex` in `/Applications` and `~/Applications`.
+    /// `{Codex,ChatGPT}.app` bundled `codex` binaries in `/Applications` and `~/Applications`.
     private func codexDesktopBinaries() -> [URL] {
         applicationsDirectories.flatMap { dir in
             [
                 dir.appending(path: "Codex.app/Contents/Resources/codex"),
+                dir.appending(path: "Codex.app/Contents/Resources/codex-cli/bin/codex"),
                 dir.appending(path: "ChatGPT.app/Contents/Resources/codex"),
+                dir.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/bin/codex"),
             ]
         }
     }

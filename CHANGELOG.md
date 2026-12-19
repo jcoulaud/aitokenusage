@@ -8,6 +8,12 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Finds Codex inside newer ChatGPT desktop app builds.
+- Shows sign-in instructions when Claude Code reports that it is signed out,
+  instead of saying its answer had no limits.
+- Fits longer outage banners on one line without cutting off the end, and keeps
+  each tool's command controls grouped with its row in Settings › Tools.
+
 ## 0.7.0 - 2026-12-19
 
 - Finds Claude Code and Codex automatically inside Claude Desktop, Codex,

@@ -272,12 +272,13 @@ private struct OutageTile: View {
     var body: some View {
         let message = "\(status.provider.displayName): \(status.summary)"
         Tile(vertical: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: status.severity == .unknown ? "questionmark.circle" : "exclamationmark.triangle.fill")
                     .foregroundStyle(status.severity == .unknown ? Theme.tertiaryInk : status.severity == .major ? Theme.critical : Theme.warn)
                 Text(message)
                     .foregroundStyle(Theme.secondaryInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.9)
                     .truncationMode(.tail)
                     .layoutPriority(1)
                     .help(message)

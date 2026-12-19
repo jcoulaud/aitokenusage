@@ -129,6 +129,9 @@ import Testing
         #expect(throws: ProbeError.noLimits) {
             try answer(#"{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"nope"}}"#)
         }
+        #expect(throws: ProbeError.notSignedIn) {
+            try answer(#"{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"Not logged in. Please sign in."}}"#)
+        }
     }
 
     @Test func failsWithoutLimits() throws {
