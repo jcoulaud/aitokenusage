@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The result of one refresh.
 package struct UsageSnapshot: Sendable {
@@ -29,6 +30,8 @@ package actor UsageReader {
     private var lastReading: [URL: AccountUsage] = [:]
     /// What each folder's last probe returned, which a read of other providers keeps.
     private var lastResults: Results = [:]
+    /// The executable each provider last ran with, kept across partial reads.
+    private var lastExecutables: [Provider: ResolvedExecutable] = [:]
 
     package init(context: ProbeContext) {
         self.context = context
@@ -43,10 +46,10 @@ package actor UsageReader {
     /// slow one answers. Its tools are empty: a tool still probing would
     /// show as signed out.
     package func read(
-        off: Set<Provider> = [], hidden: Set<String> = [], added: [URL] = [], only: Set<Provider>? = nil,
+        off: Set<Provider> = [], hidden: Set<String> = [], added: [URL] = [], executables: [Provider: URL] = [:], only: Set<Provider>? = nil,
         includeNew: Bool = true, progress: (@Sendable (UsageSnapshot) async -> Void)? = nil
     ) async -> UsageSnapshot {
-        context = context.rescanned()
+        context = context.prepared(off: off, overrides: executables)
         let folders = ConfigFolder.all(in: context.home, off: off, added: added)
         let previous = lastResults.filter { url, _ in
             guard !hidden.contains(url.path), let folder = folders.first(where: { $0.url == url }) else { return false }
@@ -56,20 +59,25 @@ package actor UsageReader {
         let readFolders = folders.filter { !hidden.contains($0.url.path) }
         let probed = readFolders.filter { (only?.contains($0.provider) ?? true) || (includeNew && previous[$0.url] == nil) }
         let last = lastReading
-        let snapshot = { [context] (fresh: Results, withTools: Bool) in
+        let previousExecutables = lastExecutables.filter { provider, executable in
+            !off.contains(provider) && !(only?.contains(provider) ?? true)
+                && (executables[provider] == nil || executables[provider] == executable.url)
+        }
+        let snapshot = { [context] (fresh: Results, used: [Provider: ResolvedExecutable], withTools: Bool) in
             Self.snapshot(
                 results: previous.merging(fresh) { $1 }, fresh: Set(fresh.keys), last: last, folders: folders, readFolders: readFolders,
-                off: off, withTools: withTools, context: context)
+                off: off, usedExecutables: previousExecutables.merging(used) { $1 }, withTools: withTools, context: context)
         }
         try? context.prepare()
-        let fresh = await probeAll(probed) { done in
+        let outcome = await probeAll(probed) { done, used in
             guard let progress, !Task.isCancelled else { return }
-            await progress(snapshot(done, false))
+            await progress(snapshot(done, used, false))
         }
-        let final = snapshot(fresh, !Task.isCancelled)
+        let final = snapshot(outcome.results, outcome.executables, !Task.isCancelled)
         if !Task.isCancelled {
             lastReading = final.accountByFolder
-            lastResults = previous.merging(fresh) { $1 }
+            lastResults = previous.merging(outcome.results) { $1 }
+            lastExecutables = previousExecutables.merging(outcome.executables) { $1 }
             for (url, reading) in lastReading {
                 if case .success = lastResults[url] { lastResults[url] = .success(reading) }
             }
@@ -79,7 +87,7 @@ package actor UsageReader {
 
     private static func snapshot(
         results: Results, fresh: Set<URL>, last: [URL: AccountUsage], folders: [ConfigFolder], readFolders: [ConfigFolder], off: Set<Provider>,
-        withTools: Bool, context: ProbeContext
+        usedExecutables: [Provider: ResolvedExecutable], withTools: Bool, context: ProbeContext
     ) -> UsageSnapshot {
         let merged = merge(folders: readFolders, results: results, last: last, fresh: fresh) { $0.accountID(home: context.home) }
         let tools = Provider.allCases.filter { _ in withTools }.map { provider in
@@ -90,7 +98,7 @@ package actor UsageReader {
                     provider, folders: own, results: results.filter { !merged.passing.contains($0.key) },
                     accounts: merged.accounts.count { $0.provider == provider },
                     allHidden: own.isEmpty && folders.contains { $0.provider == provider },
-                    isInstalled: context.executable(provider.executableName) != nil, hasApp: context.hasApp(provider))
+                    executable: usedExecutables[provider] ?? context.executable(for: provider), hasApp: context.hasApp(provider))
         }
         return UsageSnapshot(
             accounts: merged.accounts, stale: merged.stale, tools: tools, folders: folders,
@@ -98,11 +106,28 @@ package actor UsageReader {
             signedOutIDs: withTools ? merged.signedOutIDs : [])
     }
 
+    /// Resolves bundled fallback candidates at most once per provider during a refresh.
+    private final class FallbackCache: Sendable {
+        private let cached = OSAllocatedUnfairLock<[Provider: [ResolvedExecutable]]>(initialState: [:])
+
+        func bundled(for provider: Provider, excluding tried: Set<String>, in context: ProbeContext) -> [ResolvedExecutable] {
+            let candidates = cached.withLock { store in
+                if let existing = store[provider] { return existing }
+                let found = context.bundledExecutables(for: provider)
+                store[provider] = found
+                return found
+            }
+            return candidates.filter { !tried.contains($0.url.resolvingSymlinksInPath().path) }
+        }
+    }
+
     /// Probes `folders` at once, each Claude account once: folders signed in
     /// to one account take the first one's result, and the next one is
     /// probed only when that fails. `each` gets the results so far as each
     /// account's probe ends.
-    private func probeAll(_ folders: [ConfigFolder], each: (Results) async -> Void) async -> Results {
+    private func probeAll(
+        _ folders: [ConfigFolder], each: (Results, [Provider: ResolvedExecutable]) async -> Void
+    ) async -> (results: Results, executables: [Provider: ResolvedExecutable]) {
         var groups: [[ConfigFolder]] = []
         var groupOfAccount: [AccountUsage.ID: Int] = [:]
         for folder in folders {
@@ -114,27 +139,35 @@ package actor UsageReader {
                 groups.append([folder])
             }
         }
-        return await withTaskGroup(of: Results.self) { [context] group in
+        let fallbacks = FallbackCache()
+        return await withTaskGroup(of: (Results, [Provider: ResolvedExecutable]).self) { [context] group in
             for siblings in groups {
-                group.addTask { await Self.probe(siblings, in: context) }
+                group.addTask { await Self.probe(siblings, in: context, fallbacks: fallbacks) }
             }
             var results = Results()
-            for await done in group {
+            var executables: [Provider: ResolvedExecutable] = [:]
+            for await (done, used) in group {
                 results.merge(done) { $1 }
-                if !Task.isCancelled { await each(results) }
+                executables.merge(used) { $1 }
+                if !Task.isCancelled { await each(results, executables) }
             }
-            return results
+            return (results, executables)
         }
     }
 
     /// The first of `siblings` to answer gives its reading, under each
     /// one's own folder name, to every other one, but to a folder found
     /// signed out or switched to another account meanwhile.
-    private static func probe(_ siblings: [ConfigFolder], in context: ProbeContext) async -> Results {
+    private static func probe(
+        _ siblings: [ConfigFolder], in context: ProbeContext, fallbacks: FallbackCache
+    ) async -> (Results, [Provider: ResolvedExecutable]) {
         var results = Results()
+        var executables: [Provider: ResolvedExecutable] = [:]
         for folder in siblings {
-            do {
-                let usage = try await probe(folder, in: context)
+            let (result, used) = await probe(folder, in: context, fallbacks: fallbacks)
+            if let used { executables[folder.provider] = used }
+            switch result {
+            case .success(let usage):
                 for sibling in siblings {
                     if case .failure(let error) = results[sibling.url], let failure = error as? ProbeError,
                         failure == .notSignedIn || failure == .accountChanged
@@ -143,13 +176,13 @@ package actor UsageReader {
                     }
                     results[sibling.url] = .success(sibling == folder ? usage : usage.read(through: sibling, insteadOf: folder))
                 }
-                return results
-            } catch {
+                return (results, executables)
+            case .failure(let error):
                 results[folder.url] = .failure(error)
-                if Task.isCancelled { return results }
+                if Task.isCancelled { return (results, executables) }
             }
         }
-        return results
+        return (results, executables)
     }
 
     /// What a refresh shows.
@@ -228,11 +261,45 @@ package actor UsageReader {
             readings: readings, readNow: Set(shown.values.compactMap { $0.source == .fresh ? $0.usage.id : nil }), signedOutIDs: signedOutIDs)
     }
 
-    private static func probe(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
+    private static func probe(
+        _ folder: ConfigFolder, in context: ProbeContext, fallbacks: FallbackCache
+    ) async -> (Result<AccountUsage, any Error>, ResolvedExecutable?) {
+        let initial = context.executables(for: folder.provider)
+        guard !initial.isEmpty else { return (.failure(ProbeError.cliNotFound), nil) }
+        var lastError: any Error = ProbeError.cliNotFound
+        var lastCandidate: ResolvedExecutable?
+        for candidate in initial {
+            do {
+                return (.success(try await runProbe(folder, executable: candidate, in: context)), candidate)
+            } catch CLIError.launchFailed(let code) {
+                lastError = CLIError.launchFailed(code)
+                lastCandidate = candidate
+            } catch {
+                return (.failure(error), candidate)
+            }
+        }
+        // Only automatic search-path candidates fall back to bundled binaries on launch failure.
+        if initial.first?.source == .searchPath {
+            let tried = Set(initial.map { $0.url.resolvingSymlinksInPath().path })
+            for candidate in fallbacks.bundled(for: folder.provider, excluding: tried, in: context) {
+                do {
+                    return (.success(try await runProbe(folder, executable: candidate, in: context)), candidate)
+                } catch CLIError.launchFailed(let code) {
+                    lastError = CLIError.launchFailed(code)
+                    lastCandidate = candidate
+                } catch {
+                    return (.failure(error), candidate)
+                }
+            }
+        }
+        return (.failure(lastError), lastCandidate)
+    }
+
+    private static func runProbe(_ folder: ConfigFolder, executable: ResolvedExecutable, in context: ProbeContext) async throws -> AccountUsage {
         switch folder.provider {
-        case .claude: try await ClaudeProbe.read(folder, in: context)
-        case .codex: try await CodexProbe.read(folder, in: context)
-        case .antigravity: try await AntigravityProbe.read(folder, in: context)
+        case .claude: try await ClaudeProbe.read(folder, executable: executable, in: context)
+        case .codex: try await CodexProbe.read(folder, executable: executable, in: context)
+        case .antigravity: try await AntigravityProbe.read(folder, executable: executable, in: context)
         }
     }
 }

@@ -93,6 +93,10 @@ final class Preferences {
     var hiddenFolderPaths: Set<String> { didSet { defaults.set(hiddenFolderPaths.sorted(), forKey: Key.hiddenFolderPaths) } }
     /// The config folders the person added, outside the ones the app finds in the home folder.
     var addedFolderPaths: [String] { didSet { defaults.set(addedFolderPaths, forKey: Key.addedFolderPaths) } }
+    /// Explicit CLI executable paths chosen by the person, per provider.
+    var customExecutablePaths: [Provider: String] {
+        didSet { defaults.set(Dictionary(uniqueKeysWithValues: customExecutablePaths.map { ($0.key.rawValue, $0.value) }), forKey: Key.customExecutablePaths) }
+    }
     var unusedQuotaAlerts: Bool { didSet { defaults.set(unusedQuotaAlerts, forKey: Key.unusedQuotaAlerts) } }
     var alertHoursBeforeReset: Int { didSet { defaults.set(alertHoursBeforeReset, forKey: Key.alertHoursBeforeReset) } }
     var alertMaxUsedPercent: Int { didSet { defaults.set(alertMaxUsedPercent, forKey: Key.alertMaxUsedPercent) } }
@@ -147,10 +151,18 @@ final class Preferences {
         offTools = Set((defaults.stringArray(forKey: Key.offTools) ?? []).compactMap(Provider.init))
         hiddenFolderPaths = Set(defaults.stringArray(forKey: Key.hiddenFolderPaths) ?? [])
         addedFolderPaths = defaults.stringArray(forKey: Key.addedFolderPaths) ?? []
+        let rawExecutables = defaults.dictionary(forKey: Key.customExecutablePaths) as? [String: String] ?? [:]
+        customExecutablePaths = rawExecutables.reduce(into: [:]) { result, pair in
+            if let provider = Provider(rawValue: pair.key), !pair.value.isEmpty { result[provider] = pair.value }
+        }
         unusedQuotaAlerts = defaults.bool(forKey: Key.unusedQuotaAlerts)
         alertHoursBeforeReset = defaults.integer(forKey: Key.alertHoursBeforeReset)
         alertMaxUsedPercent = defaults.integer(forKey: Key.alertMaxUsedPercent)
         sentAlerts = defaults.dictionary(forKey: Key.sentAlerts) as? [String: Date] ?? [:]
+    }
+
+    var customExecutableURLs: [Provider: URL] {
+        customExecutablePaths.mapValues { URL(filePath: $0) }
     }
 
     func visiblePath(_ path: String, fallback: String) -> String {
@@ -188,6 +200,7 @@ final class Preferences {
         static let globalShortcut = "globalShortcut"
         static let tintsMenuBar = "tintsMenuBar"
         static let addedFolderPaths = "addedFolderPaths"
+        static let customExecutablePaths = "customExecutablePaths"
         static let resetTimes = "resetTimes"
         static let compactPopover = "compactPopover"
         static let showsPaceNotes = "showsPaceNotes"

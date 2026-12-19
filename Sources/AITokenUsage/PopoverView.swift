@@ -270,15 +270,21 @@ private struct OutageTile: View {
     let status: ServiceStatus
 
     var body: some View {
+        let message = "\(status.provider.displayName): \(status.summary)"
         Tile(vertical: 10) {
             HStack(spacing: 8) {
                 Image(systemName: status.severity == .unknown ? "questionmark.circle" : "exclamationmark.triangle.fill")
                     .foregroundStyle(status.severity == .unknown ? Theme.tertiaryInk : status.severity == .major ? Theme.critical : Theme.warn)
-                Text("\(status.provider.displayName): \(status.summary)")
+                Text(message)
                     .foregroundStyle(Theme.secondaryInk)
-                Spacer()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                    .help(message)
+                Spacer(minLength: 4)
                 Link("Status ↗", destination: status.page)
                     .foregroundStyle(Theme.ink)
+                    .fixedSize()
             }
             .font(.system(size: 12))
         }
@@ -294,9 +300,15 @@ private struct UpdateTile: View {
         Tile(vertical: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.ink)
-                Text("Version \(version) is available").foregroundStyle(Theme.secondaryInk)
-                Spacer()
-                Button("Update…", action: show).buttonStyle(.link).foregroundStyle(Theme.ink)
+                Text("Version \(version) is available")
+                    .foregroundStyle(Theme.secondaryInk)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                Button("Update…", action: show)
+                    .buttonStyle(.link)
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize()
             }
             .font(.system(size: 12))
         }

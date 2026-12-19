@@ -55,8 +55,9 @@ from its own config folder shows too, such as `~/.claude-work` or
   popover. Open the popover from any app with a shortcut you record, such as
   ⌃⌥U.
 - **Tools at a glance.** Settings lists each supported tool: ready, signed
-  out (with the command to sign in), not installed or too old (with its
-  install page), or failing (with the reason). Turn a tool or one of its
+  out (with the command to sign in), missing (with Locate… to pick an
+  existing command), not installed or too old (with its guide), or failing
+  (with the reason). Turn a tool or one of its
   account folders off and the app never starts its CLI for it. When a tool
   needs a step from you, a dot shows on the menu bar icon and the popover
   lists the step. Retry checks only that tool. Set a local alias for each
@@ -93,8 +94,11 @@ brew install --cask jcoulaud/tap/aitokenusage
 - macOS 14 or later, on Apple silicon or Intel.
 - Claude Code, Codex or the Antigravity CLI (`agy` 1.5.22 or
   later), installed and signed in. The app finds them in the usual install
-  folders: `~/.local/bin`, `~/.claude/local`, Bun, npm, Volta,
-  Homebrew, then the shims of mise, asdf and fnm, and the newest nvm Node.
+  folders (`~/.local/bin`, `~/.claude/local`, Bun, npm, Volta, pnpm, Yarn,
+  Cargo, Homebrew, Nix, version-manager shims and Node versions), as well as
+  official signed binaries bundled inside Claude Desktop, Codex, ChatGPT and
+  editor extensions (VS Code, Cursor, Windsurf and Antigravity). You can also
+  locate a command manually in Settings › Tools.
 
 ## Build and run
 

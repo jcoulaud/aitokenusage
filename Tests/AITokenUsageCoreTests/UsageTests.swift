@@ -384,10 +384,20 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
     @Test func offersTheNextStep() {
         let action = { (state: ToolStatus.State) in ToolStatus(provider: .codex, state: state).action?.title }
         #expect(action(.signedOut) == "Copy")
-        #expect(action(.tooOld(version: "1")) == "Install")
+        #expect(action(.missingCLI) == "Locate…")
+        #expect(action(.notInstalled) == "Setup Guide ↗")
+        #expect(action(.tooOld(version: "1")) == "Update Guide ↗")
         #expect(action(.ready(accounts: 1, problem: "x")) == "Retry")
         #expect(action(.ready(accounts: 1, problem: nil)) == nil)
         #expect(ToolStatus(provider: .codex, state: .signedOut).summary == "Signed out. Run `codex login` in Terminal.")
+        #expect(
+            ToolStatus(provider: .antigravity, state: .tooOld(version: "1.5.20")).summary
+                == "Version 1.5.20 can’t report usage. Update to 1.5.22 or later.")
+        let bundled = ToolStatus(
+            provider: .codex, state: .signedOut,
+            executable: ResolvedExecutable(url: URL(filePath: "/Applications/Codex.app/Contents/Resources/codex"), source: .bundled))
+        #expect(bundled.summary == "Signed out. Sign in in Codex, or copy the Terminal command.")
+        #expect(bundled.action == .copy("'/Applications/Codex.app/Contents/Resources/codex' login"))
     }
 }
 

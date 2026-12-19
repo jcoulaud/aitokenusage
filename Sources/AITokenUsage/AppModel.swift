@@ -131,6 +131,20 @@ final class AppModel {
         preferences.hiddenFolderPaths.remove(path)
     }
 
+    /// Saves `url` (or its bundled binary if it is an app bundle) as the
+    /// executable for `provider` and turns the tool on. False when the file is
+    /// not an executable command.
+    func setExecutable(_ url: URL, for provider: Provider) -> Bool {
+        guard let valid = ProbeContext.validatedExecutable(url, for: provider) else { return false }
+        preferences.customExecutablePaths[provider] = valid.path
+        preferences.offTools.remove(provider)
+        return true
+    }
+
+    func clearExecutable(for provider: Provider) {
+        preferences.customExecutablePaths.removeValue(forKey: provider)
+    }
+
     /// The added folders the last read did not find, such as one on a drive
     /// not connected, or one signed out since.
     var missingAddedPaths: [String] {
@@ -142,10 +156,13 @@ final class AppModel {
         read(only: nil)
     }
 
-    /// Reads, when the popover opens, the tools read longer than `popoverRefreshAge` ago.
+    /// Reads, when the popover opens, tools read longer than `popoverRefreshAge`
+    /// ago and any enabled tool currently missing its CLI.
     func refreshIfOld() {
         let old = schedule.olderThan(Self.popoverRefreshAge, off: preferences.offTools, at: .now)
-        if !old.isEmpty { read(only: old) }
+        let missing = Set(tools.filter { $0.state == .missingCLI }.map(\.provider)).subtracting(preferences.offTools)
+        let due = old.union(missing)
+        if !due.isEmpty { read(only: due) }
     }
 
     func retry(_ provider: Provider) {
@@ -163,7 +180,7 @@ final class AppModel {
     /// whose accounts and alerts must not show, and reads the new one.
     private func followReadSettings() {
         withObservationTracking {
-            _ = (preferences.offTools, preferences.hiddenFolderPaths, preferences.addedFolderPaths)
+            _ = (preferences.offTools, preferences.hiddenFolderPaths, preferences.addedFolderPaths, preferences.customExecutablePaths)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -183,8 +200,8 @@ final class AppModel {
     private func refresh(only providers: Set<Provider>?, includeNew: Bool) async {
         let previous = accounts
         let snapshot = await reader.read(
-            off: preferences.offTools, hidden: preferences.hiddenFolderPaths, added: preferences.addedFolderPaths.map { URL(filePath: $0) }, only: providers,
-            includeNew: includeNew
+            off: preferences.offTools, hidden: preferences.hiddenFolderPaths, added: preferences.addedFolderPaths.map { URL(filePath: $0) },
+            executables: preferences.customExecutableURLs, only: providers, includeNew: includeNew
         ) {
             @MainActor [weak self] partial in
             // Checked on the main actor: a read stopped for a newer one shows nothing more.

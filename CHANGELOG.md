@@ -8,6 +8,14 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Finds Claude Code and Codex automatically inside Claude Desktop, Codex,
+  ChatGPT, editor extensions and more package-manager folders, without needing
+  a separate CLI install.
+- When a command cannot be found, you can locate it directly instead of being
+  sent to documentation, and the popover re-checks missing tools as soon as
+  you open it.
+- Outage banners in the popover stay on a single line instead of wrapping.
+
 ## 0.6.0 - 2026-12-17
 
 - A closed tool shows when its limit resets, in place of the free reset

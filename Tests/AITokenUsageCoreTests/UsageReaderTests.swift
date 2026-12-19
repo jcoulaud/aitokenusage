@@ -381,6 +381,125 @@ import Testing
         let snapshot = await reader().read()
         #expect(snapshot.tools.last?.state == .missingCLI)
     }
+
+    @Test func usesABundledCLIAndQuotesSignedOutCommandsWhenNotOnSearchPath() async throws {
+        let apps = home.appending(path: "Applications", directoryHint: .isDirectory)
+        let codex = apps.appending(path: "Codex.app/Contents/Resources/codex")
+        try FileManager.default.createDirectory(at: codex.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(
+            """
+            #!/bin/sh
+            echo '{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}'
+            echo '{"id":3,"error":{"code":-32600,"message":"not signed in"}}'
+            """.utf8
+        ).write(to: codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
+        let codexFolder = home.appending(path: ".codex", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: codexFolder, withIntermediateDirectories: true)
+        try Data().write(to: codexFolder.appending(path: "config.toml"))
+
+        let reader = UsageReader(
+            context: ProbeContext(
+                home: home, searchPath: [URL(filePath: "/bin")], workingDirectory: home.appending(path: "work"), userName: "me", appVersion: "test",
+                scansBundledExecutables: true, verifiesBundledSignatures: false, applicationsDirectories: [apps]))
+        let snapshot = await reader.read()
+        let status = try #require(snapshot.tools.first { $0.provider == .codex })
+        #expect(status.state == .signedOut)
+        #expect(status.executable == ResolvedExecutable(url: codex, source: .bundled))
+        #expect(status.summary.contains("Sign in in Codex"))
+        #expect(status.action == .copy("'\(codex.path)' login"))
+    }
+
+    @Test func fallsBackToNextAutomaticCandidateOnlyOnLaunchFailure() async throws {
+        let brokenBin = home.appending(path: "broken-bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: brokenBin, withIntermediateDirectories: true)
+        // A non-existent shebang interpreter causes posix_spawn to fail with ENOENT (CLIError.launchFailed).
+        let broken = brokenBin.appending(path: "claude")
+        try Data("#!/nonexistent/interpreter\n".utf8).write(to: broken)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: broken.path)
+        try installClaude()
+
+        let context = ProbeContext(
+            home: home, searchPath: [brokenBin, bin, URL(filePath: "/bin")], workingDirectory: home.appending(path: "work"), userName: "me",
+            appVersion: "test")
+        let snapshot = await UsageReader(context: context).read()
+        #expect(snapshot.accounts.map(\.id) == ["claude:user:org"])
+        #expect(snapshot.tools.first?.state == .ready(accounts: 1, problem: nil))
+
+        // An explicit user override never falls back to another candidate.
+        let overrideSnapshot = await UsageReader(context: context).read(executables: [.claude: broken])
+        #expect(overrideSnapshot.accounts.isEmpty)
+        #expect(overrideSnapshot.tools.first?.state == .failing("it could not start"))
+    }
+
+    @Test func reportsTheFallbackBundledExecutableWhenSignedOutAfterLaunchFailure() async throws {
+        let brokenBin = home.appending(path: "broken-codex-bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: brokenBin, withIntermediateDirectories: true)
+        let broken = brokenBin.appending(path: "codex")
+        try Data("#!/nonexistent/interpreter\n".utf8).write(to: broken)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: broken.path)
+
+        let apps = home.appending(path: "Applications", directoryHint: .isDirectory)
+        let codex = apps.appending(path: "Codex.app/Contents/Resources/codex")
+        try FileManager.default.createDirectory(at: codex.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(
+            """
+            #!/bin/sh
+            echo '{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}'
+            echo '{"id":3,"error":{"code":-32600,"message":"not signed in"}}'
+            """.utf8
+        ).write(to: codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
+        let codexFolder = home.appending(path: ".codex", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: codexFolder, withIntermediateDirectories: true)
+        try Data().write(to: codexFolder.appending(path: "config.toml"))
+
+        let reader = UsageReader(
+            context: ProbeContext(
+                home: home, searchPath: [brokenBin, URL(filePath: "/bin")], workingDirectory: home.appending(path: "work"), userName: "me",
+                appVersion: "test", scansBundledExecutables: true, verifiesBundledSignatures: false, applicationsDirectories: [apps]))
+        let snapshot = await reader.read()
+        let status = try #require(snapshot.tools.first { $0.provider == .codex })
+        #expect(status.state == .signedOut)
+        #expect(status.executable == ResolvedExecutable(url: codex, source: .bundled))
+        #expect(status.action == .copy("'\(codex.path)' login"))
+    }
+
+    @Test func switchesBetweenExplicitOverrideAndAutomaticResolution() async throws {
+        try installClaude()
+        let reader = reader()
+        let missing = home.appending(path: "no-such-claude")
+        let failed = await reader.read(executables: [.claude: missing])
+        #expect(failed.accounts.isEmpty)
+        #expect(failed.tools.first?.state == .missingCLI)
+
+        let recovered = await reader.read(executables: [:])
+        #expect(recovered.accounts.map(\.id) == ["claude:user:org"])
+        #expect(recovered.tools.first?.state == .ready(accounts: 1, problem: nil))
+    }
+
+    @Test func keepsAntigravityOpenGuardWithAnOverrideExecutable() async throws {
+        let customDir = home.appending(path: "custom-agy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+        let customAgy = customDir.appending(path: "agy")
+        let report = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}"#
+        try Data(
+            """
+            #!/bin/sh
+            [ "$1" = "--version" ] && { echo "agy 1.5.22"; exit 0; }
+            echo "$PATH" > "$HOME/agy-path"
+            printf '%s' '\(report)'
+            """.utf8
+        ).write(to: customAgy)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: customAgy.path)
+
+        let snapshot = await reader().read(executables: [.antigravity: customAgy])
+        #expect(snapshot.tools.last?.state == .ready(accounts: 1, problem: nil))
+        let pathParts = try String(contentsOf: home.appending(path: "agy-path"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ":").map(String.init)
+        #expect(pathParts.first?.hasSuffix("/launchers") == true)
+        #expect(pathParts.contains(customDir.path))
+    }
 }
 
 /// The lists of providers a read's progress gave, in order.
