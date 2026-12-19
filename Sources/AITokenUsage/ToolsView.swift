@@ -18,13 +18,75 @@ struct ToolsView: View {
                     Text(.init(tool.summary)).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                if let action = tool.action { ActionButton(action: action, model: model, provider: tool.provider) }
+                if let action = tool.action {
+                    ActionButton(action: action, model: model, provider: tool.provider) { locateExecutable(for: tool.provider) }
+                }
                 if showsSwitches {
                     Toggle(tool.provider.displayName, isOn: isOn(tool.provider)).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
             .padding(.vertical, 2)
-            if showsSwitches { folderRows(tool.provider) }
+            if showsSwitches {
+                executableRow(tool)
+                folderRows(tool.provider)
+            }
+        }
+    }
+
+    @ViewBuilder private func executableRow(_ tool: ToolStatus) -> some View {
+        let provider = tool.provider
+        if let customPath = model.preferences.customExecutablePaths[provider] {
+            let shown = model.preferences.visiblePath(
+                (customPath as NSString).abbreviatingWithTildeInPath, fallback: "Custom \(provider.executableName) command")
+            HStack(spacing: 8) {
+                Text(shown).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                if tool.action != .locate {
+                    Button("Locate…") { locateExecutable(for: provider) }.controlSize(.mini)
+                }
+                Button("Use Automatic") { model.clearExecutable(for: provider) }.controlSize(.mini)
+            }
+            .padding(.leading, 28)
+        } else if tool.state == .missingCLI {
+            HStack(spacing: 8) {
+                Button("Setup Guide ↗") { NSWorkspace.shared.open(provider.installPage) }
+                    .buttonStyle(.link).font(.system(size: 11))
+                Spacer()
+            }
+            .padding(.leading, 28)
+        } else if tool.state != .off {
+            HStack(spacing: 8) {
+                if let resolved = tool.executable {
+                    let shown = model.preferences.visiblePath(
+                        (resolved.url.path as NSString).abbreviatingWithTildeInPath, fallback: provider.executableName)
+                    Text(shown).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Button("Locate…") { locateExecutable(for: provider) }.controlSize(.mini)
+            }
+            .padding(.leading, 28)
+        }
+    }
+
+    private func locateExecutable(for provider: Provider) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.resolvesAliases = true
+        panel.prompt = "Choose"
+        panel.message = "Choose the \(provider.executableName) command."
+        NSApp.activate()
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            guard !model.setExecutable(url, for: provider) else { return }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t use that file"
+            alert.informativeText = "Choose an executable \(provider.executableName) command."
+            alert.addButton(withTitle: "OK")
+            alert.window.level = .floating
+            alert.runModal()
         }
     }
 
@@ -86,6 +148,7 @@ private struct ActionButton: View {
     let action: ToolAction
     let model: AppModel
     let provider: Provider
+    let locate: () -> Void
     private var busy: Bool {
         if case .retry = action { return model.isRefreshing }
         return false
@@ -94,6 +157,13 @@ private struct ActionButton: View {
     /// When the command was copied, until the button reads Copy again.
     @State private var copiedAt: Date?
 
+    private var helpText: String {
+        if case .copy(let command) = action, model.preferences.hidesEmails, command.contains("@") {
+            return "Copy the sign-in command to paste in Terminal"
+        }
+        return action.help
+    }
+
     var body: some View {
         Button {
             switch action {
@@ -101,7 +171,8 @@ private struct ActionButton: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
                 copiedAt = .now
-            case .open(let url): NSWorkspace.shared.open(url)
+            case .locate: locate()
+            case .open(let url, _): NSWorkspace.shared.open(url)
             case .retry: model.retry(provider)
             }
         } label: {
@@ -109,7 +180,7 @@ private struct ActionButton: View {
         }
         .controlSize(.small)
         .disabled(busy)
-        .help(action.help)
+        .help(helpText)
         // The button reads Copy again, for the next time.
         .task(id: copiedAt) {
             guard copiedAt != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }

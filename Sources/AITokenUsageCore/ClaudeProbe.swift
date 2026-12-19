@@ -26,10 +26,11 @@ enum ClaudeProbe {
         #"{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}"#,
     ]
 
-    static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
+    static func read(_ folder: ConfigFolder, executable: ResolvedExecutable? = nil, in context: ProbeContext) async throws -> AccountUsage {
         guard let account = folder.claudeAccount(home: context.home) else { throw ProbeError.notSignedIn }
         let managedMCP = FileManager.default.fileExists(atPath: managedMCPConfig.path)
-        let command = try context.command(for: folder, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
+        let command = try context.command(
+            for: folder, executable: executable, arguments: arguments(managedMCP: managedMCP), extraEnvironment: environment, input: input)
         let usage = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Reply())
         // The CLI loads its login after the app read the account: a switch in between gives another account's limits.
         guard folder.claudeAccount(home: context.home)?.id == account.id else { throw ProbeError.accountChanged }

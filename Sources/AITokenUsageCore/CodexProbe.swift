@@ -20,8 +20,8 @@ enum CodexProbe {
         ]
     }
 
-    static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
-        let command = try context.command(for: folder, arguments: arguments, input: input(appVersion: context.appVersion))
+    static func read(_ folder: ConfigFolder, executable: ResolvedExecutable? = nil, in context: ProbeContext) async throws -> AccountUsage {
+        let command = try context.command(for: folder, executable: executable, arguments: arguments, input: input(appVersion: context.appVersion))
         let (account, answer) = try await CLIProcess.answer(of: command, timeout: ProbeContext.timeout, parser: Replies())
         guard let limits = answer else { throw failure(account) }
         return try accountUsage(limits, account: account, folder: folder, checkedAt: .now)

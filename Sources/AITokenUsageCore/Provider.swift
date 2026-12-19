@@ -16,7 +16,7 @@ package enum Provider: String, CaseIterable, Sendable {
     }
 
     /// The command that runs the provider's CLI.
-    var executableName: String {
+    package var executableName: String {
         switch self {
         case .claude: "claude"
         case .codex: "codex"
@@ -64,8 +64,35 @@ package enum Provider: String, CaseIterable, Sendable {
         }
     }
 
+    /// The command that signs in to `executable` in Terminal, with its path quoted for the shell.
+    func signInCommand(for executable: URL) -> String {
+        let quoted = "'\(executable.path.replacing("'", with: "'\\''"))'"
+        return switch self {
+        case .claude: "\(quoted) /login"
+        case .codex: "\(quoted) login"
+        case .antigravity: quoted
+        }
+    }
+
+    /// The Apple Developer Team ID that signs official bundled binaries.
+    var vendorTeamID: String? {
+        switch self {
+        case .claude: "Q6L2SF6YDW"
+        case .codex: "2DC432GLL2"
+        case .antigravity: nil
+        }
+    }
+
+    /// The earliest CLI version that can report usage, when older versions cannot.
+    var minimumVersion: String? {
+        switch self {
+        case .claude, .codex: nil
+        case .antigravity: AntigravityProbe.minimumVersion.map(String.init).joined(separator: ".")
+        }
+    }
+
     /// The official page that tells how to install or update the CLI.
-    var installPage: URL {
+    package var installPage: URL {
         switch self {
         case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
         case .codex: URL(string: "https://developers.openai.com/codex/cli")!

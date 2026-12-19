@@ -26,7 +26,15 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
 
     package let provider: Provider
     package let state: State
+    /// The CLI executable resolved for this tool, when one was found.
+    package let executable: ResolvedExecutable?
     package var id: Provider { provider }
+
+    package init(provider: Provider, state: State, executable: ResolvedExecutable? = nil) {
+        self.provider = provider
+        self.state = state
+        self.executable = executable
+    }
 
     /// True when a read failed this time, so the app retries soon.
     package var hasFailure: Bool {
@@ -41,8 +49,9 @@ extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
         _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, allHidden: Bool,
-        isInstalled: Bool, hasApp: Bool
+        executable: ResolvedExecutable?, hasApp: Bool
     ) -> ToolStatus {
+        let isInstalled = executable != nil
         let errors = folders.enumerated().compactMap { index, folder -> (name: String, error: any Error)? in
             guard case .failure(let error) = results[folder.url] else { return nil }
             return (folder.summaryName(index: index + 1), error)
@@ -73,7 +82,7 @@ extension ToolStatus {
                 state = errors.contains { ($0.error as? ProbeError) == .noPlan } ? .noPlan : .signedOut
             }
         }
-        return ToolStatus(provider: provider, state: state)
+        return ToolStatus(provider: provider, state: state, executable: executable)
     }
 
     /// A short reason for a failed read.
@@ -91,15 +100,17 @@ extension ToolStatus {
 }
 
 /// What the person can do about a tool's state.
-package enum ToolAction {
+package enum ToolAction: Equatable, Sendable {
     case copy(String)
-    case open(URL)
+    case locate
+    case open(URL, title: String)
     case retry
 
     package var title: String {
         switch self {
         case .copy: "Copy"
-        case .open: "Install"
+        case .locate: "Locate…"
+        case .open(_, let title): title
         case .retry: "Retry"
         }
     }
@@ -107,7 +118,8 @@ package enum ToolAction {
     package var help: String {
         switch self {
         case .copy(let command): "Copy “\(command)” to paste in Terminal"
-        case .open(let url): "Open \(url.host() ?? "the install page")"
+        case .locate: "Choose the command on this Mac"
+        case .open(let url, _): "Open \(url.host() ?? "the guide")"
         case .retry: "Read the limits again"
         }
     }
@@ -118,12 +130,22 @@ extension ToolStatus {
     package var summary: String {
         switch state {
         case .off: "Off: its limits are not read."
-        case .notInstalled: "Not installed."
-        case .signedOut: "Signed out. Run `\(provider.signInCommand)` in Terminal."
+        case .notInstalled: "The `\(provider.executableName)` command isn’t installed or couldn’t be found."
+        case .signedOut:
+            if let executable, executable.source != .searchPath {
+                "Signed out. Sign in in \(provider.displayName), or copy the Terminal command."
+            } else {
+                "Signed out. Run `\(provider.signInCommand)` in Terminal."
+            }
         case .pending: "Waiting for the next refresh."
         case .noPlan: "Codex uses an API key. Only ChatGPT logins have plan limits. You can turn off Codex here."
-        case .missingCLI: "Found on this Mac, but not its `\(provider.executableName)` command."
-        case .tooOld(let version): "Version \(version) is too old to report its usage."
+        case .missingCLI: "Couldn’t find the `\(provider.executableName)` command. Choose it if it’s already installed."
+        case .tooOld(let version):
+            if let minimum = provider.minimumVersion {
+                "Version \(version) can’t report usage. Update to \(minimum) or later."
+            } else {
+                "Version \(version) is too old to report its usage."
+            }
         case .ready(let accounts, let problem):
             (accounts == 1 ? "1 account" : "\(accounts) accounts") + (problem.map { ". Couldn't read \($0)." } ?? "")
         case .failing(let reason): "Couldn't read its limits: \(reason)."
@@ -133,8 +155,15 @@ extension ToolStatus {
 
     package var action: ToolAction? {
         switch state {
-        case .notInstalled, .missingCLI, .tooOld: .open(provider.installPage)
-        case .signedOut: .copy(provider.signInCommand)
+        case .notInstalled: .open(provider.installPage, title: "Setup Guide ↗")
+        case .missingCLI: .locate
+        case .tooOld: .open(provider.installPage, title: "Update Guide ↗")
+        case .signedOut:
+            if let executable, executable.source != .searchPath {
+                .copy(provider.signInCommand(for: executable.url))
+            } else {
+                .copy(provider.signInCommand)
+            }
         case .pending, .failing, .ready(_, .some): .retry
         case .off, .noPlan, .ready(_, .none), .hidden: nil
         }

@@ -16,13 +16,14 @@ enum AntigravityProbe {
     /// the file changes: an update replaces it.
     private static let checkedBinaries = OSAllocatedUnfairLock<[String: FileSignature]>(initialState: [:])
 
-    static func read(_ folder: ConfigFolder, in context: ProbeContext) async throws -> AccountUsage {
-        var command = try context.command(for: folder, arguments: ["--version"], extraEnvironment: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"], input: [])
+    static func read(_ folder: ConfigFolder, executable: ResolvedExecutable? = nil, in context: ProbeContext) async throws -> AccountUsage {
+        var command = try context.command(
+            for: folder, executable: executable, arguments: ["--version"], extraEnvironment: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"], input: [])
         // An expired login makes `agy` open a browser to sign in. A launcher
         // that fails stops that: the app never starts a sign-in.
         let launchers = try makeLaunchers(in: context.workingDirectory.deletingLastPathComponent())
         command.environment["BROWSER"] = launchers.appending(path: "open").path
-        command.environment["PATH"] = ([launchers] + context.searchPath).map(\.path).joined(separator: ":")
+        command.environment["PATH"] = ([launchers.path] + [command.environment["PATH"]].compactMap(\.self)).joined(separator: ":")
         command.closesInput = true
         // The version read is the version asked, even if the link moves on.
         command.executable = command.executable.resolvingSymlinksInPath()
