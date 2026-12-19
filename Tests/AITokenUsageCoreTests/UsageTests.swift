@@ -411,6 +411,12 @@ private func modelWindow(_ id: String, model: String, kind: UsageWindow.Kind = .
                 == .signIn(
                     fallbackCommand:
                         "'/Users/me/Library/Application Support/Claude/claude-code/2.1/hash/claude.app/Contents/MacOS/claude' auth login"))
+        let workFolder = ConfigFolder(provider: .codex, url: URL(filePath: "/Users/me/.codex_work"), isDefault: false)
+        let scoped = ToolStatus(provider: .codex, state: .signedOut, signInFolder: workFolder)
+        #expect(scoped.action == .signIn(fallbackCommand: "CODEX_HOME='/Users/me/.codex_work' codex login"))
+        let ambiguous = ToolStatus(provider: .codex, state: .signedOut, hasAmbiguousSignInFolders: true)
+        #expect(ambiguous.summary == "Signed out. Sign in to the folder you want in Terminal.")
+        #expect(ambiguous.action == .copy("codex login"))
     }
 }
 

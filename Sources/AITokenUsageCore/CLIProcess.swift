@@ -60,9 +60,10 @@ package enum CLIProcess {
     /// Runs `command` with stdout and stderr discarded and returns its exit code
     /// (`0` on normal success), stopping its process group on cancellation or timeout.
     static func run(_ command: CLICommand, timeout: Duration) async throws -> Int32 {
-        var quiet = command
-        quiet.closesInput = true
-        quiet.discardsOutput = true
+        var prepared = command
+        prepared.closesInput = true
+        prepared.discardsOutput = true
+        let quiet = prepared
         return try await withTimeout(timeout) {
             let state = OSAllocatedUnfairLock<(process: SpawnedProcess?, cancelled: Bool, resumed: Bool)>(initialState: (nil, false, false))
             let finish = OSAllocatedUnfairLock<(@Sendable (Result<Int32, any Error>) -> Void)?>(initialState: nil)
@@ -199,7 +200,7 @@ private final class SpawnedProcess: @unchecked Sendable {
     private let pid: pid_t
     private let output: (any DispatchSourceRead)?
     private let exited: any DispatchSourceProcess
-    private let stopped = OSAllocatedUnfairLock(initialState: false)
+    private let lifecycle = OSAllocatedUnfairLock<(started: Bool, stopped: Bool)>(initialState: (false, false))
 
     /// Starts `command`. `receive` gets each chunk of stdout, then nil once
     /// stdout closes or the child exits, after what it wrote: a process it
@@ -260,12 +261,13 @@ private final class SpawnedProcess: @unchecked Sendable {
             self.output = nil
             Self.running.withLock { $0[self.pid] = self }
             let inputHandle = self.input
-            let stoppedLock = self.stopped
+            let lifecycleLock = self.lifecycle
             exited.setEventHandler {
                 guard
-                    stoppedLock.withLock({ wasStopped in
-                        defer { wasStopped = true }
-                        return !wasStopped
+                    lifecycleLock.withLock({ state in
+                        guard !state.stopped else { return false }
+                        state.stopped = true
+                        return true
                     })
                 else { return }
                 exited.cancel()
@@ -308,6 +310,12 @@ private final class SpawnedProcess: @unchecked Sendable {
 
     /// Starts reading stdout; until then no chunk comes.
     func startReading() {
+        let shouldStart = lifecycle.withLock { state -> Bool in
+            guard !state.started, !state.stopped else { return false }
+            state.started = true
+            return true
+        }
+        guard shouldStart else { return }
         output?.resume()
         exited.resume()
     }
@@ -336,14 +344,21 @@ private final class SpawnedProcess: @unchecked Sendable {
     /// Stops reading, asks the group to stop, kills what is left after
     /// `stopGrace`, and reaps the child.
     func stop() {
-        guard
-            stopped.withLock({ wasStopped in
-                defer { wasStopped = true }
-                return !wasStopped
-            })
-        else { return }
+        let needsResume = lifecycle.withLock { state -> Bool? in
+            guard !state.stopped else { return nil }
+            state.stopped = true
+            let wasSuspended = !state.started
+            state.started = true
+            return wasSuspended
+        }
+        guard let needsResume else { return }
         exited.cancel()
         output?.cancel()
+        // Cancelled DispatchSources must be resumed once before release if they were never started.
+        if needsResume {
+            output?.resume()
+            exited.resume()
+        }
         try? input.close()
         kill(-pid, SIGTERM)
         Self.reap(pid, deadline: .now() + Self.stopGrace, reaped: false)

@@ -40,6 +40,8 @@ final class AppModel {
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var signInTasks: [Provider: Task<Void, Never>] = [:]
+    /// Providers whose sign-in finished while a refresh was already running, drained once it ends.
+    @ObservationIgnored private var pendingSignInRefreshes: Set<Provider> = []
     /// Scheduled reads wait while the Mac is offline or its displays sleep:
     /// a CLI cannot reach its server, or nobody looks at the limits.
     @ObservationIgnored private var isOffline = false
@@ -174,24 +176,28 @@ final class AppModel {
         read(only: [provider], includeNew: false)
     }
 
-    /// Starts an explicit browser sign-in for `provider`, refreshing immediately on success.
-    func startSignIn(_ provider: Provider) {
-        guard !signingIn.contains(provider) else { return }
+    /// Starts an explicit browser sign-in for `tool`, refreshing immediately on success.
+    func startSignIn(_ tool: ToolStatus) {
+        let provider = tool.provider
+        guard !preferences.offTools.contains(provider), !signingIn.contains(provider), !tool.hasAmbiguousSignInFolders else { return }
         signInFailed.remove(provider)
         signingIn.insert(provider)
-        let visible = folders.filter { $0.provider == provider && !preferences.hiddenFolderPaths.contains($0.url.path) }
-        let target = visible.count == 1 ? visible.first : nil
         signInTasks[provider] = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.reader.signIn(provider, folder: target, executables: self.preferences.customExecutableURLs)
+            let ok = await self.reader.signIn(
+                provider, folder: tool.signInFolder, executable: tool.executable, executables: self.preferences.customExecutableURLs)
             guard !Task.isCancelled else { return }
-            self.signingIn.remove(provider)
             self.signInTasks[provider] = nil
             if ok {
                 self.signInFailed.remove(provider)
-                if self.isRefreshing { await self.reading?.value }
-                self.read(only: [provider], includeNew: true)
+                if self.isRefreshing {
+                    self.pendingSignInRefreshes.insert(provider)
+                } else {
+                    self.signingIn.remove(provider)
+                    self.read(only: [provider], includeNew: true)
+                }
             } else {
+                self.signingIn.remove(provider)
                 self.signInFailed.insert(provider)
             }
         }
@@ -200,6 +206,7 @@ final class AppModel {
     func cancelSignIn(_ provider: Provider) {
         signInTasks[provider]?.cancel()
         signInTasks[provider] = nil
+        pendingSignInRefreshes.remove(provider)
         signingIn.remove(provider)
     }
 
@@ -264,7 +271,14 @@ final class AppModel {
         await sendAlerts(previous: previous.filter { !snapshot.signedOutIDs.contains($0.id) }, readNow: snapshot.readNow)
         guard !Task.isCancelled else { return }
         isRefreshing = false
-        scheduleNext()
+        let queued = pendingSignInRefreshes.subtracting(preferences.offTools)
+        pendingSignInRefreshes.removeAll()
+        if !queued.isEmpty {
+            signingIn.subtract(queued)
+            read(only: queued, includeNew: true)
+        } else {
+            scheduleNext()
+        }
     }
 
     private func show(_ snapshot: UsageSnapshot, previous: [AccountUsage]) {

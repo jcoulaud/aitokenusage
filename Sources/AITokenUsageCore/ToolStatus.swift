@@ -28,12 +28,22 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
     package let state: State
     /// The CLI executable resolved for this tool, when one was found.
     package let executable: ResolvedExecutable?
+    /// The single visible folder targeted by sign-in, when one exists.
+    package let signInFolder: ConfigFolder?
+    /// True when several visible folders are signed out and browser sign-in
+    /// cannot pick one unambiguously.
+    package let hasAmbiguousSignInFolders: Bool
     package var id: Provider { provider }
 
-    package init(provider: Provider, state: State, executable: ResolvedExecutable? = nil) {
+    package init(
+        provider: Provider, state: State, executable: ResolvedExecutable? = nil, signInFolder: ConfigFolder? = nil,
+        hasAmbiguousSignInFolders: Bool = false
+    ) {
         self.provider = provider
         self.state = state
         self.executable = executable
+        self.signInFolder = signInFolder
+        self.hasAmbiguousSignInFolders = hasAmbiguousSignInFolders
     }
 
     /// True when a read failed this time, so the app retries soon.
@@ -82,7 +92,9 @@ extension ToolStatus {
                 state = errors.contains { ($0.error as? ProbeError) == .noPlan } ? .noPlan : .signedOut
             }
         }
-        return ToolStatus(provider: provider, state: state, executable: executable)
+        return ToolStatus(
+            provider: provider, state: state, executable: executable, signInFolder: folders.count == 1 ? folders.first : nil,
+            hasAmbiguousSignInFolders: folders.count > 1)
     }
 
     /// A short reason for a failed read.
@@ -135,13 +147,15 @@ extension ToolStatus {
         case .off: "Off: its limits are not read."
         case .notInstalled: "The `\(provider.executableName)` command isn’t installed or couldn’t be found."
         case .signedOut:
-            if provider.signInArguments != nil {
+            if hasAmbiguousSignInFolders {
+                "Signed out. Sign in to the folder you want in Terminal."
+            } else if provider.signInArguments != nil {
                 if provider == .claude, executable?.source == .bundled {
                     "Claude Desktop and Claude Code use separate sign-ins. Continue in your browser once."
                 } else {
                     "Signed out. Sign in once in your browser."
                 }
-            } else if let executable, executable.source != .searchPath {
+            } else if (executable != nil && executable?.source != .searchPath) || signInFolder?.isDefault == false {
                 "Signed out. Copy and run the sign-in command in Terminal."
             } else {
                 "Signed out. Run `\(provider.signInCommand)` in Terminal."
@@ -167,19 +181,20 @@ extension ToolStatus {
         }
     }
 
+    private var terminalSignInCommand: String {
+        let executableURL = executable?.source == .searchPath ? nil : executable?.url
+        return provider.signInCommand(for: executableURL, folder: signInFolder)
+    }
+
     package var action: ToolAction? {
         switch state {
         case .notInstalled: .open(provider.installPage, title: "Setup Guide ↗")
         case .missingCLI: .locate
         case .tooOld: .open(provider.installPage, title: "Update Guide ↗")
         case .signedOut:
-            let command =
-                if let executable, executable.source != .searchPath {
-                    provider.signInCommand(for: executable.url)
-                } else {
-                    provider.signInCommand
-                }
-            return provider.signInArguments != nil ? .signIn(fallbackCommand: command) : .copy(command)
+            provider.signInArguments != nil && !hasAmbiguousSignInFolders
+                ? .signIn(fallbackCommand: terminalSignInCommand)
+                : .copy(terminalSignInCommand)
         case .pending, .failing, .ready(_, .some): .retry
         case .off, .noPlan, .ready(_, .none), .hidden: nil
         }

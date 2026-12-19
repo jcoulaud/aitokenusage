@@ -147,6 +147,8 @@ import Testing
         #expect(classify(#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}"#) == .noPlan)
         #expect(classify(#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}"#) == .noLimits)
         #expect(classify(#"{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}"#) == .noLimits)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"","apiProvider":""}"#) == .noLimits)
+        #expect(classify(#"{"loggedIn":true,"authMethod":"future_oauth","apiProvider":"future_provider"}"#) == .noLimits)
         #expect(classify("not json") == .noLimits)
         #expect(classify("{}") == .noLimits)
     }

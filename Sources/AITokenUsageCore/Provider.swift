@@ -74,14 +74,28 @@ package enum Provider: String, CaseIterable, Sendable {
         }
     }
 
-    /// The command that signs in to `executable` in Terminal, with its path quoted for the shell.
-    func signInCommand(for executable: URL) -> String {
-        let quoted = "'\(executable.path.replacing("'", with: "'\\''"))'"
-        return switch self {
-        case .claude: "\(quoted) auth login"
-        case .codex: "\(quoted) login"
-        case .antigravity: quoted
+    /// The command that signs in to `executable` in Terminal, with paths quoted for the shell.
+    func signInCommand(for executable: URL?, folder: ConfigFolder? = nil) -> String {
+        let base: String
+        if let executable {
+            let quoted = Self.shellQuoted(executable.path)
+            base =
+                switch self {
+                case .claude: "\(quoted) auth login"
+                case .codex: "\(quoted) login"
+                case .antigravity: quoted
+                }
+        } else {
+            base = signInCommand
         }
+        if let folder, !folder.isDefault, let variable = folderVariable {
+            return "\(variable)=\(Self.shellQuoted(folder.url.path)) \(base)"
+        }
+        return base
+    }
+
+    private static func shellQuoted(_ path: String) -> String {
+        "'\(path.replacing("'", with: "'\\''"))'"
     }
 
     /// The Apple Developer Team ID that signs official bundled binaries.

@@ -60,14 +60,17 @@ enum ClaudeProbe {
         return classifyAuthStatus(output)
     }
 
-    /// Classifies `claude auth status --json` output. Invalid JSON always stays `.noLimits`.
+    /// Classifies `claude auth status --json` output. Invalid JSON and unknown
+    /// identifiers stay `.noLimits` so future auth methods never falsely trigger `.noPlan`.
     static func classifyAuthStatus(_ output: Data) -> ProbeError {
         guard let status = try? JSONDecoder().decode(AuthStatus.self, from: output), let loggedIn = status.loggedIn else {
             return .noLimits
         }
         guard loggedIn else { return .notSignedIn }
-        if let provider = status.apiProvider, provider != "firstParty" { return .noPlan }
-        if let method = status.authMethod, !["claude.ai", "oauth_token", "oauth"].contains(method) { return .noPlan }
+        let thirdPartyProviders: Set<String> = ["bedrock", "vertex", "foundry"]
+        let apiKeyMethods: Set<String> = ["api_key", "apiKey", "api_key_helper", "apiKeyHelper", "console"]
+        if let provider = status.apiProvider?.lowercased(), thirdPartyProviders.contains(provider) { return .noPlan }
+        if let method = status.authMethod, apiKeyMethods.contains(method) { return .noPlan }
         return .noLimits
     }
 

@@ -25,7 +25,7 @@ struct ToolsView: View {
                     if isSigningIn {
                         Button("Cancel") { model.cancelSignIn(tool.provider) }.controlSize(.small)
                     } else if let action = effectiveAction(for: tool, failedSignIn: failedSignIn) {
-                        ActionButton(action: action, model: model, provider: tool.provider) { locateExecutable(for: tool.provider) }
+                        ActionButton(action: action, model: model, tool: tool) { locateExecutable(for: tool.provider) }
                     }
                     if showsSwitches {
                         Toggle(tool.provider.displayName, isOn: isOn(tool.provider)).labelsHidden().toggleStyle(.switch).controlSize(.small)
@@ -172,7 +172,7 @@ struct ToolsView: View {
 private struct ActionButton: View {
     let action: ToolAction
     let model: AppModel
-    let provider: Provider
+    let tool: ToolStatus
     let locate: () -> Void
     private var busy: Bool {
         if case .retry = action { return model.isRefreshing }
@@ -192,14 +192,14 @@ private struct ActionButton: View {
     var body: some View {
         Button {
             switch action {
-            case .signIn: model.startSignIn(provider)
+            case .signIn: model.startSignIn(tool)
             case .copy(let text):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
                 copiedAt = .now
             case .locate: locate()
             case .open(let url, _): NSWorkspace.shared.open(url)
-            case .retry: model.retry(provider)
+            case .retry: model.retry(tool.provider)
             }
         } label: {
             if case .copy = action, copiedAt != nil { Label("Copied", systemImage: "checkmark") } else { Text(busy ? "Refreshing…" : action.title) }

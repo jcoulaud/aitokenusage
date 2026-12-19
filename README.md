@@ -128,7 +128,7 @@ notarization. By default the bundle is signed ad hoc.
 
   | Tool | What the app runs | Time limit |
   | --- | --- | --- |
-  | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests (and `claude auth status --json` only when limits are unavailable to tell a signed-out CLI from an outage or API login). Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s |
+  | Claude Code | `claude -p --input-format stream-json --output-format stream-json --verbose --settings {"disableAllHooks":true} --no-session-persistence --strict-mcp-config`, then the `initialize` and `get_usage` control requests (and `claude auth status --json` only when limits are unavailable to tell a signed-out CLI from an outage or API login). Under an administrator's `managed-mcp.json` it leaves out `--strict-mcp-config`, and only the managed servers can start. | 20 s (+ 10 s on missing limits) |
   | Codex | `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`. | 20 s |
   | Antigravity | `agy --version`, then `agy usage --json` from version 1.5.22. An older `agy` is never asked. | 10 s, then 60 s |
 

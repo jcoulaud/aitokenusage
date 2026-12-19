@@ -383,12 +383,25 @@ package struct ProbeContext: Sendable {
         return CLICommand(executable: chosen.url, arguments: arguments, environment: environment, workingDirectory: workingDirectory, input: input)
     }
 
+    /// Validates that a previously resolved `executable` is still eligible for `provider`.
+    func isEligible(_ executable: ResolvedExecutable, for provider: Provider) -> Bool {
+        if let override = customExecutables[provider] {
+            return executable.source == .override && executable.url == override && Self.isExecutableRegularFile(override)
+        }
+        guard executable.source != .override, Self.isExecutableRegularFile(executable.url) else { return false }
+        if executable.source == .bundled, verifiesBundledSignatures {
+            guard let teamID = provider.vendorTeamID, Self.hasValidVendorSignature(at: executable.url, teamID: teamID) else { return false }
+        }
+        return true
+    }
+
     /// The command for an explicit, user-initiated browser sign-in.
     /// Discards stdout and stderr so sensitive OAuth URLs never enter the app,
     /// while keeping macOS `open` available on PATH.
     func signInCommand(for provider: Provider, folder: ConfigFolder? = nil, executable: ResolvedExecutable? = nil) throws -> CLICommand {
         guard let arguments = provider.signInArguments else { throw ProbeError.cliNotFound }
-        guard let chosen = executable ?? self.executable(for: provider) else { throw ProbeError.cliNotFound }
+        let chosen = executable.flatMap { isEligible($0, for: provider) ? $0 : nil } ?? self.executable(for: provider)
+        guard let chosen else { throw ProbeError.cliNotFound }
         let target = folder ?? ConfigFolder(provider: provider, url: home.appending(path: provider.folderPrefix ?? ""), isDefault: true)
         let extra = provider == .claude ? ClaudeProbe.environment : [:]
         var command = try command(for: target, executable: chosen, arguments: arguments, extraEnvironment: extra, input: [])

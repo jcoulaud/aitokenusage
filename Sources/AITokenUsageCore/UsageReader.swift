@@ -86,13 +86,15 @@ package actor UsageReader {
     }
 
     /// Runs an explicit, user-initiated CLI browser sign-in for `provider`.
+    /// Uses `executable` when it is still eligible, else resolves freshly.
     /// Returns true when the CLI exits cleanly (status 0).
     package func signIn(
-        _ provider: Provider, folder: ConfigFolder? = nil, executables: [Provider: URL] = [:], timeout: Duration = .seconds(5 * 60)
+        _ provider: Provider, folder: ConfigFolder? = nil, executable: ResolvedExecutable? = nil, executables: [Provider: URL] = [:],
+        timeout: Duration = .seconds(5 * 60)
     ) async -> Bool {
         let active = context.prepared(off: [], overrides: executables)
         try? active.prepare()
-        guard let command = try? active.signInCommand(for: provider, folder: folder) else { return false }
+        guard let command = try? active.signInCommand(for: provider, folder: folder, executable: executable) else { return false }
         let code = try? await CLIProcess.run(command, timeout: timeout)
         return code == 0
     }
