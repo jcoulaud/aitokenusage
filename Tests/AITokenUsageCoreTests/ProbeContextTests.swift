@@ -137,7 +137,7 @@ import Testing
         let oldCodexExt = root.appending(path: ".vscode/extensions/openai.chatgpt-0.4.9/bin/\(codexArch)/codex")
         let newCodexExt = root.appending(path: ".cursor/extensions/openai.chatgpt-0.4.12/bin/\(codexArch)/codex")
         let codexDesktop = apps.appending(path: "Codex.app/Contents/Resources/codex")
-        let chatGPTCodex = apps.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
+        let chatGPTCodex = apps.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
         for file in [oldCodexExt, newCodexExt, codexDesktop, chatGPTCodex] { try makeExecutable(file) }
 
         let context = ProbeContext(

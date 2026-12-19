@@ -33,17 +33,25 @@ package struct ToolStatus: Hashable, Sendable, Identifiable {
     /// True when several visible folders are signed out and browser sign-in
     /// cannot pick one unambiguously.
     package let hasAmbiguousSignInFolders: Bool
+    /// True when the resolved CLI supports non-TTY browser sign-in.
+    package let supportsBrowserSignIn: Bool
+    /// True when a bundled desktop app (such as ChatGPT.app) exists without any
+    /// config folder for this tool, so Settings offers Sign in without nagging in
+    /// the popover or menu bar.
+    package let suppressesAttention: Bool
     package var id: Provider { provider }
 
     package init(
         provider: Provider, state: State, executable: ResolvedExecutable? = nil, signInFolder: ConfigFolder? = nil,
-        hasAmbiguousSignInFolders: Bool = false
+        hasAmbiguousSignInFolders: Bool = false, supportsBrowserSignIn: Bool? = nil, suppressesAttention: Bool = false
     ) {
         self.provider = provider
         self.state = state
         self.executable = executable
         self.signInFolder = signInFolder
         self.hasAmbiguousSignInFolders = hasAmbiguousSignInFolders
+        self.supportsBrowserSignIn = supportsBrowserSignIn ?? (provider != .antigravity)
+        self.suppressesAttention = suppressesAttention
     }
 
     /// True when a read failed this time, so the app retries soon.
@@ -59,7 +67,7 @@ extension ToolStatus {
     /// The status of `provider` from what its folders' reads returned.
     static func from(
         _ provider: Provider, folders: [ConfigFolder], results: [URL: Result<AccountUsage, any Error>], accounts: Int, allHidden: Bool,
-        executable: ResolvedExecutable?, hasApp: Bool
+        executable: ResolvedExecutable?, hasApp: Bool, supportsBrowserSignIn: Bool? = nil
     ) -> ToolStatus {
         let isInstalled = executable != nil
         let errors = folders.enumerated().compactMap { index, folder -> (name: String, error: any Error)? in
@@ -92,9 +100,12 @@ extension ToolStatus {
                 state = errors.contains { ($0.error as? ProbeError) == .noPlan } ? .noPlan : .signedOut
             }
         }
+        let isPassiveChatGPTOnly =
+            provider == .codex && state == .signedOut && folders.isEmpty && executable?.source == .bundled
+            && executable?.url.path.contains("/ChatGPT.app/") == true
         return ToolStatus(
             provider: provider, state: state, executable: executable, signInFolder: folders.count == 1 ? folders.first : nil,
-            hasAmbiguousSignInFolders: folders.count > 1)
+            hasAmbiguousSignInFolders: folders.count > 1, supportsBrowserSignIn: supportsBrowserSignIn, suppressesAttention: isPassiveChatGPTOnly)
     }
 
     /// A short reason for a failed read.
@@ -149,7 +160,7 @@ extension ToolStatus {
         case .signedOut:
             if hasAmbiguousSignInFolders {
                 "Signed out. Sign in to the folder you want in Terminal."
-            } else if provider.signInArguments != nil {
+            } else if supportsBrowserSignIn {
                 if provider == .claude, executable?.source == .bundled {
                     "Claude Desktop and Claude Code use separate sign-ins. Continue in your browser once."
                 } else {
@@ -192,7 +203,7 @@ extension ToolStatus {
         case .missingCLI: .locate
         case .tooOld: .open(provider.installPage, title: "Update Guide ↗")
         case .signedOut:
-            provider.signInArguments != nil && !hasAmbiguousSignInFolders
+            supportsBrowserSignIn && !hasAmbiguousSignInFolders
                 ? .signIn(fallbackCommand: terminalSignInCommand)
                 : .copy(terminalSignInCommand)
         case .pending, .failing, .ready(_, .some): .retry
@@ -203,7 +214,8 @@ extension ToolStatus {
     /// Installed, or expected to be, and in need of a step from the person:
     /// worth a line where the limits show.
     package var needsAttention: Bool {
-        switch state {
+        if suppressesAttention { return false }
+        return switch state {
         case .signedOut, .missingCLI, .tooOld, .failing, .ready(_, .some): true
         case .off, .notInstalled, .pending, .noPlan, .ready(_, .none), .hidden: false
         }

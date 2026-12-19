@@ -106,13 +106,15 @@ package actor UsageReader {
         let merged = merge(folders: readFolders, results: results, last: last, fresh: fresh) { $0.accountID(home: context.home) }
         let tools = Provider.allCases.filter { _ in withTools }.map { provider in
             let own = readFolders.filter { $0.provider == provider }
+            let executable = usedExecutables[provider] ?? context.executable(for: provider)
+            let browserSignIn = provider != .antigravity || executable.map { AntigravityProbe.supportsBrowserSignIn(at: $0.url) } ?? false
             return off.contains(provider)
                 ? ToolStatus(provider: provider, state: .off)
                 : ToolStatus.from(
                     provider, folders: own, results: results.filter { !merged.passing.contains($0.key) },
                     accounts: merged.accounts.count { $0.provider == provider },
                     allHidden: own.isEmpty && folders.contains { $0.provider == provider },
-                    executable: usedExecutables[provider] ?? context.executable(for: provider), hasApp: context.hasApp(provider))
+                    executable: executable, hasApp: context.hasApp(provider), supportsBrowserSignIn: browserSignIn)
         }
         return UsageSnapshot(
             accounts: merged.accounts, stale: merged.stale, tools: tools, folders: folders,

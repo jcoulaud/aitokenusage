@@ -132,7 +132,7 @@ notarization. By default the bundle is signed ad hoc.
   | Codex | `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`. | 20 s |
   | Antigravity | `agy --version`, then `agy usage --json` from version 1.5.22. An older `agy` is never asked. | 10 s, then 60 s |
 
-- **Explicit sign-in.** Only when you click **Sign in** on a signed-out Claude Code or Codex tool, the app runs `claude auth login` or `codex login` with stdout and stderr discarded so the official CLI can open your browser and save its own login. AI Token Usage never sees the login URL or credentials.
+- **Explicit sign-in.** Only when you click **Sign in** on a signed-out Claude Code, Codex, or Antigravity (1.5.28+) tool, the app runs `claude auth login`, `codex login`, or `agy login` with stdout and stderr discarded so the official CLI can open your browser and save its own login. AI Token Usage never sees the login URL or credentials.
 
 - **Contained probes.** Each CLI starts with no shell, in an empty folder
   (`$TMPDIR/app.aitokenusage/probe`), with stderr discarded, in a process

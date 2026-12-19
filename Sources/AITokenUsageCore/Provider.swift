@@ -55,13 +55,12 @@ package enum Provider: String, CaseIterable, Sendable {
         }
     }
 
-    /// Arguments that start a non-TTY browser sign-in flow when the person clicks Sign in;
-    /// nil for CLIs that sign in via Terminal instead.
+    /// Arguments that start a non-TTY browser sign-in flow when the person clicks Sign in.
     var signInArguments: [String]? {
         switch self {
         case .claude: ["auth", "login"]
         case .codex: ["login"]
-        case .antigravity: nil
+        case .antigravity: ["login"]
         }
     }
 

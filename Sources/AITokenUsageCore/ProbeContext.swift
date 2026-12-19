@@ -155,7 +155,7 @@ package struct ProbeContext: Sendable {
             guard (try? FileManager.default.contentsOfDirectory(atPath: macOS.path))?.contains("claude") == true else { return nil }
             return macOS.appending(path: "claude")
         case .codex:
-            for relative in ["Contents/Resources", "Contents/Resources/codex-cli/bin"] {
+            for relative in ["Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS", "Contents/Resources"] {
                 let folder = bundle.appending(path: relative, directoryHint: .isDirectory)
                 if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.contains("codex") == true {
                     let candidate = folder.appending(path: "codex")
@@ -277,14 +277,14 @@ package struct ProbeContext: Sendable {
         return candidates
     }
 
-    /// `{Codex,ChatGPT}.app` bundled `codex` binaries in `/Applications` and `~/Applications`.
+    /// `{Codex,ChatGPT}.app` bundled signed `codex` binaries in `/Applications` and `~/Applications`.
     private func codexDesktopBinaries() -> [URL] {
         applicationsDirectories.flatMap { dir in
             [
+                dir.appending(path: "Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
                 dir.appending(path: "Codex.app/Contents/Resources/codex"),
-                dir.appending(path: "Codex.app/Contents/Resources/codex-cli/bin/codex"),
+                dir.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
                 dir.appending(path: "ChatGPT.app/Contents/Resources/codex"),
-                dir.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/bin/codex"),
             ]
         }
     }
@@ -402,8 +402,14 @@ package struct ProbeContext: Sendable {
         guard let arguments = provider.signInArguments else { throw ProbeError.cliNotFound }
         let chosen = executable.flatMap { isEligible($0, for: provider) ? $0 : nil } ?? self.executable(for: provider)
         guard let chosen else { throw ProbeError.cliNotFound }
+        if provider == .antigravity, !AntigravityProbe.supportsBrowserSignIn(at: chosen.url) { throw ProbeError.cliNotFound }
         let target = folder ?? ConfigFolder(provider: provider, url: home.appending(path: provider.folderPrefix ?? ""), isDefault: true)
-        let extra = provider == .claude ? ClaudeProbe.environment : [:]
+        let extra: [String: String] =
+            switch provider {
+            case .claude: ClaudeProbe.environment
+            case .codex: [:]
+            case .antigravity: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"]
+            }
         var command = try command(for: target, executable: chosen, arguments: arguments, extraEnvironment: extra, input: [])
         command.closesInput = true
         command.discardsOutput = true

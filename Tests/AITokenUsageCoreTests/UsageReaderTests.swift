@@ -527,6 +527,50 @@ import Testing
         #expect(!failed)
     }
 
+    @Test func suppressesPopoverAttentionForChatGPTAppWithoutCodexFolder() async throws {
+        let apps = home.appending(path: "Applications", directoryHint: .isDirectory)
+        let codex = apps.appending(path: "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        try FileManager.default.createDirectory(at: codex.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
+
+        let reader = UsageReader(
+            context: ProbeContext(
+                home: home, searchPath: [URL(filePath: "/bin")], workingDirectory: home.appending(path: "work"), userName: "me", appVersion: "test",
+                scansBundledExecutables: true, verifiesBundledSignatures: false, applicationsDirectories: [apps]))
+        let snapshot = await reader.read()
+        let status = try #require(snapshot.tools.first { $0.provider == .codex })
+        #expect(status.state == .signedOut)
+        #expect(!status.needsAttention)
+        #expect(status.action == .signIn(fallbackCommand: "'\(codex.path)' login"))
+    }
+
+    @Test func enablesBrowserSignInForAntigravityFrom1528() async throws {
+        let reader = reader()
+        try installScript(
+            "agy",
+            """
+            [ "$1" = "--version" ] && { echo 'agy 1.5.27'; exit 0; }
+            echo '{"status":"ERROR","response":"Sign in to continue"}'
+            """)
+        let older = await reader.read()
+        #expect(older.tools.last?.state == .signedOut)
+        #expect(older.tools.last?.action == .copy("agy"))
+
+        try installScript(
+            "agy",
+            """
+            [ "$1" = "--version" ] && { echo 'agy 1.5.28'; exit 0; }
+            [ "$1" = "login" ] && { echo "$*" > "$HOME/agy-signin"; exit 0; }
+            echo '{"status":"ERROR","response":"Sign in to continue"}'
+            """)
+        let newer = await reader.read()
+        #expect(newer.tools.last?.state == .signedOut)
+        #expect(newer.tools.last?.action == .signIn(fallbackCommand: "agy"))
+        #expect(await reader.signIn(.antigravity, executable: newer.tools.last?.executable, timeout: .seconds(5)))
+        #expect(try String(contentsOf: home.appending(path: "agy-signin"), encoding: .utf8) == "login\n")
+    }
+
     @Test func switchesBetweenExplicitOverrideAndAutomaticResolution() async throws {
         try installClaude()
         let reader = reader()
