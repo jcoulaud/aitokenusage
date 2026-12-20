@@ -223,8 +223,8 @@ private struct MenuBarPane: View {
                 TimelineView(.periodic(from: .now, by: 30)) { tick in
                     ScrollView(.horizontal) {
                         HStack(spacing: 16) {
-                            ForEach(model.menuBarDisplays(at: tick.date)) { item in
-                                Image(nsImage: item.image(tint: model.menuBarTint(item)))
+                            ForEach(model.menuBarButtons(at: tick.date)) { item in
+                                Image(nsImage: item.image(tints: item.displays.map(model.menuBarTint)))
                                     .help(item.summary)
                                     .accessibilityLabel(item.summary)
                             }
@@ -302,7 +302,7 @@ private struct MenuBarPane: View {
         } footer: {
             Text(
                 preferences.menuBarLayout == .tool
-                    ? "Each tool shows the account closest to its limit. Command-drag icons to rearrange them."
+                    ? "Each tool shows the account closest to its limit. Click anywhere in the group to see all tools."
                     : "Letters distinguish accounts for the same tool. Command-drag icons to rearrange them.")
         }
     }
