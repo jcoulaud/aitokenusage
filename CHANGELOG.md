@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.8.1 - Pending
+
 - The menu bar no longer shows model names beside tool icons. Hover over
   the icon to see the model name.
 
