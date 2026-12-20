@@ -8,6 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- Settings has a slimmer scroll bar.
 - In Settings › Menu Bar, choose one icon for all accounts, one per tool,
   or one per account. For a single icon, choose the rings or the tool’s
   symbol. Click a tool or account icon to open its limits.

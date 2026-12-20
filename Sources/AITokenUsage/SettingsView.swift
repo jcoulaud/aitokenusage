@@ -114,6 +114,41 @@ struct SettingsView: View {
     }
 }
 
+/// Only style the outer scroll views in Settings, leaving embedded controls alone.
+final class SettingsController: NSHostingController<SettingsView> {
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        installScrollbars(in: view)
+    }
+
+    private func installScrollbars(in view: NSView) {
+        if let scroll = view as? NSScrollView {
+            if let current = scroll.verticalScroller, !(current is SettingsScroller) {
+                scroll.verticalScroller = SettingsScroller(frame: current.frame)
+            }
+            return
+        }
+        for child in view.subviews { installScrollbars(in: child) }
+    }
+}
+
+/// Keep AppKit's full drag target, scrolling behavior and automatic fading.
+private final class SettingsScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+
+    override func drawKnob() {
+        let knob = rect(for: .knob)
+        guard !knob.isEmpty else { return }
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let width: CGFloat = contrast ? 6 : 4
+        let thumb = NSRect(x: knob.midX - width / 2, y: knob.minY, width: width, height: knob.height)
+        NSColor.labelColor.withAlphaComponent(contrast ? 0.65 : 0.32).setFill()
+        NSBezierPath(roundedRect: thumb, xRadius: width / 2, yRadius: width / 2).fill()
+    }
+}
+
 /// A pane's rows, grouped. A pane hangs its `.task` and `.onReceive` on
 /// the form: a section scrolled out of sight may not run them.
 private struct SettingsForm<Content: View>: View {
