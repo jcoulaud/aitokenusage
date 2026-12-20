@@ -1,9 +1,9 @@
+import AITokenUsageCore
 import AppKit
 
-/// The menu bar image: the app icon's two nested rings, up to two percents
+/// The menu bar image: the rings or a tool symbol, up to two percents
 /// beside them, stacked when there are two, a warning sign during an outage
-/// and a dot when a tool needs a step or an update is out. It is a template
-/// image, so the menu bar colors it for any wallpaper, appearance and selection.
+/// and a dot when a tool needs a step or an update is out.
 @MainActor
 enum MenuBarIcon {
     typealias Rings = (outer: Double, inner: Double)
@@ -14,7 +14,8 @@ enum MenuBarIcon {
 
     /// `rings` fill from 0 to 1: the outer ring for the week or month, the
     /// inner one for the session.
-    static func image(lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
+    static func image(provider: Provider?, lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool, tint: NSColor?) -> NSImage {
+        let symbol = provider.flatMap { NSImage(named: "menu-\($0.rawValue)") }
         let stacked = lines.count > 1
         let font = NSFont.monospacedDigitSystemFont(ofSize: stacked ? 9 : NSFont.systemFontSize, weight: stacked ? .semibold : .medium)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
@@ -23,13 +24,19 @@ enum MenuBarIcon {
         let height: CGFloat = 18
         let width = lead + ringsSize + (lines.isEmpty ? 0 : 3 + textWidth)
 
-        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
+        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            if tint != nil { context.beginTransparencyLayer(auxiliaryInfo: nil) }
             if hasOutage, let warning {
                 warning.draw(in: NSRect(origin: NSPoint(x: 0, y: (height - warning.size.height) / 2), size: warning.size))
             }
             let markY = (height - ringsSize) / 2
-            drawRings(rings, in: CGRect(x: lead, y: markY, width: ringsSize, height: ringsSize), context: context)
+            let rect = CGRect(x: lead, y: markY, width: ringsSize, height: ringsSize)
+            if let symbol {
+                symbol.draw(in: rect)
+            } else {
+                drawRings(rings, in: rect, context: context)
+            }
             // `draw(at:)` places the bottom of the line, below the baseline by the descender.
             // One line centers its digits' cap height on the rings; two lines share the height.
             let lineHeight = stacked ? height / 2 : height
@@ -38,7 +45,7 @@ enum MenuBarIcon {
                 (line as NSString).draw(at: NSPoint(x: lead + ringsSize + 3, y: baseline + font.descender), withAttributes: attributes)
             }
             if needsAttention {
-                // On the rings' top right corner, with a gap cut around it so it reads in one color.
+                // On the icon’s top right corner, with a gap cut around it so it reads in one color.
                 let center = CGPoint(x: lead + ringsSize - 2, y: markY + ringsSize - 2)
                 context.setBlendMode(.clear)
                 context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -4.25, dy: -4.25))
@@ -46,9 +53,17 @@ enum MenuBarIcon {
                 context.setFillColor(NSColor.black.cgColor)
                 context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -2.75, dy: -2.75))
             }
+            // A status button can show the black template mask when given a content tint.
+            // Color just this layer's opaque pixels and keep the tracks and edges translucent.
+            if let tint {
+                context.setBlendMode(.sourceIn)
+                context.setFillColor(tint.cgColor)
+                context.fill(bounds)
+                context.endTransparencyLayer()
+            }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = tint == nil
         return image
     }
 
@@ -68,5 +83,29 @@ enum MenuBarIcon {
             context.addArc(center: center, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * filled, clockwise: true)
             context.strokePath()
         }
+    }
+}
+
+extension MenuBarDisplay {
+    @MainActor func image(tint: NSColor?) -> NSImage {
+        MenuBarIcon.image(provider: provider, lines: lines, rings: (outer, inner), hasOutage: hasOutage, needsAttention: needsAttention, tint: tint)
+    }
+}
+
+extension AppModel {
+    func menuBarDisplays(at now: Date) -> [MenuBarDisplay] {
+        let layout = preferences.menuBarLayout
+        let lines = layout == .single ? preferences.menuBarStyle.shownLimits : (preferences.menuBarIconsOnly ? 0 : 1)
+        return accounts.menuBarDisplays(
+            at: now, layout: layout, pinned: preferences.pinnedAccountID, hiddenTools: preferences.hiddenMenuTools,
+            hiddenAccounts: preferences.hiddenMenuAccounts, lineCount: lines, showsToolIcon: preferences.showsToolIcon,
+            percentShown: preferences.percentShown, hidesEmails: preferences.hidesEmails, stale: stale, visibleOutages: visibleOutages,
+            attentionTools: toolsNeedingAttention.map(\.provider), availableUpdate: availableUpdate)
+    }
+
+    func menuBarTint(_ display: MenuBarDisplay) -> NSColor? {
+        guard preferences.tintsMenuBar, let fullest = display.percentUsed else { return nil }
+        if fullest >= 100 { return .systemRed }
+        return fullest >= Double(preferences.nearLimitPercent) ? .systemOrange : nil
     }
 }
