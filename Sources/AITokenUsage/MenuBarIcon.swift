@@ -3,8 +3,7 @@ import AppKit
 
 /// The menu bar image: the rings or a tool symbol, up to two percents
 /// beside them, stacked when there are two, a warning sign during an outage
-/// and a dot when a tool needs a step or an update is out. It is a template
-/// image, so the menu bar colors it for any wallpaper, appearance and selection.
+/// and a dot when a tool needs a step or an update is out.
 @MainActor
 enum MenuBarIcon {
     typealias Rings = (outer: Double, inner: Double)
@@ -15,7 +14,7 @@ enum MenuBarIcon {
 
     /// `rings` fill from 0 to 1: the outer ring for the week or month, the
     /// inner one for the session.
-    static func image(provider: Provider?, lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool) -> NSImage {
+    static func image(provider: Provider?, lines: [String], rings: Rings, hasOutage: Bool, needsAttention: Bool, tint: NSColor?) -> NSImage {
         let symbol = provider.flatMap { NSImage(named: "menu-\($0.rawValue)") }
         let stacked = lines.count > 1
         let font = NSFont.monospacedDigitSystemFont(ofSize: stacked ? 9 : NSFont.systemFontSize, weight: stacked ? .semibold : .medium)
@@ -25,8 +24,9 @@ enum MenuBarIcon {
         let height: CGFloat = 18
         let width = lead + ringsSize + (lines.isEmpty ? 0 : 3 + textWidth)
 
-        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
+        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            if tint != nil { context.beginTransparencyLayer(auxiliaryInfo: nil) }
             if hasOutage, let warning {
                 warning.draw(in: NSRect(origin: NSPoint(x: 0, y: (height - warning.size.height) / 2), size: warning.size))
             }
@@ -53,9 +53,17 @@ enum MenuBarIcon {
                 context.setFillColor(NSColor.black.cgColor)
                 context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -2.75, dy: -2.75))
             }
+            // A status button can show the black template mask when given a content tint.
+            // Color just this layer's opaque pixels and keep the tracks and edges translucent.
+            if let tint {
+                context.setBlendMode(.sourceIn)
+                context.setFillColor(tint.cgColor)
+                context.fill(bounds)
+                context.endTransparencyLayer()
+            }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = tint == nil
         return image
     }
 
@@ -79,8 +87,8 @@ enum MenuBarIcon {
 }
 
 extension MenuBarDisplay {
-    @MainActor var image: NSImage {
-        MenuBarIcon.image(provider: provider, lines: lines, rings: (outer, inner), hasOutage: hasOutage, needsAttention: needsAttention)
+    @MainActor func image(tint: NSColor?) -> NSImage {
+        MenuBarIcon.image(provider: provider, lines: lines, rings: (outer, inner), hasOutage: hasOutage, needsAttention: needsAttention, tint: tint)
     }
 }
 

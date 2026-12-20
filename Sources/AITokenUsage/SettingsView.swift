@@ -224,8 +224,7 @@ private struct MenuBarPane: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 16) {
                             ForEach(model.menuBarDisplays(at: tick.date)) { item in
-                                Image(nsImage: item.image)
-                                    .foregroundStyle(model.menuBarTint(item).map { Color(nsColor: $0) } ?? .primary)
+                                Image(nsImage: item.image(tint: model.menuBarTint(item)))
                                     .help(item.summary)
                                     .accessibilityLabel(item.summary)
                             }

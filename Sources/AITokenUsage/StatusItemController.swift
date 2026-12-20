@@ -23,7 +23,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var popoverDisplay: NSNumber?
     /// Draws the item again when a limit resets or a countdown moves, even if no refresh follows.
     private var resetRedraw: Task<Void, Never>?
-    private var drawn: [MenuBarItem.ID: MenuBarDisplay] = [:]
+    private var drawn: [MenuBarItem.ID: (display: MenuBarDisplay, tint: NSColor?)] = [:]
 
     private lazy var hotKey = HotKey { [weak self] in self?.togglePopover(activating: true) }
 
@@ -120,13 +120,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // AppKit inserts a new item on the left of the previous one.
         for state in displays.reversed() {
             let tint = model.menuBarTint(state)
-            guard drawn[state.id] != state || items[state.id]?.button?.contentTintColor != tint else { continue }
+            guard drawn[state.id]?.display != state || drawn[state.id]?.tint != tint else { continue }
             let item = items[state.id] ?? makeItem(state.id)
             items[state.id] = item
             guard let button = item.button else { continue }
-            drawn[state.id] = state
-            button.image = state.image
-            button.contentTintColor = tint
+            drawn[state.id] = (state, tint)
+            button.image = state.image(tint: tint)
             button.toolTip = state.summary.isEmpty ? "AI Token Usage" : state.summary
             button.setAccessibilityLabel(state.summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(state.summary)")
         }
@@ -152,7 +151,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             item.menu = menu
             sender.performClick(nil)
         } else {
-            togglePopover(activating: false, item: item, focus: drawn[id]?.focus)
+            togglePopover(activating: false, item: item, focus: drawn[id]?.display.focus)
         }
     }
 
