@@ -54,3 +54,80 @@ extension Array where Element == AccountUsage {
         return items.isEmpty ? [fallback] : items
     }
 }
+
+/// Settings and the status items draw the same template, including warning signs.
+package struct MenuBarDisplay: Identifiable, Equatable {
+    package let id: MenuBarItem.ID
+    package let provider: Provider?
+    package let lines: [String]
+    package let outer: Double
+    package let inner: Double
+    package let hasOutage: Bool
+    package let needsAttention: Bool
+    package let percentUsed: Double?
+    package let focus: AccountUsage.ID?
+    package let summary: String
+    package let ticks: Bool
+}
+
+extension Array where Element == AccountUsage {
+    package func menuBarDisplays(
+        at now: Date, layout: MenuBarLayout, pinned: AccountUsage.ID? = nil, hiddenTools: Set<Provider> = [], hiddenAccounts: Set<AccountUsage.ID> = [],
+        lineCount: Int = 1, showsToolIcon: Bool = false, percentShown: PercentShown = .used, hidesEmails: Bool = false,
+        stale: [AccountUsage.ID: String] = [:], visibleOutages: [ServiceStatus] = [], attentionTools: [Provider] = [], availableUpdate: String? = nil
+    ) -> [MenuBarDisplay] {
+        let items = menuBarItems(at: now, layout: layout, pinned: pinned, hiddenTools: hiddenTools, hiddenAccounts: hiddenAccounts)
+        let represented = Set(items.compactMap { $0.gauges.first?.account.provider })
+        let labels = lineCount > 1 && layout == .single ? Dictionary(zip(map(\.id), tags)) { first, _ in first } : [:]
+        return items.enumerated().map { index, item in
+            let single = item.id == .single
+            let count = Swift.max(0, lineCount)
+            let told = [AccountGauge](item.gauges.prefix(Swift.max(1, count)))
+            let first = told.first?.account
+            let provider = single ? nil : first?.provider
+            let rings = first?.rings(at: now, shown: percentShown) ?? (0, 0)
+            let uncertain = Set(
+                told.compactMap { gauge in
+                    gauge.account.freshnessNote(at: now, stale: stale[gauge.account.id] != nil) == nil ? nil : gauge.account.id
+                })
+            var lines = told.prefix(count).map { gauge in
+                let tag = told.count > 1 ? labels[gauge.account.id] : item.tag
+                return (tag.map { "\($0) " } ?? "") + (uncertain.contains(gauge.account.id) ? "≈" : "")
+                    + gauge.menuBarText(at: now, shown: percentShown)
+            }
+            if count == 0, let tag = item.tag { lines = [tag] }
+            // A signed-out or hidden tool has no item to carry its warning.
+            func reports(_ tool: Provider) -> Bool {
+                single || provider == tool || (index == 0 && !represented.contains(tool))
+            }
+            let outages = visibleOutages.filter { reports($0.provider) }
+            let attention = attentionTools.filter(reports).map(\.displayName)
+            let update = index == 0 ? availableUpdate : nil
+            return MenuBarDisplay(
+                id: item.id, provider: showsToolIcon ? first?.provider : provider, lines: lines, outer: rings.0, inner: rings.1,
+                hasOutage: outages.contains { $0.severity != .unknown }, needsAttention: !uncertain.isEmpty || !attention.isEmpty || update != nil,
+                percentUsed: told.map(\.percent).max(), focus: single ? nil : first?.id,
+                summary: tooltip(
+                    of: told, at: now, percentShown: percentShown, hidesEmails: hidesEmails, stale: stale, outages: outages, attention: attention,
+                    update: update),
+                ticks: !uncertain.isEmpty || told.contains { $0.backAt(now) != nil })
+        }
+    }
+
+    private func tooltip(
+        of gauges: [AccountGauge], at now: Date, percentShown: PercentShown, hidesEmails: Bool, stale: [AccountUsage.ID: String],
+        outages: [ServiceStatus], attention: [String], update: String?
+    ) -> String {
+        let limits = gauges.map { gauge in
+            let name = gauge.account.nameWithTool(hidingEmail: hidesEmails)
+            let note = gauge.account.freshnessNote(at: now, stale: stale[gauge.account.id] != nil).map { ". \($0)" } ?? ""
+            let limit = "\(name), \(gauge.window.phrase)"
+            if let back = gauge.backAt(now) { return "\(limit) used up, back in \(TimeText.countdown(back, now: now))\(note)" }
+            return "\(limit) \(percentShown.text(gauge.percent)) \(percentShown.rawValue)\(note)"
+        }
+        let reports = outages.map { "\($0.provider.displayName): \($0.summary)" }
+        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
+        let version = update.map { "Version \($0) is available" }
+        return (limits + reports + [step, version].compactMap(\.self)).joined(separator: ". ")
+    }
+}

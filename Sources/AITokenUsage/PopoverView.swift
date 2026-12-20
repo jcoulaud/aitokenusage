@@ -108,16 +108,20 @@ struct PopoverView: View {
     private func actions(for account: AccountUsage) -> [AccountAction] {
         let preferences = model.preferences
         let isPinned = account.id == preferences.pinnedAccountID
-        var actions = [
-            AccountAction(id: .pin, title: isPinned ? "Unpin from Menu Bar" : "Pin to Menu Bar") { preferences.pinnedAccountID = isPinned ? nil : account.id },
+        var actions: [AccountAction] = []
+        if preferences.menuBarLayout == .single {
+            actions.append(
+                AccountAction(id: .pin, title: isPinned ? "Unpin from Menu Bar" : "Pin to Menu Bar") {
+                    preferences.pinnedAccountID = isPinned ? nil : account.id
+                })
+        }
+        actions.append(
             AccountAction(id: .copy, title: "Copy Limits") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(
                     account.summary(at: .now, shown: preferences.percentShown, hidingEmail: preferences.hidesEmails, stale: model.stale[account.id] != nil),
                     forType: .string)
-            },
-        ]
-        if preferences.menuBarLayout != .single { actions.removeAll { $0.id == .pin } }
+            })
         if account.provider.hasConfigFolders, let folder = model.folders(of: account).first {
             actions.append(AccountAction(id: .openFolder, title: "Open Config Folder") { NSWorkspace.shared.open(folder.url) })
             actions.append(AccountAction(id: .hide, title: "Hide Account") { model.hide(account) })
@@ -204,20 +208,13 @@ final class PopoverScreen {
     var provider: Provider?
     var accountID: AccountUsage.ID?
 
-    func focus(_ id: MenuBarItem.ID, accounts: [AccountUsage]) {
-        accountID = nil
-        switch id {
-        case .single:
-            provider = nil
-            return
-        case .tool(let tool):
-            provider = tool
-        case .account(let key):
-            accountID = key
-            provider = accounts.first { $0.id == key }?.provider
+    func focus(_ account: AccountUsage?) {
+        provider = account?.provider
+        accountID = account?.id
+        if let account {
+            expandedProviders = [account.provider]
+            expanded = [account.id]
         }
-        if let provider { expandedProviders = [provider] }
-        expanded = accountID.map { [$0] } ?? []
     }
 }
 

@@ -78,19 +78,7 @@ enum MenuBarIcon {
     }
 }
 
-/// Settings and the status items draw the same template, including warning signs.
-struct MenuBarDisplay: Identifiable, Equatable {
-    let id: MenuBarItem.ID
-    let provider: Provider?
-    let lines: [String]
-    let outer: Double
-    let inner: Double
-    let hasOutage: Bool
-    let needsAttention: Bool
-    let tint: NSColor?
-    let summary: String
-    let ticks: Bool
-
+extension MenuBarDisplay {
     @MainActor var image: NSImage {
         MenuBarIcon.image(provider: provider, lines: lines, rings: (outer, inner), hasOutage: hasOutage, needsAttention: needsAttention)
     }
@@ -98,64 +86,18 @@ struct MenuBarDisplay: Identifiable, Equatable {
 
 extension AppModel {
     func menuBarDisplays(at now: Date) -> [MenuBarDisplay] {
-        let accounts = self.accounts
-        let items = accounts.menuBarItems(
-            at: now, layout: preferences.menuBarLayout, pinned: preferences.pinnedAccountID,
-            hiddenTools: preferences.hiddenMenuTools, hiddenAccounts: preferences.hiddenMenuAccounts)
-        let percentShown = preferences.percentShown
-        let style = preferences.menuBarStyle
-        let tags =
-            style == .twoFullest && preferences.menuBarLayout == .single
-            ? Dictionary(zip(accounts.map(\.id), accounts.tags)) { first, _ in first } : [:]
-        return items.enumerated().map { index, item in
-            let single = item.id == .single
-            let count = single ? style.shownLimits : (preferences.menuBarIconsOnly ? 0 : 1)
-            let told = Array(item.gauges.prefix(max(1, count)))
-            let first = told.first?.account
-            let provider = single ? nil : first?.provider
-            let rings = first?.rings(at: now, shown: percentShown) ?? (0, 0)
-            let uncertain = Set(
-                told.compactMap { gauge in
-                    gauge.account.freshnessNote(at: now, stale: stale[gauge.account.id] != nil) == nil ? nil : gauge.account.id
-                })
-            var lines = told.prefix(count).map { gauge in
-                let tag = told.count > 1 ? tags[gauge.account.id] : item.tag
-                return (tag.map { "\($0) " } ?? "") + (uncertain.contains(gauge.account.id) ? "≈" : "")
-                    + gauge.menuBarText(at: now, shown: percentShown)
-            }
-            if count == 0, let tag = item.tag { lines = [tag] }
-            let outages = visibleOutages.filter { provider == nil || $0.provider == provider }
-            let attention = toolsNeedingAttention.filter { provider == nil || $0.provider == provider }.map(\.provider.displayName)
-            let update = index == 0 ? availableUpdate : nil
-            return MenuBarDisplay(
-                id: item.id, provider: style == .tool ? first?.provider : provider, lines: lines, outer: rings.0, inner: rings.1,
-                hasOutage: outages.contains { $0.severity != .unknown }, needsAttention: !uncertain.isEmpty || !attention.isEmpty || update != nil,
-                tint: tint(of: told), summary: summary(of: told, at: now, percentShown: percentShown, outages: outages, attention: attention, update: update),
-                ticks: !uncertain.isEmpty || told.contains { $0.backAt(now) != nil })
-        }
+        let layout = preferences.menuBarLayout
+        let lines = layout == .single ? preferences.menuBarStyle.shownLimits : (preferences.menuBarIconsOnly ? 0 : 1)
+        return accounts.menuBarDisplays(
+            at: now, layout: layout, pinned: preferences.pinnedAccountID, hiddenTools: preferences.hiddenMenuTools,
+            hiddenAccounts: preferences.hiddenMenuAccounts, lineCount: lines, showsToolIcon: preferences.showsToolIcon,
+            percentShown: preferences.percentShown, hidesEmails: preferences.hidesEmails, stale: stale, visibleOutages: visibleOutages,
+            attentionTools: toolsNeedingAttention.map(\.provider), availableUpdate: availableUpdate)
     }
 
-    /// Red once a limit `gauges` show is used up, orange near one, when the person wants the color.
-    private func tint(of gauges: [AccountGauge]) -> NSColor? {
-        guard preferences.tintsMenuBar, let fullest = gauges.map(\.percent).max() else { return nil }
+    func menuBarTint(_ display: MenuBarDisplay) -> NSColor? {
+        guard preferences.tintsMenuBar, let fullest = display.percentUsed else { return nil }
         if fullest >= 100 { return .systemRed }
         return fullest >= Double(preferences.nearLimitPercent) ? .systemOrange : nil
-    }
-
-    /// The tooltip: each account of `gauges`, the outages, and the tools that need a step.
-    private func summary(of gauges: [AccountGauge], at now: Date, percentShown: PercentShown, outages: [ServiceStatus], attention: [String], update: String?)
-        -> String
-    {
-        let limits = gauges.map { gauge in
-            let name = gauge.account.nameWithTool(hidingEmail: preferences.hidesEmails)
-            let note = gauge.account.freshnessNote(at: now, stale: stale[gauge.account.id] != nil).map { ". \($0)" } ?? ""
-            let limit = "\(name), \(gauge.window.phrase)"
-            if let back = gauge.backAt(now) { return "\(limit) used up, back in \(TimeText.countdown(back, now: now))\(note)" }
-            return "\(limit) \(percentShown.text(gauge.percent)) \(percentShown.rawValue)\(note)"
-        }
-        let reports = outages.map { "\($0.provider.displayName): \($0.summary)" }
-        let step = attention.isEmpty ? nil : "\(attention.formatted(.list(type: .and))) \(attention.count == 1 ? "needs" : "need") a step in Settings"
-        let version = update.map { "Version \($0) is available" }
-        return (limits + reports + [step, version].compactMap(\.self)).joined(separator: ". ")
     }
 }

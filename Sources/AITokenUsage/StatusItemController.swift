@@ -99,6 +99,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .tool(let provider): item.autosaveName = "AITokenUsage.tool.\(provider.rawValue)"
         case .account(let account): item.autosaveName = "AITokenUsage.account.\(account)"
         }
+        // A saved removal would otherwise hide the item on relaunch.
         item.isVisible = true
         item.button?.target = self
         item.button?.action = #selector(handleClick(_:))
@@ -116,13 +117,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             items[id] = nil
             drawn[id] = nil
         }
-        for state in displays where drawn[state.id] != state {
+        // AppKit inserts a new item on the left of the previous one.
+        for state in displays.reversed() {
+            let tint = model.menuBarTint(state)
+            guard drawn[state.id] != state || items[state.id]?.button?.contentTintColor != tint else { continue }
             let item = items[state.id] ?? makeItem(state.id)
             items[state.id] = item
             guard let button = item.button else { continue }
             drawn[state.id] = state
             button.image = state.image
-            button.contentTintColor = state.tint
+            button.contentTintColor = tint
             button.toolTip = state.summary.isEmpty ? "AI Token Usage" : state.summary
             button.setAccessibilityLabel(state.summary.isEmpty ? "AI Token Usage" : "AI Token Usage. \(state.summary)")
         }
@@ -148,10 +152,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             item.menu = menu
             sender.performClick(nil)
         } else {
-            togglePopover(activating: false, item: item, focus: id)
+            togglePopover(activating: false, item: item, focus: drawn[id]?.focus)
         }
     }
 
+    // Detach the menu so the next left click opens the popover.
     func menuDidClose(_ menu: NSMenu) {
         menuOwner?.menu = nil
         menuOwner = nil
@@ -162,14 +167,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if !popover.isShown { togglePopover(activating: true) }
     }
 
-    private func togglePopover(activating: Bool, item: NSStatusItem? = nil, focus: MenuBarItem.ID = .single) {
+    private func togglePopover(activating: Bool, item: NSStatusItem? = nil, focus: AccountUsage.ID? = nil) {
         guard let button = (item ?? primary)?.button else { return }
         if popover.isShown {
             popover.performClose(nil)
             if activating || anchor === button { return }
         }
         anchor = button
-        popoverScreen.focus(focus, accounts: model.accounts)
+        popoverScreen.focus(model.accounts.first { $0.id == focus })
         if activating { NSApp.activate() }
         if let height = button.window?.screen?.visibleFrame.height { popoverScreen.height = height }
         popoverDisplay = button.window?.screen?.displayNumber

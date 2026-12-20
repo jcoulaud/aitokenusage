@@ -190,7 +190,7 @@ private struct MenuBarPane: View {
                         HStack(spacing: 16) {
                             ForEach(model.menuBarDisplays(at: tick.date)) { item in
                                 Image(nsImage: item.image)
-                                    .foregroundStyle(item.tint.map { Color(nsColor: $0) } ?? .primary)
+                                    .foregroundStyle(model.menuBarTint(item).map { Color(nsColor: $0) } ?? .primary)
                                     .help(item.summary)
                                     .accessibilityLabel(item.summary)
                             }
@@ -206,6 +206,11 @@ private struct MenuBarPane: View {
                 }
                 .pickerStyle(.segmented)
                 if preferences.menuBarLayout == .single {
+                    Picker("Icon", selection: $preferences.showsToolIcon) {
+                        Text("Rings").tag(false)
+                        Text("Tool").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Show", selection: $preferences.menuBarStyle) {
                         ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
                     }
@@ -220,7 +225,7 @@ private struct MenuBarPane: View {
                     }
                 } else {
                     Picker("Show", selection: $preferences.menuBarIconsOnly) {
-                        Text("Icon and percentage").tag(false)
+                        Text("Icon and percent").tag(false)
                         Text("Icon only").tag(true)
                     }
                 }
@@ -259,12 +264,12 @@ private struct MenuBarPane: View {
                 }
             }
         } header: {
-            Text("Show in menu bar")
+            Text(preferences.menuBarLayout == .tool ? "Tools" : "Accounts")
         } footer: {
             Text(
                 preferences.menuBarLayout == .tool
-                    ? "Each tool shows the account closest to its limit. All accounts stay in the popover."
-                    : "Accounts for the same tool have short labels. All accounts stay in the popover.")
+                    ? "Each tool shows the account closest to its limit. Command-drag icons to rearrange them."
+                    : "Letters tell accounts apart, such as W for Work. Command-drag icons to rearrange them.")
         }
     }
 

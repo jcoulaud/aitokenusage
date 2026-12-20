@@ -57,4 +57,47 @@ import Testing
         #expect(items.first?.gauges.isEmpty == true)
         #expect([AccountUsage]().menuBarItems(at: now, layout: .tool).map(\.id) == [.single])
     }
+
+    @Test func warningsFollowTheirToolOrUseTheFirstIconWhenItIsMissing() {
+        let issue = ServiceStatus(provider: .codex, severity: .major, summary: "Outage", page: URL(filePath: "/"))
+        let accounts = [account("work", 10), account("home", 90, provider: .codex), account("lab", 45, provider: .antigravity)]
+        let shown = accounts.menuBarDisplays(at: now, layout: .tool, visibleOutages: [issue], attentionTools: [.codex])
+        #expect(shown.map(\.hasOutage) == [false, true, false])
+        #expect(shown.map(\.needsAttention) == [false, true, false])
+        let hidden = accounts.menuBarDisplays(at: now, layout: .tool, hiddenTools: [.codex], visibleOutages: [issue], attentionTools: [.codex])
+        #expect(hidden.map(\.hasOutage) == [true, false])
+        #expect(hidden.map(\.needsAttention) == [true, false])
+        #expect(hidden.first?.summary.contains("Codex: Outage") == true)
+        let missing = [accounts[0]].menuBarDisplays(at: now, layout: .account, attentionTools: [.codex])
+        #expect(missing.first?.needsAttention == true)
+        #expect(missing.first?.summary.contains("Codex needs a step") == true)
+    }
+
+    @Test func focusAndColorTrackTheAccountBehindTheNumber() {
+        let work = account("work", 31)
+        let home = account("home", 90)
+        let accounts = [work, home]
+        let tool = accounts.menuBarDisplays(at: now, layout: .tool, percentShown: .left)
+        #expect(tool.first?.focus == home.id)
+        #expect(tool.first?.lines == ["10%"])
+        #expect(tool.first?.percentUsed == 90)
+        let icons = accounts.menuBarDisplays(at: now, layout: .account, lineCount: 0, hidesEmails: true, availableUpdate: "1.0")
+        #expect(icons.map(\.lines) == [["W"], ["H"]])
+        #expect(icons.map(\.focus) == [work.id, home.id])
+        #expect(icons.map(\.needsAttention) == [true, false])
+        #expect(icons.allSatisfy { !$0.summary.contains("@") })
+    }
+
+    @Test func oneIconKeepsTheRingsByDefaultAndSupportsToolSymbolsWithAnyLineCount() {
+        let accounts = [account("home", 23), account("work", 86, provider: .codex)]
+        let standard = accounts.menuBarDisplays(at: now, layout: .single)
+        #expect(standard.first?.provider == nil)
+        #expect(standard.first?.lines == ["86%"])
+        for count in 0...2 {
+            let item = accounts.menuBarDisplays(at: now, layout: .single, lineCount: count, showsToolIcon: true).first
+            #expect(item?.provider == .codex)
+            #expect(item?.lines.count == count)
+            #expect(item?.focus == nil)
+        }
+    }
 }
