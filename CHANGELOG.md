@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.8.0 - Pending
+## 0.8.0 - 2026-12-20
 
 - Fixes a black menu bar icon when the warning color should be orange or red.
 - Settings has a slimmer scroll bar.
