@@ -269,7 +269,7 @@ private struct MenuBarPane: View {
             Text(
                 preferences.menuBarLayout == .tool
                     ? "Each tool shows the account closest to its limit. Command-drag icons to rearrange them."
-                    : "Letters tell accounts apart, such as W for Work. Command-drag icons to rearrange them.")
+                    : "Letters distinguish accounts for the same tool. Command-drag icons to rearrange them.")
         }
     }
 

@@ -9,7 +9,8 @@ line under Unreleased. -->
 ## Unreleased
 
 - In Settings › Menu Bar, choose one icon for all accounts, one per tool,
-  or one per account. Click a tool or account icon to open its limits.
+  or one per account. For a single icon, choose the rings or the tool’s
+  symbol. Click a tool or account icon to open its limits.
 
 ## 0.7.1 - 2026-12-19
 
