@@ -8,6 +8,9 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- The menu bar no longer shows model names beside tool icons. Hover over
+  the icon to see the model name.
+
 ## 0.8.0 - 2026-12-20
 
 - Fixes a black menu bar icon when the warning color should be orange or red.

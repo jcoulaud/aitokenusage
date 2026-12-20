@@ -18,7 +18,8 @@ from its own config folder shows too, such as `~/.claude-work` or
   with the fullest limit, or with the two fullest accounts, each
   with a short account label. When the CLI reports a plan limit, the menu
   shows that limit. The popover also shows individual model limits. For a
-  tool with only model limits, the menu names the model.
+  tool with only model limits, the rings show the model name. If you use
+  a tool icon, hover over it to see the model name.
   Once a limit is used up, the percent
   becomes the time until it resets. Pin an account to always show it first. The item can turn orange near a limit and
   red once one is used up.
