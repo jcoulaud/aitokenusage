@@ -84,7 +84,7 @@ extension Array where Element == AccountUsage {
             let count = Swift.max(0, lineCount)
             let told = [AccountGauge](item.gauges.prefix(Swift.max(1, count)))
             let first = told.first?.account
-            let provider = single ? nil : first?.provider
+            let provider = single && !showsToolIcon ? nil : first?.provider
             let rings = first?.rings(at: now, shown: percentShown) ?? (0, 0)
             let uncertain = Set(
                 told.compactMap { gauge in
@@ -93,7 +93,7 @@ extension Array where Element == AccountUsage {
             var lines = told.prefix(count).map { gauge in
                 let tag = told.count > 1 ? labels[gauge.account.id] : item.tag
                 return (tag.map { "\($0) " } ?? "") + (uncertain.contains(gauge.account.id) ? "≈" : "")
-                    + gauge.menuBarText(at: now, shown: percentShown)
+                    + gauge.menuBarText(at: now, shown: percentShown, includeModel: provider == nil)
             }
             if count == 0, let tag = item.tag { lines = [tag] }
             // A signed-out or hidden tool has no item to carry its warning.
@@ -104,7 +104,7 @@ extension Array where Element == AccountUsage {
             let attention = attentionTools.filter(reports).map(\.displayName)
             let update = index == 0 ? availableUpdate : nil
             return MenuBarDisplay(
-                id: item.id, provider: showsToolIcon ? first?.provider : provider, lines: lines, outer: rings.0, inner: rings.1,
+                id: item.id, provider: provider, lines: lines, outer: rings.0, inner: rings.1,
                 hasOutage: outages.contains { $0.severity != .unknown }, needsAttention: !uncertain.isEmpty || !attention.isEmpty || update != nil,
                 percentUsed: told.map(\.percent).max(), focus: single ? nil : first?.id,
                 summary: tooltip(

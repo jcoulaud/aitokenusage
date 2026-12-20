@@ -88,6 +88,26 @@ import Testing
         #expect(icons.allSatisfy { !$0.summary.contains("@") })
     }
 
+    @Test func toolIconsKeepTheModelNameInTheTooltip() {
+        let reset = now.addingTimeInterval(3600)
+        func antigravity(_ used: Double) -> AccountUsage {
+            AccountUsage(
+                provider: .antigravity, accountID: "agy", name: "Antigravity", folderName: "Antigravity", plan: nil,
+                windows: [UsageWindow(id: "gemini", kind: .session, model: "Gemini", usedPercent: used, resetsAt: reset)], checkedAt: now)
+        }
+        let accounts = [antigravity(34)]
+        for layout in [MenuBarLayout.tool, .account, .single] {
+            let item = accounts.menuBarDisplays(at: now, layout: layout, showsToolIcon: layout == .single).first
+            #expect(item?.provider == .antigravity)
+            #expect(item?.lines == ["34%"])
+            #expect(item?.summary.contains("Gemini") == true)
+        }
+        #expect(accounts.menuBarDisplays(at: now, layout: .tool, percentShown: .left).first?.lines == ["66%"])
+        #expect(accounts.menuBarDisplays(at: now, layout: .tool, lineCount: 0).first?.lines == [])
+        #expect([antigravity(100)].menuBarDisplays(at: now, layout: .tool).first?.lines == ["1h 0m"])
+        #expect(accounts.menuBarDisplays(at: now, layout: .single).first?.lines == ["Gemini 34%"])
+    }
+
     @Test func oneIconKeepsTheRingsByDefaultAndSupportsToolSymbolsWithAnyLineCount() {
         let accounts = [account("home", 23), account("work", 86, provider: .codex)]
         let standard = accounts.menuBarDisplays(at: now, layout: .single)

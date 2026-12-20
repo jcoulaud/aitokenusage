@@ -347,9 +347,9 @@ package struct AccountGauge: Hashable, Sendable {
 
     /// What the menu bar shows: the percent as `shown`, or the time until
     /// the reset once the limit is used up, such as "1h 12m".
-    package func menuBarText(at date: Date, shown: PercentShown) -> String {
+    package func menuBarText(at date: Date, shown: PercentShown, includeModel: Bool = true) -> String {
         let amount = backAt(date).map { TimeText.countdown($0, now: date) } ?? shown.text(percent)
-        guard let model = window.model, !model.isEmpty else { return amount }
+        guard includeModel, let model = window.model, !model.isEmpty else { return amount }
         let label = model.count > 8 ? "\(model.prefix(7))…" : model
         return "\(label) \(amount)"
     }
