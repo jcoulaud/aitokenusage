@@ -8,7 +8,7 @@ line under Unreleased. -->
 
 ## Unreleased
 
-## 0.8.2 - Pending
+## 0.8.2 - 2026-12-20
 
 - In the Per tool layout, all tools share one menu bar button. Click
   anywhere in the group to see all tools.
