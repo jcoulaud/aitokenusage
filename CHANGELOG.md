@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.8.2 - Pending
+
 - In the Per tool layout, all tools share one menu bar button. Click
   anywhere in the group to see all tools.
 - Codex now uses the ChatGPT logo in the menu bar.
