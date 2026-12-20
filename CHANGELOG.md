@@ -8,6 +8,8 @@ line under Unreleased. -->
 
 ## Unreleased
 
+## 0.8.0 - Pending
+
 - Fixes a black menu bar icon when the warning color should be orange or red.
 - Settings has a slimmer scroll bar.
 - In Settings › Menu Bar, choose one icon for all accounts, one per tool,
