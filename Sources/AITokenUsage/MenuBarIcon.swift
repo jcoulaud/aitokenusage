@@ -86,21 +86,43 @@ enum MenuBarIcon {
     }
 }
 
-extension MenuBarDisplay {
-    @MainActor func image(tint: NSColor?) -> NSImage {
-        MenuBarIcon.image(provider: provider, lines: lines, rings: (outer, inner), hasOutage: hasOutage, needsAttention: needsAttention, tint: tint)
+extension MenuBarButton {
+    @MainActor func image(tints: [NSColor?]) -> NSImage {
+        // AppKit applies template colors to the whole button. If one tool has a
+        // warning color, draw the others in the normal foreground color.
+        let template = tints.allSatisfy { $0 == nil }
+        let icons = zip(displays, tints).map { display, tint in
+            MenuBarIcon.image(
+                provider: display.provider, lines: display.lines, rings: (display.outer, display.inner),
+                hasOutage: display.hasOutage, needsAttention: display.needsAttention, tint: template ? nil : tint ?? .labelColor)
+        }
+        guard let first = icons.first else { return NSImage() }
+        guard icons.count > 1 else { return first }
+        let spacing: CGFloat = 8
+        let width = icons.dropFirst().reduce(first.size.width) { $0 + spacing + $1.size.width }
+        let image = NSImage(size: NSSize(width: width, height: first.size.height), flipped: false) { _ in
+            var x: CGFloat = 0
+            for icon in icons {
+                icon.draw(in: NSRect(origin: NSPoint(x: x, y: 0), size: icon.size))
+                x += icon.size.width + spacing
+            }
+            return true
+        }
+        image.isTemplate = template
+        return image
     }
 }
 
 extension AppModel {
-    func menuBarDisplays(at now: Date) -> [MenuBarDisplay] {
+    func menuBarButtons(at now: Date) -> [MenuBarButton] {
         let layout = preferences.menuBarLayout
         let lines = layout == .single ? preferences.menuBarStyle.shownLimits : (preferences.menuBarIconsOnly ? 0 : 1)
         return accounts.menuBarDisplays(
             at: now, layout: layout, pinned: preferences.pinnedAccountID, hiddenTools: preferences.hiddenMenuTools,
             hiddenAccounts: preferences.hiddenMenuAccounts, lineCount: lines, showsToolIcon: preferences.showsToolIcon,
             percentShown: preferences.percentShown, hidesEmails: preferences.hidesEmails, stale: stale, visibleOutages: visibleOutages,
-            attentionTools: toolsNeedingAttention.map(\.provider), availableUpdate: availableUpdate)
+            attentionTools: toolsNeedingAttention.map(\.provider), availableUpdate: availableUpdate
+        ).buttons
     }
 
     func menuBarTint(_ display: MenuBarDisplay) -> NSColor? {

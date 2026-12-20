@@ -65,9 +65,34 @@ package struct MenuBarDisplay: Identifiable, Equatable {
     package let hasOutage: Bool
     package let needsAttention: Bool
     package let percentUsed: Double?
-    package let focus: AccountUsage.ID?
     package let summary: String
     package let ticks: Bool
+}
+
+/// One click target in the menu bar. Only account buttons open a specific account.
+package struct MenuBarButton: Identifiable, Equatable {
+    package enum ID: Hashable {
+        case shared
+        case account(AccountUsage.ID)
+    }
+
+    package let displays: [MenuBarDisplay]
+    package var id: ID { focus.map(ID.account) ?? .shared }
+
+    package var focus: AccountUsage.ID? {
+        if case .account(let account) = displays.first?.id { return account }
+        return nil
+    }
+
+    package var summary: String { displays.map(\.summary).filter { !$0.isEmpty }.joined(separator: "\n") }
+    package var ticks: Bool { displays.contains(where: \.ticks) }
+}
+
+extension Array where Element == MenuBarDisplay {
+    package var buttons: [MenuBarButton] {
+        if case .tool = first?.id { return [MenuBarButton(displays: self)] }
+        return map { MenuBarButton(displays: [$0]) }
+    }
 }
 
 extension Array where Element == AccountUsage {
@@ -106,7 +131,7 @@ extension Array where Element == AccountUsage {
             return MenuBarDisplay(
                 id: item.id, provider: provider, lines: lines, outer: rings.0, inner: rings.1,
                 hasOutage: outages.contains { $0.severity != .unknown }, needsAttention: !uncertain.isEmpty || !attention.isEmpty || update != nil,
-                percentUsed: told.map(\.percent).max(), focus: single ? nil : first?.id,
+                percentUsed: told.map(\.percent).max(),
                 summary: tooltip(
                     of: told, at: now, percentShown: percentShown, hidesEmails: hidesEmails, stale: stale, outages: outages, attention: attention,
                     update: update),

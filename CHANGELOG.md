@@ -8,6 +8,10 @@ line under Unreleased. -->
 
 ## Unreleased
 
+- In the Per tool layout, all tools share one menu bar button. Click
+  anywhere in the group to see all tools.
+- Codex now uses the ChatGPT logo in the menu bar.
+
 ## 0.8.1 - 2026-12-20
 
 - The menu bar no longer shows model names beside tool icons. Hover over

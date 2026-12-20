@@ -23,10 +23,12 @@ from its own config folder shows too, such as `~/.claude-work` or
   Once a limit is used up, the percent
   becomes the time until it resets. Pin an account to always show it first. The item can turn orange near a limit and
   red once one is used up.
-- **Separate menu bar icons.** In Settings › Menu Bar, choose one icon per
-  tool or per account, with or without percents. Each tool shows its
-  fullest account. Command-drag icons to rearrange them. Click an icon
-  to open its details. Accounts you leave out stay in the popover.
+- **Menu bar layouts.** In Settings › Menu Bar, choose **Per tool** to
+  group the tools in one button. Each tool shows its fullest account.
+  Click anywhere in the group to see all tools. **Per account** gives
+  each account its own button. Click it for details or Command-drag it
+  to move it. Both layouts let you hide percents or individual icons.
+  Accounts you leave out stay in the popover.
 - **Every account in one popover.** Each limit with its percent, when it
   resets, the plan, any free resets left, and Claude's extra usage spent
   while it is on. With one menu bar icon, you can pin an account from its

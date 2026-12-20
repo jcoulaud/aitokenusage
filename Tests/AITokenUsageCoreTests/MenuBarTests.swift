@@ -73,17 +73,37 @@ import Testing
         #expect(missing.first?.summary.contains("Codex needs a step") == true)
     }
 
-    @Test func focusAndColorTrackTheAccountBehindTheNumber() {
+    @Test func toolButtonIncludesAllVisibleToolsAndKeepsItsPosition() throws {
+        let accounts = [account("work", 31), account("lab", 100, provider: .codex), account("home", 45, provider: .antigravity)]
+        let tools = accounts.menuBarDisplays(at: now, layout: .tool, hidesEmails: true)
+        #expect(tools.buttons.count == 1)
+        let button = try #require(tools.buttons.first)
+        #expect(button.id == .shared)
+        #expect(button.focus == nil)
+        #expect(button.displays.map(\.provider) == [.claude, .codex, .antigravity])
+        #expect(button.summary == tools.map(\.summary).joined(separator: "\n"))
+        #expect(!button.summary.contains("@"))
+        #expect(button.ticks)
+
+        let icons = accounts.menuBarDisplays(at: now, layout: .tool, hiddenTools: [.claude, .codex], lineCount: 0).buttons
+        #expect(icons.map(\.id) == [button.id])
+        #expect(icons.first?.focus == nil)
+        #expect(icons.first?.displays.map(\.lines) == [[]])
+        #expect(icons.first?.summary.contains("Codex") == false)
+        #expect(icons.first?.ticks == false)
+    }
+
+    @Test func onlyAccountButtonsFocusAnAccount() {
         let work = account("work", 31)
         let home = account("home", 90)
         let accounts = [work, home]
         let tool = accounts.menuBarDisplays(at: now, layout: .tool, percentShown: .left)
-        #expect(tool.first?.focus == home.id)
+        #expect(tool.buttons.first?.focus == nil)
         #expect(tool.first?.lines == ["10%"])
         #expect(tool.first?.percentUsed == 90)
         let icons = accounts.menuBarDisplays(at: now, layout: .account, lineCount: 0, hidesEmails: true, availableUpdate: "1.0")
         #expect(icons.map(\.lines) == [["W"], ["H"]])
-        #expect(icons.map(\.focus) == [work.id, home.id])
+        #expect(icons.buttons.map(\.focus) == [work.id, home.id])
         #expect(icons.map(\.needsAttention) == [true, false])
         #expect(icons.allSatisfy { !$0.summary.contains("@") })
     }
@@ -114,10 +134,11 @@ import Testing
         #expect(standard.first?.provider == nil)
         #expect(standard.first?.lines == ["86%"])
         for count in 0...2 {
-            let item = accounts.menuBarDisplays(at: now, layout: .single, lineCount: count, showsToolIcon: true).first
-            #expect(item?.provider == .codex)
-            #expect(item?.lines.count == count)
-            #expect(item?.focus == nil)
+            let displays = accounts.menuBarDisplays(at: now, layout: .single, lineCount: count, showsToolIcon: true)
+            #expect(displays.first?.provider == .codex)
+            #expect(displays.first?.lines.count == count)
+            #expect(displays.buttons.map(\.id) == [.shared])
+            #expect(displays.buttons.first?.focus == nil)
         }
     }
 }
